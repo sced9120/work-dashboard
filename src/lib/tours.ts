@@ -222,7 +222,7 @@ export const TOURS: Record<PageId, Tour> = {
     page: '도우미',
     intro: '묻고, 넣어 달라고 하고, 문서를 만들어 달라고 하기',
     steps: [
-      { sel: H1, title: '업무 도우미', body: '맡은 업무에 대해 묻고, 일정 · 업무를 넣어 달라고 하거나 학교 양식으로 문서를 만들어 달라고 할 수 있습니다. 지침을 주고 그냥 대화할 수도 있습니다.' },
+      { title: '업무 도우미', body: '맡은 업무에 대해 묻고, 일정 · 업무를 넣어 달라고 하거나 학교 양식으로 문서를 만들어 달라고 할 수 있습니다. 지침을 주고 그냥 대화할 수도 있습니다.' },
       { sel: '.main .chat-side', title: '대화 목록', body: '보낸 대화는 여기에 남습니다. [＋ 새 채팅] 으로 새로 시작하고, 마우스를 올리면 이름 바꾸기 · 지우기가 나옵니다. 대화는 이 PC 에만 두고 인수인계 파일에는 넣지 않습니다.', optional: true },
       { sel: '.main .chat-modes', title: '두 가지 모드', body: '업무 도우미는 보관한 공문 · 업무 · 일지 · 시간표를 근거로 답합니다. 일반 대화는 보관 자료 없이, 위에 적은 지침(예: 세특 쓰기)을 따라 대화합니다.', optional: true },
       { sel: '.main .model-picker-label', text: '모델', exact: true, up: 'div', title: '모델 고르기', body: '이 대화에 쓸 AI를 고릅니다. 비워 두면 설정의 기본값을 씁니다.', optional: true },
@@ -335,7 +335,7 @@ export const TOURS: Record<PageId, Tour> = {
       { sel: '.main .stk-acts button', text: '설문지로 만들기', click: true, title: '설문지로 만들기를 눌러 보세요', body: '학생에게 구글 설문지로 받은 글이 있을 때 씁니다.', optional: true },
       { sel: '.main .stk-formact', title: '설문지 → 활동', body: '설문지에 학번 · 이름 문항을 넣고, [응답] 탭의 스프레드시트 아이콘으로 만든 응답 시트 주소를 붙여 넣습니다. [응답 읽기] → 가져올 문항 고르기 → [활동 만들고 N명 넣기]. 문항마다 입력 칸이 됩니다. 폰 연결이 있어야 읽을 수 있습니다.', optional: true },
       { sel: '.main .stk-formact button', text: '닫기', exact: true, click: true, title: '닫기', body: '[닫기] 를 눌러 닫으세요.', optional: true },
-      { sel: '.main .stk-actbar', title: '활동 설정', body: '활동 탭 오른쪽의 [활동 설정] 을 누르면 창이 열립니다. [프롬프트 만들기] 탭에서 세특 구성 · 요청사항을 적고, [활동 규정] 탭에서 활동 이름, 과목, 분량(나이스 바이트), 활동 개요를 적어 둡니다. AI 가 이것을 맥락으로 읽습니다. 옆의 [활동 지우기] 는 지금 고른 활동을 지웁니다(확인 창이 한 번 뜹니다).', optional: true },
+      { sel: '.main .stk-actbar', title: '활동 설정', body: '활동 탭 오른쪽의 [활동 설정] 을 누르면 창이 열립니다. [프롬프트 만들기] 탭에서 세특 구성 · 요청사항을 적고, [활동 규정] 탭에서 활동 이름, 과목, 분량(나이스 바이트), 활동 개요를 적어 둡니다. AI 가 이것을 맥락으로 읽습니다. [관련 성취기준] 칸에 [성취기준 찾기] 로 고른 것을 넣어 두면 성취수준을 가늠하는 기준으로만 씁니다. 옆의 [활동 지우기] 는 지금 고른 활동을 지웁니다(확인 창이 한 번 뜹니다).', optional: true },
       { sel: '.main .stk-tools', title: '초안 받기', body: '모델을 고르고(K-EXAONE 도 됩니다) [초안 받기] 를 누르면 관찰 기록이 있는 학생을 한 명씩 받습니다. 학생을 체크하면 그 학생만 받습니다. 키가 없으면 [초안 받기] 는 잠기고, 학생 줄을 누른 뒤 [키 없이 — 요청 글 복사] 로 AI 앱에서 받아 [AI 초안] 칸에 붙여 넣습니다. [자동 고쳐쓰기] 는 검사에서 고칠 곳이 나온 학생만 한 번 더 받고, [근거 확인] 은 관찰 기록에 없는 내용이 들어갔는지 묻습니다.', optional: true },
       { sel: '.main .stk-tools button', text: '관찰 기록 가져오기', click: true, title: '관찰 기록 가져오기를 눌러 보세요', body: '이미 가진 자료에서 학생별 글을 한꺼번에 넣는 곳입니다.', optional: true },
       { sel: '.main .stk-import .memo-filter', title: '가져오는 길 세 가지', body: '[스캔 · 사진에서] 는 활동지를 내 Gemini · OpenAI 키로 읽습니다. [구글 설문지] 는 응답 시트에서 새 응답만 이어 받습니다. [엑셀 표 붙여넣기] 는 AI 없이 넣습니다. 맞춘 학생을 먼저 보여 주고, 눌러야 들어갑니다.', optional: true },
@@ -351,6 +351,7 @@ export const TOURS: Record<PageId, Tour> = {
     intro: '스캔한 PDF · 사진을 글자 그대로 표로 읽어 엑셀로 (내 Gemini · OpenAI 키)',
     steps: [
       { sel: H1, title: '문서 스캔 · 정리', body: '[파일을 표로 옮기기] 는 스캔한 PDF · 사진을 AI 가 글자 그대로 읽어 표로 만들고 엑셀로 저장합니다. 요약하지 않고, 취소선으로 지운 글은 뺍니다. 설정에 넣은 내 Gemini 키를 쓰고, OpenAI 키만 있으면 OpenAI 의 싼 등급(gpt-6-luna)으로 읽습니다. [폴더째 학생별 정리] 는 학생 결과물 폴더를 골라 학생마다 항목 정리 · 세특 · 채점을 받습니다.' },
+      { sel: '.main .ocr-mode', text: '파일을 표로 옮기기', click: true, title: '[파일을 표로 옮기기] 를 눌러 보세요', body: '읽는 방법은 두 가지입니다. 이 탭부터 봅니다. 폴더째 정리는 끝에서 봅니다.' },
       { sel: '.main .ocr-tabs', title: '탭', body: '탭마다 따로 읽습니다(5개까지). 다른 화면으로 가도 읽던 것은 계속 읽고, 다 읽으면 알려 드립니다.', optional: true },
       { sel: '.main button', text: '파일 고르기', title: '파일 고르기', body: 'PDF · 사진을 여러 개 고를 수 있고, 끌어 놓아도 됩니다. 이름 차례로 한 표에 모아 읽습니다.' },
       { sel: '.main textarea', title: '추가 요청', body: '“학번 순으로”, “영어 본문만”처럼 더 바라는 것을 적습니다. 비워 두면 문서 전체를 원문 그대로 표로 옮깁니다.' },
@@ -415,7 +416,7 @@ export const TOURS: Record<PageId, Tour> = {
 /** 새 화면의 '오늘' 판 */
 const NEW_HOME: TourStep[] = [
   { sel: '.ns-tabs', title: '위 탭 셋', body: '오늘 · 이번 주(시간표 · 달력) · 내 업무(연간 업무 · 기한 · 가이드 · 인수인계)로 나눴습니다. 탭 안의 화면은 탭 아래 작은 단추로 고릅니다.' },
-  { sel: '.ns-make', title: '＋ 만들기', body: '문서로 업무 만들기 · 학교 문서 · 발표자료 · 문서 스캔 · PDF 변환 · PDF 편집 · 도구 모음, 그리고 메모장 · 업무 일지가 여기 모여 있습니다.' },
+  { sel: '.ns-make', title: '＋ 만들기', body: '문서로 업무 만들기 · 학교 문서 · 발표자료 · 교과진도 계획 · 성취기준 찾기 · 문서 스캔 · PDF 변환 · PDF 편집 · 도구 모음, 그리고 메모장 · 업무 일지가 여기 모여 있습니다.' },
   { sel: '.tb-board .tw', title: '위젯', body: '위젯을 길게 누르면 편집이 열립니다. 누른 채로 끌면 옮겨지고, 다른 위젯은 비켜 갑니다. 오른쪽 단추를 눌러도 됩니다.', optional: true },
   { sel: '.main button', text: '편집', exact: true, click: true, title: '편집을 눌러 보세요', body: '위젯을 누르면 테두리 손잡이가 생깁니다. 손잡이를 끌면 칸 단위로 크기가 바뀝니다.' },
   { sel: '.tb-editbar', title: '편집 막대', body: '[＋ 위젯]으로 위젯을 고르고 크기를 정해 넣습니다. 위젯을 고른 뒤 [위젯 설정]에서 배경 · 투명도 · 제목 줄을 바꿉니다.', optional: true },

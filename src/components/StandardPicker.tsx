@@ -3,6 +3,7 @@
  * 세특 [활동 설정] 창(z 300) 위에, 확인 창(z 400) 아래에 뜬다.
  */
 import { useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import type { SchoolLevel, Standard } from '../../shared/curriculum'
 import { standardLines } from '../../shared/curriculum'
 import StandardFinder from './StandardFinder'
@@ -36,7 +37,8 @@ export default function StandardPicker({ title = '성취기준 찾기', initialL
     return () => window.removeEventListener('keydown', onKey, true)
   }, [onClose])
 
-  return (
+  // 문서 맨 위(body)에 띄운다 — [프롬프트 만들기] 안에 두면 그 화면의 label 모양을 물려받아 목록의 체크칸이 글 위로 밀린다
+  return createPortal(
     <div className="std-pick-back" onClick={onClose}>
       <div className="std-pick" role="dialog" aria-modal="true" aria-labelledby="std-pick-title" onClick={(e) => e.stopPropagation()}>
         <div className="std-pick-head">
@@ -63,6 +65,7 @@ export default function StandardPicker({ title = '성취기준 찾기', initialL
           ]}
         />
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }
