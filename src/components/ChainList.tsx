@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ymd } from '../../shared/neis'
 import type { SchoolTimetable, TtRules } from '../../shared/timetable'
-import { dayIndex, gradeOf, slotKey, weekDate } from '../../shared/timetable'
+import { dayIndex, gradeOf, mondayOf, slotKey, weekDate } from '../../shared/timetable'
+import type { DatedChanges } from '../../shared/timetable'
 import type { ChainKind, ChainOption } from '../../shared/ttchain'
 import { findChains } from '../../shared/ttchain'
+import type { SwapRecord, SwapScope } from '../../shared/ttswap'
+import { myChanges, swapText } from '../../shared/ttswap'
 import { useToast } from '../lib/toast'
 
 interface Props {
@@ -14,6 +17,8 @@ interface Props {
   /** 나 (내 시간표에 손으로 적은 칸 · 우리 반 창체를 쓰려고) */
   me: string
   manual: Record<string, string>
+  /** 그 날만 바꾼 수업 — 이미 옮겨 간 시간은 비지 않은 것으로 본다 */
+  dated: DatedChanges
   myClass: string
   /** 비울 날 */
   date: string
@@ -26,6 +31,11 @@ interface Props {
   subject: string
   /** 동교과 선생님 — 이분들과 함께 바꾸는 방법을 앞에 둔다 */
   peers: ReadonlySet<string>
+  /** 이 수업을 비우려고 이미 반영한 것 */
+  applied: SwapRecord[]
+  /** 내 수업이 들어 있는 방법을 내 시간표에 반영한다 */
+  onApply: (o: ChainOption, scope: SwapScope) => void
+  onUndo: (r: SwapRecord) => void
 }
 
 /** 함께 바꿀 선생님이 모두 동교과면 0, 일부면 1, 없으면 2 */
@@ -50,8 +60,9 @@ const KINDS: { kind: ChainKind; label: string; help: string }[] = [
 /**
  * 교체 방법 — 1:1 맞교체를 먼저, 그다음 순환 교체 · 2중 교체를 보여 준다. 3중 교체는 눌러야 찾는다(오래 걸릴 수 있다).
  * 수업마다 어디서 어디로 옮기는지 날짜와 함께 보여 주고, 복사해 메신저 · 교체 신청서에 붙일 수 있다.
+ * 내 수업이 들어 있으면 그 주만 · 계속 내 시간표에 반영한다(3.8.1~).
  */
-export default function ChainList({ tt, rules, who, me, manual, myClass, date, period, locked, notes, cls, subject, peers }: Props): JSX.Element {
+export default function ChainList({ tt, rules, who, me, manual, dated, myClass, date, period, locked, notes, cls, subject, peers, applied, onApply, onUndo }: Props): JSX.Element {
   const toast = useToast()
   const [deep, setDeep] = useState(false)
   /** 동교과 선생님과 함께 바꾸는 방법을 먼저 */
@@ -75,11 +86,14 @@ export default function ChainList({ tt, rules, who, me, manual, myClass, date, p
     const meBusy =
       who === me
         ? (d: number, p: number): boolean =>
-            !!manual[slotKey(d, p)]?.trim() || !!rules.cce[myGrade]?.includes(slotKey(d, p)) || !!rules.club?.[myGrade]?.includes(slotKey(d, p))
+            !!manual[slotKey(d, p)]?.trim() ||
+            !!dated[weekDate(date, d)]?.[String(p)]?.trim() ||
+            !!rules.cce[myGrade]?.includes(slotKey(d, p)) ||
+            !!rules.club?.[myGrade]?.includes(slotKey(d, p))
         : undefined
     // 이미 지난 날로는 옮기지 않는다
     return findChains(tt, who, d1, period, rules, { maxSteps: deep ? 3 : 2, meBusy, allowed: (d) => weekDate(date, d) >= today })
-  }, [tt, rules, who, me, manual, myClass, date, period, d1, locked, deep, today])
+  }, [tt, rules, who, me, manual, dated, myClass, date, period, d1, locked, deep, today])
 
   // 찾은 차례(간단한 것 · 가까운 날 먼저)는 그대로 두고 동교과만 앞으로
   const ranked = useMemo(
@@ -95,14 +109,10 @@ export default function ChainList({ tt, rules, who, me, manual, myClass, date, p
   const label = (t: string): string => (t === me ? '나' : `${t} 선생님`)
   const at = (d: number, p: number): string => `${md(weekDate(date, d))} ${tt.periods[p]?.label ?? `${p + 1}교시`}`
 
-  const text = (o: ChainOption): string =>
-    [
-      `[${o.kind === '맞교체' ? '1:1 맞교체' : o.kind}] ${at(d1, period)} ${cls} ${subject}(${label(who)}) 비우기`,
-      ...o.moves.map((m) => `- ${m.cls} ${m.subject}(${m.teachers.map(label).join(', ')}): ${at(m.from.day, m.from.period)} → ${at(m.to.day, m.to.period)}`)
-    ].join('\n')
+  const thisWeek = mondayOf(date) === mondayOf(today)
 
   const copy = async (o: ChainOption): Promise<void> => {
-    await window.api.clipboard.write(text(o))
+    await window.api.clipboard.write(swapText(o, { me, who, head: at(d1, period), cls, subject, at }))
     toast('복사했습니다. 메신저나 교체 신청서에 붙여넣으세요.', 'ok')
   }
 
@@ -124,6 +134,16 @@ export default function ChainList({ tt, rules, who, me, manual, myClass, date, p
         1:1 맞교체를 먼저 보여 드리고, 안 되거나 더 고를 때를 위해 순환 교체 · 2중 교체도 찾습니다. 모두 같은 주 안에서, 지난 날과 블록
         시간 · 창체 · 동아리 자리는 빼고, 옮긴 뒤 어느 선생님도 같은 시간에 두 곳에 있지 않은 것만 골랐습니다.
       </p>
+      {applied.map((r) => (
+        <div key={r.id} className="note note-ok tt-swap-done">
+          <span>
+            <b>{r.scope === 'week' ? '이 주만' : '계속'} 바꿔 두었습니다</b> — {r.title}
+          </span>
+          <button className="btn btn-sm" onClick={() => onUndo(r)}>
+            되돌리기
+          </button>
+        </div>
+      ))}
       {notes.map((n) => (
         <div key={n} className="note note-warn" style={{ marginBottom: 8 }}>
           {n}
@@ -200,9 +220,21 @@ export default function ChainList({ tt, rules, who, me, manual, myClass, date, p
                         ))}
                       </ul>
                     </div>
-                    <button className="btn btn-sm" onClick={() => void copy(o)}>
-                      복사
-                    </button>
+                    <div className="tt-swap-acts">
+                      <button className="btn btn-sm" onClick={() => void copy(o)}>
+                        복사
+                      </button>
+                      {myChanges(o.moves, me).length > 0 && (
+                        <>
+                          <button className="btn btn-sm btn-primary" onClick={() => onApply(o, 'week')} title={`${md(weekDate(date, 0))} 이 든 주에만 내 시간표를 바꿉니다`}>
+                            {thisWeek ? '이번 주만 바꾸기' : '그 주만 바꾸기'}
+                          </button>
+                          <button className="btn btn-sm" onClick={() => onApply(o, 'always')} title="되돌리기 전까지 모든 주의 내 시간표를 바꿉니다">
+                            계속 바꾸기
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
               ))}

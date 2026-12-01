@@ -15,6 +15,8 @@ import {
   withTimes
 } from '../../shared/timetable'
 import type { PeerPrefs } from '../../shared/ttpeers'
+import type { SwapRecord } from '../../shared/ttswap'
+import { TT_SWAPS_KEY, parseSwaps, swapActive } from '../../shared/ttswap'
 import { EMPTY_PEERS, TT_PEERS_KEY, parsePeers } from '../../shared/ttpeers'
 
 /** 과목 이름을 바꿔 보이기 { 수학: '공통수학' } */
@@ -42,6 +44,10 @@ export interface TimetableState {
   manual: Record<string, string>
   /** 그 날만 바꾼 수업 (날짜 → 교시 → 글) */
   dated: DatedChanges
+  /** 수업 바꾸기에서 반영한 것 중 아직 그대로인 것 */
+  swaps: SwapRecord[]
+  /** 반영 기록 전부 (저장할 때 쓴다) */
+  swapLog: SwapRecord[]
   times: TimesSetting
   alias: Record<string, string>
   myClass: string
@@ -64,6 +70,7 @@ export function useTimetable(): TimetableState {
   const [me, setMe] = useState('')
   const [manual, setManual] = useState<Record<string, string>>({})
   const [dated, setDated] = useState<DatedChanges>({})
+  const [swapLog, setSwapLog] = useState<SwapRecord[]>([])
   const [times, setTimes] = useState<TimesSetting>({ starts: [], length: 50 })
   const [alias, setAlias] = useState<Record<string, string>>({})
   const [myClass, setMyClass] = useState('')
@@ -71,7 +78,7 @@ export function useTimetable(): TimetableState {
   const [peers, setPeers] = useState<PeerPrefs>(EMPTY_PEERS)
 
   const reload = useCallback(async () => {
-    const [t, m, man, tm, al, mc, ru, pe, da] = await Promise.all([
+    const [t, m, man, tm, al, mc, ru, pe, da, sw] = await Promise.all([
       window.api.tt.get(),
       window.api.setting.get(TT_ME_KEY),
       window.api.setting.get(TT_MANUAL_KEY),
@@ -80,7 +87,8 @@ export function useTimetable(): TimetableState {
       window.api.setting.get(MY_CLASS_KEY),
       window.api.setting.get(TT_RULES_KEY),
       window.api.setting.get(TT_PEERS_KEY),
-      window.api.setting.get(TT_DATED_KEY)
+      window.api.setting.get(TT_DATED_KEY),
+      window.api.setting.get(TT_SWAPS_KEY)
     ])
     setTt(t)
     setMe(m)
@@ -93,6 +101,7 @@ export function useTimetable(): TimetableState {
     setRules(r && Array.isArray(r.blocks) && r.cce && typeof r.cce === 'object' ? r : null)
     setPeers(parsePeers(pe))
     setDated(parseDated(da))
+    setSwapLog(parseSwaps(sw))
     setLoaded(true)
   }, [])
 
@@ -114,7 +123,7 @@ export function useTimetable(): TimetableState {
     return {
       ...raw,
       periods: withTimes(raw.periods, times.starts),
-      grid: raw.grid.map((col) => col.map((s) => (s && !s.manual && alias[s.subject] ? { ...s, subject: alias[s.subject] } : s)))
+      grid: raw.grid.map((col) => col.map((s) => (s && (!s.manual || s.lesson) && alias[s.subject] ? { ...s, subject: alias[s.subject] } : s)))
     }
   }, [tt, me, manual, times, alias])
 
@@ -122,7 +131,9 @@ export function useTimetable(): TimetableState {
   const monday = mondayOf(ymd(new Date()))
   const my = useMemo(() => (base ? withDated(base, monday, dated) : null), [base, monday, dated])
 
-  return { loaded, tt, me, manual, dated, times, alias, myClass, rules, peers, base, my, reload, save }
+  const swaps = useMemo(() => swapLog.filter((r) => swapActive({ manual, dated }, r)), [swapLog, manual, dated])
+
+  return { loaded, tt, me, manual, dated, swaps, swapLog, times, alias, myClass, rules, peers, base, my, reload, save }
 }
 
 /** 오늘 요일 칸(월=0, 주말은 -1)과 지금 시각 HH:MM */

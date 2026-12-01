@@ -70,7 +70,9 @@ export const TOURS: Record<PageId, Tour> = {
     intro: '오늘 패널 · 위젯 · 홈 꾸미기 · 메뉴 접기',
     steps: [
       { sel: H1, title: '홈은 하루를 여는 곳', body: '위젯을 모아 둔 판입니다. 위젯마다 오른쪽 위 단추로 그 화면으로 가거나(↗) 접고(▾) 넓히고(↔) 닫을(✕) 수 있습니다.' },
-      { sel: '.td-hero', title: '오늘', body: '지금 몇 교시인지, 다음 수업이 무엇인지, 오늘 달력에 적힌 일정을 보여 줍니다. 시간표 파일을 불러오면 교시 띠가 채워집니다.', optional: true },
+      { sel: '.td-hero', title: '오늘', body: '지금 몇 교시인지와 시각 · 날짜, 오늘 교시 띠, 오늘 할 일을 한 칸에 보여 줍니다. 시간표 파일을 불러오면 교시 띠가 채워집니다.', optional: true },
+      { sel: '.td-todo', title: '오늘 할 일', body: '달력의 오늘 일정과 오늘이 기한인 절차가 모입니다. 끝낸 것은 체크하세요(달력에도 반영됩니다). [＋ 메모 추가] 를 누르면 달력으로 가지 않고, 오른쪽 아래에서 올라오는 창에 메모 · 일정을 적습니다.', optional: true },
+      { sel: '.td-top-acts button', text: '모듈', title: '모듈 조정', body: '[모듈] 에서 지금 수업 · 시각 · 교시 띠 · 오늘 할 일을 보이거나 숨기고, 차례(↑ ↓)와 폭(절반 · 전체)을 바꿉니다.', optional: true },
       { sel: '.td-ask', title: '도우미에게 바로 묻기', body: '여기 적고 Enter를 누르면 업무 도우미 화면 입력칸에 옮겨 적힙니다. 위의 예시 문장을 눌러도 됩니다.', optional: true },
       { sel: '.td-stack', title: '절차 기한 카드', body: '맨 앞 카드가 가장 급한 기한입니다. 뒤 카드를 누르면 앞으로 오고, 왼쪽 동그란 단추는 처리했다는 표시입니다.', optional: true },
       { sel: '.td-fan', title: '오늘 급식', body: '나이스에 학교를 연결하면 조식 · 중식 · 석식이 카드로 뜹니다. 시각에 맞는 끼니가 앞에 오고, 동그라미 단추로 넘깁니다.', optional: true },
@@ -101,7 +103,7 @@ export const TOURS: Record<PageId, Tour> = {
     steps: [
       { sel: H1, title: '시간표', body: '학교 시간표 파일에서 내 시간표를 뽑아 보고, 맞교체 · 보강할 사람을 찾습니다.' },
       { sel: '.main button', text: '학급별', exact: true, click: true, title: '학급별 시간표', body: '눌러 보세요. 반을 골라 그 반의 한 주 시간표를 봅니다.', optional: true },
-      { sel: '.main button', text: '수업 바꾸기', exact: true, click: true, title: '수업 바꾸기', body: '눌러 보세요. 비울 수업을 고르면 맞바꿀 수 있는 수업과 그 시간에 비어 있는 선생님을 찾아 줍니다.', optional: true },
+      { sel: '.main button', text: '수업 바꾸기', exact: true, click: true, title: '수업 바꾸기', body: '눌러 보세요. 비울 수업을 고르면 맞바꿀 수 있는 수업과 그 시간에 비어 있는 선생님을 찾아 줍니다. 내 수업이 든 방법은 [이번 주만 바꾸기] · [계속 바꾸기] 로 내 시간표에 반영하고, 되돌릴 수 있습니다.', optional: true },
       { sel: '.main button', text: '파일 · 설정', exact: true, click: true, title: '파일 · 설정', body: '눌러 보세요. 학교 시간표 엑셀을 불러오고 교시 시각 · 블록 · 창체를 정리하는 곳입니다.', optional: true },
       { sel: '.main button', text: '내 시간표', exact: true, click: true, title: '내 시간표로', body: '다시 ‘내 시간표’를 눌러 돌아오세요.', optional: true },
       { sel: '.main button', text: '칸 고치기', title: '칸 고치기 · 그림으로 저장', body: '파일에 없는 창체 · 동아리는 칸 고치기로 적어 넣고, 그림으로 저장하면 PNG 파일로 내보냅니다.', optional: true },
@@ -418,6 +420,8 @@ const NEW_HOME: TourStep[] = [
   { sel: '.ns-tabs', title: '위 탭 셋', body: '오늘 · 이번 주(시간표 · 달력) · 내 업무(연간 업무 · 기한 · 가이드 · 인수인계)로 나눴습니다. 탭 안의 화면은 탭 아래 작은 단추로 고릅니다.' },
   { sel: '.ns-make', title: '＋ 만들기', body: '문서로 업무 만들기 · 학교 문서 · 발표자료 · 교과진도 계획 · 성취기준 찾기 · 문서 스캔 · PDF 변환 · PDF 편집 · 도구 모음, 그리고 메모장 · 업무 일지가 여기 모여 있습니다.' },
   { sel: '.tb-board .tw', title: '위젯', body: '위젯을 길게 누르면 편집이 열립니다. 누른 채로 끌면 옮겨지고, 다른 위젯은 비켜 갑니다. 오른쪽 단추를 눌러도 됩니다.', optional: true },
+  { sel: '.td-todo', title: '오늘 할 일', body: '‘지금 · 오늘 수업’ 위젯 아래쪽입니다. 달력의 오늘 일정과 오늘이 기한인 절차가 모이고, 끝낸 것은 체크합니다. [＋ 메모 추가] 를 누르면 달력으로 가지 않고, 오른쪽 아래에서 올라오는 창에 메모 · 일정을 적습니다.', optional: true },
+  { sel: '.td-top-acts button', text: '모듈', title: '칸 안의 모듈 조정', body: '[모듈] 에서 지금 수업 · 시각 · 교시 띠 · 오늘 할 일을 보이거나 숨기고, 차례(↑ ↓)와 폭(절반 · 전체)을 바꿉니다.', optional: true },
   { sel: '.main button', text: '편집', exact: true, click: true, title: '편집을 눌러 보세요', body: '위젯을 누르면 테두리 손잡이가 생깁니다. 손잡이를 끌면 칸 단위로 크기가 바뀝니다.' },
   { sel: '.tb-editbar', title: '편집 막대', body: '[＋ 위젯]으로 위젯을 고르고 크기를 정해 넣습니다. 위젯을 고른 뒤 [위젯 설정]에서 배경 · 투명도 · 제목 줄을 바꿉니다.', optional: true },
   { sel: '.tb-editbar button', text: '완료', click: true, title: '완료를 눌러 마치세요', body: '바꾼 배치는 바로 저장됩니다.', optional: true },

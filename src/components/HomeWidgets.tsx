@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useEventsChanged } from '../lib/events'
 import type { Deadline, Notice, Task } from '../../shared/types'
 import type { NeisLesson, NeisSchool } from '../../shared/neis'
 import { NEIS_MARK, NEIS_SCHOOL_KEY, addDays, scheduleToEvents, ymd } from '../../shared/neis'
@@ -232,9 +233,11 @@ export function ClassTtWidget({ onGo }: { onGo: (p: PageId) => void }): JSX.Elem
 export function DeadlinesWidget({ onGo }: { onGo: (p: PageId) => void }): JSX.Element {
   const today = todayStr()
   const [list, setList] = useState<Deadline[] | null>(null)
-  useEffect(() => {
+  const load = useCallback(() => {
     void (async () => setList(await window.api.deadlines.list()))()
   }, [])
+  useEffect(load, [load])
+  useEventsChanged(load)
   if (!list) return <div className="muted small">불러오는 중…</div>
   const open = list.filter((d) => !d.done && d.due_date).sort((a, b) => a.due_date.localeCompare(b.due_date))
   if (!open.length) {

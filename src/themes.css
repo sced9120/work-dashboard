@@ -8360,3 +8360,414 @@ body {
 :root[data-mode='dark'] .cp-card input[type='date'] {
   color-scheme: dark;
 }
+
+/* ================= 33. 홈 '지금 · 오늘 수업' 모듈 · 모서리 입력 창 · 교체 반영 (v3.8.1) ================= */
+.td-hero {
+  container-type: inline-size;
+}
+.td-top-acts {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.td-mods {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+  margin-top: 8px;
+  align-items: stretch;
+}
+.td-mod {
+  min-width: 0;
+}
+.td-mod.wide {
+  grid-column: 1 / -1;
+}
+.td-mod .td-head,
+.td-mod .td-track,
+.td-mod .td-agenda-h {
+  margin-top: 0;
+}
+/* 시각 · 날짜 — 칸 너비에 맞춰 글자가 커진다 */
+.td-mod-clock {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.td-clock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.td-clock b {
+  font-size: clamp(32px, 22cqw, 68px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.td-clock span {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.td-mod-clock.half {
+  padding-left: 16px;
+  border-left: 1px solid var(--border);
+}
+.td-mod-clock.half:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+:root[data-theme='orbit'] .td-clock b {
+  font-family: var(--font-display);
+  font-weight: 400;
+}
+@container (max-width: 400px) {
+  .td-mod.half {
+    grid-column: 1 / -1;
+  }
+  .td-mod-clock.half {
+    padding-left: 0;
+    border-left: 0;
+  }
+}
+
+.td-agenda-h {
+  align-items: center;
+}
+.td-agenda-h .spacer {
+  flex: 1;
+}
+.td-agenda-h .td-ghost {
+  font-weight: 500;
+}
+.td-agenda-h .td-ghost span {
+  color: inherit;
+}
+.td-todos {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.td-todos li {
+  display: grid;
+  grid-template-columns: 18px 62px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+}
+.td-todos input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.td-todo-dot {
+  justify-self: center;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.td-todos .td-what small {
+  margin-left: 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.td-todos li.done .td-what,
+.td-todos li.done .td-time {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.td-arrange {
+  margin-top: 8px;
+  padding: 8px 12px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.td-arrange ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.td-arrange li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 13px;
+}
+.td-arrange li label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.td-arrange input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.td-seg {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.td-seg button,
+.td-move {
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.td-seg button {
+  padding: 2px 10px;
+  border: 0;
+}
+.td-seg button.on {
+  background: var(--raise);
+  color: var(--on-raise);
+}
+.td-move {
+  width: 26px;
+  height: 24px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+}
+.td-seg button:disabled,
+.td-move:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.td-arrange-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.td-arrange-foot span {
+  flex: 1;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* 모서리에서 올라오는 메모 · 일정 창 */
+.edock {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 320;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(400px, calc(100vw - 32px));
+  max-height: calc(100vh - 40px);
+  overflow: auto;
+  padding: 14px 16px 16px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 20px;
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.28);
+  transform-origin: 100% 100%;
+  animation: edock-in 0.46s cubic-bezier(0.2, 0.85, 0.25, 1) both;
+}
+.edock.closing {
+  pointer-events: none;
+  animation: edock-out 0.22s cubic-bezier(0.5, 0, 0.9, 0.4) both;
+}
+@keyframes edock-in {
+  0% {
+    opacity: 0;
+    transform: translate(18px, 70%) scale(0.14, 0.06);
+    border-radius: 60px;
+  }
+  45% {
+    opacity: 1;
+    transform: translate(0, -12px) scale(0.96, 1.05);
+  }
+  70% {
+    transform: translate(0, 5px) scale(1.015, 0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes edock-out {
+  to {
+    opacity: 0;
+    transform: translate(18px, 70%) scale(0.14, 0.06);
+    border-radius: 60px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .edock {
+    animation: none;
+  }
+  .edock.closing {
+    animation: none;
+    opacity: 0;
+  }
+}
+/* 창이 떠 있는 동안 알림은 위쪽에 — 저장 단추를 가리지 않게 */
+:root body:has(.edock) .toast-wrap {
+  top: 20px;
+  bottom: auto;
+}
+.edock-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.edock-kinds {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+.edock-kinds button {
+  padding: 4px 18px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.edock-kinds button.on {
+  background: var(--raise);
+  color: var(--on-raise);
+}
+.edock-x {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.edock-x:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+:root .edock input[type='text'],
+:root .edock input[type='date'],
+:root .edock input[type='time'],
+:root .edock textarea {
+  width: 100%;
+  padding: 8px 11px;
+  font: inherit;
+  font-size: 13.5px;
+  color: var(--text);
+  background: var(--field-bg, var(--surface));
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  outline: none;
+}
+:root .edock input:focus,
+:root .edock textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+:root .edock input.edock-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+:root .edock textarea {
+  resize: vertical;
+  min-height: 68px;
+}
+:root[data-mode='dark'] .edock input {
+  color-scheme: dark;
+}
+.edock-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.edock-row > label {
+  display: flex;
+  flex: 1 1 140px;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.edock-opts {
+  align-items: center;
+  justify-content: space-between;
+}
+.edock-colors {
+  display: flex;
+  gap: 6px;
+}
+.edock-row > label.edock-check {
+  flex: 0 0 auto;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+}
+.edock-check input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+}
+.edock-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 수업 바꾸기 — 반영 단추 · 반영한 것 · 확인 창 목록 */
+.tt-swap-acts {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  flex: none;
+}
+.tt-swap-acts .btn {
+  justify-content: center;
+  text-align: center;
+}
+.tt-swap-done {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.tt-swap-confirm {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+}
+.tt-swap-confirm li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--border);
+}
+.tt-swap-list li {
+  align-items: center;
+}

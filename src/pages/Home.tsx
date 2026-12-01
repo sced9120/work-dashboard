@@ -75,7 +75,7 @@ interface WidgetDef {
 
 export const WIDGETS: Record<WidgetId, WidgetDef> = {
   school: { icon: 'school', title: '학교 정보', desc: '나이스에서 받은 학교 이름 · 주소 · 전화 · 누리집 (작은 띠)', wide: true, rank: 0, page: '설정', h: 50 },
-  today: { icon: 'spark', title: '오늘', desc: '지금 몇 교시 · 오늘 일정 · 도우미에게 묻기 · 절차 기한 · 급식을 한 판에', wide: true, rank: 0.5, h: 620 },
+  today: { icon: 'spark', title: '오늘', desc: '지금 몇 교시 · 시각 · 오늘 할 일 · 도우미에게 묻기 · 절차 기한 · 급식을 한 판에', wide: true, rank: 0.5, h: 620 },
   meal: { icon: 'meal', title: '오늘 급식', desc: '조식 · 중식 · 석식 (나이스)', wide: true, rank: 1, h: 270 },
   mytt: { icon: 'clock', title: '내 시간표', desc: '지금 몇 교시인지, 다음 수업 · 한 주 시간표 그림', wide: false, rank: 2, page: '시간표', h: 480 },
   classtt: { icon: 'class', title: '우리 반 시간표', desc: '담임 학급 시간표 (시간표 파일 또는 나이스)', wide: false, rank: 3, page: '시간표', h: 330 },

@@ -110,6 +110,8 @@ export interface MySlot {
   group: string
   /** 손으로 적은 칸 (창체 · 동아리 등) */
   manual?: boolean
+  /** 손으로 적었지만 학교 시간표의 내 수업과 같은 것 (자리를 옮긴 수업) — 시수에 센다 */
+  lesson?: boolean
 }
 
 export interface MyTimetable {
@@ -639,10 +641,14 @@ export function myTimetable(tt: SchoolTimetable | null, name: string, manual: Re
       )
     }
   }
+  const mine = grid.flat().filter((s): s is MySlot => !!s)
+  const moved = (s: MySlot): boolean =>
+    !!s.cls && !fixedOf(s) && mine.some((m) => m.subject === s.subject && (m.cls === s.cls || m.cls.split(/[-·]/).slice(1).some((n) => `${m.cls.split('-')[0]}-${n}` === s.cls)))
   for (const [k, v] of Object.entries(manual)) {
     const [d, p] = k.split('-').map(Number)
     if (!(d >= 0 && d < grid.length && p >= 0 && p < base.periods.length)) continue
-    grid[d][p] = v.trim() ? { ...slotFromText(v)!, manual: true } : null
+    const slot = v.trim() ? slotFromText(v)! : null
+    grid[d][p] = slot ? { ...slot, manual: true, ...(moved(slot) ? { lesson: true } : {}) } : null
   }
   const dayPeriods = base.days.map((_, d) => {
     let n = base.dayPeriods[d] ?? 0
@@ -751,7 +757,7 @@ export function busy(tt: SchoolTimetable, name: string, d: number, p: number): b
 
 /** 한 주 수업 시수 (손으로 적은 창체 · 동아리는 빼고) */
 export function hoursOf(my: MyTimetable): number {
-  return my.grid.flat().filter((s) => s && !s.manual && !isFree(s)).length
+  return my.grid.flat().filter((s) => s && (!s.manual || s.lesson) && !isFree(s)).length
 }
 
 /* ---------- 블록 · 창체 ---------- */

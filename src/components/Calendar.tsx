@@ -4,6 +4,7 @@ import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent } from 
 import type { CalEvent, CalEventInput, Deadline, Task } from '../../shared/types'
 import type { IcsEvent } from '../../shared/ics'
 import { BLANK_EVENT, EVENT_COLORS } from '../../shared/types'
+import { eventsChanged, useEventsChanged } from '../lib/events'
 import { holidayLabel, holidayMap, lunarKnown, LUNAR_TO } from '../lib/holidays'
 import { useToast } from '../lib/toast'
 import { monthOf, todayStr, weekOf } from '../lib/util'
@@ -277,6 +278,7 @@ export default function Calendar({
   useEffect(() => {
     void load()
   }, [load])
+  useEventsChanged(load)
 
   /** 구글 캘린더 일정 (주소를 넣어 둔 경우만, 읽기만) */
   const [gcal, setGcal] = useState<IcsEvent[]>([])
@@ -453,14 +455,14 @@ export default function Calendar({
     else await window.api.events.add(value)
 
     setForm(null)
-    await load()
+    eventsChanged()
     toast(form.id ? '수정했습니다.' : '일정을 넣었습니다.', 'ok')
   }
 
   const remove = async (e: CalEvent): Promise<void> => {
     await window.api.events.remove(e.id)
     setForm(null)
-    await load()
+    eventsChanged()
     toast(`'${e.title}' 을(를) 지웠습니다.`)
   }
 
@@ -503,7 +505,7 @@ export default function Calendar({
     const to = addDays(ev.end_date || ev.event_date, delta)
     await window.api.events.update(ev.id, { event_date: from, end_date: to })
     setSelected(day)
-    await load()
+    eventsChanged()
     toast(
       `'${ev.title}' 을(를) ${short(from)}${to !== from ? ` ~ ${short(to)}` : ''} 로 옮겼습니다.`,
       'ok'
@@ -529,7 +531,7 @@ export default function Calendar({
 
   const toggleDone = async (e: CalEvent): Promise<void> => {
     await window.api.events.update(e.id, { done: e.done === 1 ? 0 : 1 })
-    await load()
+    eventsChanged()
   }
 
   const selectedEvents = eventsOn(selected)

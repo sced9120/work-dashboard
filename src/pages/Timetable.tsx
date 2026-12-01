@@ -34,6 +34,7 @@ import TimetableBoard, { drawTimetable } from '../components/TimetableBoard'
 import { useConfirm } from '../lib/confirm'
 import { useToast } from '../lib/toast'
 import { TT_ALIAS_KEY, nowInfo, useTimetable } from '../lib/timetable'
+import { useSwapActions } from '../lib/ttswap'
 
 interface Props {
   onGo: (p: PageId) => void
@@ -221,6 +222,7 @@ type TT = ReturnType<typeof useTimetable>
 
 function MyTab({ T, onImport }: { T: TT; onImport: () => void }): JSX.Element {
   const toast = useToast()
+  const swap = useSwapActions(T)
   const [editing, setEditing] = useState(false)
   const [cell, setCell] = useState<{ d: number; p: number; text: string } | null>(null)
   const [aliasFrom, setAliasFrom] = useState('')
@@ -433,6 +435,24 @@ function MyTab({ T, onImport }: { T: TT; onImport: () => void }): JSX.Element {
                   </li>
                 )
               })}
+            </ul>
+          </div>
+        )}
+        {T.swaps.length > 0 && (
+          <div className="tt-dated-list tt-swap-list">
+            <div className="small">
+              <b>반영한 수업 교체</b> <span className="muted">— [수업 바꾸기] 에서 바꾼 것</span>
+            </div>
+            <ul>
+              {T.swaps.map((r) => (
+                <li key={r.id}>
+                  <span className={`badge ${r.scope === 'always' ? 'badge-accent' : ''}`}>{r.scope === 'always' ? '계속' : `${md(r.monday)} 주만`}</span>
+                  <span className="tt-dated-change">{r.title}</span>
+                  <button className="btn btn-sm btn-ghost" onClick={() => void swap.undo(r)}>
+                    되돌리기
+                  </button>
+                </li>
+              ))}
             </ul>
           </div>
         )}
@@ -667,6 +687,7 @@ function ChangeTab({
   onAiRead?: () => void
 }): JSX.Element {
   const toast = useToast()
+  const swap = useSwapActions(T)
   const [who, setWho] = useState(T.me)
   const [date, setDate] = useState(nextSchoolDay())
   const [slot, setSlot] = useState<number | null>(null)
@@ -712,7 +733,10 @@ function ChangeTab({
   const meBusy =
     who && who === T.me
       ? (d: number, p: number): boolean =>
-          !!T.manual[slotKey(d, p)]?.trim() || !!rules.cce[myGrade]?.includes(slotKey(d, p)) || !!rules.club?.[myGrade]?.includes(slotKey(d, p))
+          !!T.manual[slotKey(d, p)]?.trim() ||
+          !!T.dated[weekDate(date, d)]?.[String(p)]?.trim() ||
+          !!rules.cce[myGrade]?.includes(slotKey(d, p)) ||
+          !!rules.club?.[myGrade]?.includes(slotKey(d, p))
       : undefined
   // 동교과 선생님 — 나면 고친 명단, 다른 분이면 시간표에서 찾은 명단
   const peers = new Set(
@@ -787,6 +811,10 @@ function ChangeTab({
             who={who}
             me={T.me}
             manual={T.manual}
+            dated={T.dated}
+            applied={T.swaps.filter((r) => r.day === d1 && r.period === slot && (r.scope === 'always' || r.monday === weekDate(date, 0)))}
+            onApply={(o, scope) => void swap.apply(o, scope, { date, period: slot, cls: plan.cls, subject: plan.subject })}
+            onUndo={(r) => void swap.undo(r)}
             myClass={T.myClass}
             date={date}
             period={slot}

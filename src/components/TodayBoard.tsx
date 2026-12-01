@@ -71,7 +71,7 @@ interface Def {
 }
 
 const DEFS: Record<BoardId, Def> = {
-  now: { icon: 'spark', title: '지금 · 오늘 수업', desc: '지금 몇 교시인지, 오늘 교시 띠와 오늘 일정', group: '오늘', size: [5, 4], lim: { minW: 4, minH: 3, maxW: 8, maxH: 6 }, sizes: [[5, 4], [8, 4], [4, 5]], page: '시간표' },
+  now: { icon: 'spark', title: '지금 · 오늘 수업', desc: '지금 몇 교시 · 시각과 날짜 · 오늘 교시 띠 · 오늘 할 일', group: '오늘', size: [5, 6], lim: { minW: 4, minH: 3, maxW: 8, maxH: 10 }, sizes: [[5, 6], [8, 5], [4, 7]], page: '시간표' },
   clock: { icon: 'clock', title: '날짜 · 시각', desc: '큰 시계와 오늘 날짜', group: '오늘', size: [3, 2], lim: { minW: 2, minH: 1, maxW: 4, maxH: 3 }, sizes: [[2, 1], [3, 2], [4, 2]] },
   weather: { icon: 'weather', title: '날씨', desc: '학교가 있는 곳(또는 고른 곳)의 지금 날씨 · 미세먼지 · 시간별', group: '오늘', size: [3, 2], lim: { minW: 2, minH: 2, maxW: 8, maxH: 4 }, sizes: [[3, 2], [4, 3], [8, 3]], fresh: true },
   dday: { icon: 'dday', title: 'D-Day', desc: '시험 · 방학식 · 수능처럼 기다리는 날까지 남은 날', group: '오늘', size: [3, 2], lim: { minW: 2, minH: 2, maxW: 6, maxH: 6 }, sizes: [[3, 2], [3, 3], [4, 4]], fresh: true },
@@ -113,6 +113,8 @@ const KEY = 'today_board'
 /** 날씨 · D-Day 를 판에 한 번 넣었는지 (v3.6.2) */
 const FRESH_KEY = 'today_board_fresh_362'
 const FRESH_IDS: BoardId[] = ['weather', 'dday']
+/** '지금 · 오늘 수업' 에 시각 · 할 일이 들어와 한 번 키웠는지 (v3.8.1) */
+const NOW_KEY = 'today_board_now_381'
 /** 한 줄 높이 · 칸 사이 (px) */
 const ROW = 76
 const GAP = 12
@@ -124,16 +126,15 @@ const SLOP = 8
 
 /** 처음 판 — [위젯, x, y, 가로, 세로] */
 const DEFAULT_PLACES: [BoardId, number, number, number, number][] = [
-  ['now', 0, 0, 5, 4],
-  ['clock', 5, 0, 3, 2],
-  ['weather', 5, 2, 3, 2],
-  ['meal', 0, 4, 3, 3],
-  ['dday', 3, 4, 2, 3],
-  ['deadlines', 5, 4, 3, 3],
-  ['notices', 0, 7, 4, 4],
-  ['schedule', 4, 7, 4, 3],
-  ['tasks', 4, 10, 4, 4],
-  ['calendar', 0, 11, 4, 6]
+  ['now', 0, 0, 5, 6],
+  ['weather', 5, 0, 3, 3],
+  ['dday', 5, 3, 3, 3],
+  ['meal', 0, 6, 4, 3],
+  ['deadlines', 4, 6, 4, 3],
+  ['notices', 0, 9, 4, 4],
+  ['schedule', 4, 9, 4, 3],
+  ['tasks', 4, 12, 4, 4],
+  ['calendar', 0, 13, 4, 6]
 ]
 
 const defaults = (): Item[] => DEFAULT_PLACES.map(([id, x, y, w, h]) => ({ id, x, y, w, h }))
@@ -239,7 +240,7 @@ export default function TodayBoard({ jobTitle, onGo }: Props): JSX.Element {
   useEffect(() => {
     void loadTasks()
     void (async () => {
-      const list = parseBoard(await window.api.setting.get(KEY))
+      let list = parseBoard(await window.api.setting.get(KEY))
       // 새로 생긴 위젯(날씨 · D-Day)을 한 번만 빈자리에 넣어 둔다 — 빼면 다시 넣지 않는다
       if ((await window.api.setting.get(FRESH_KEY)) !== '1') {
         for (const id of FRESH_IDS) {
@@ -250,6 +251,15 @@ export default function TodayBoard({ jobTitle, onGo }: Props): JSX.Element {
         }
         void window.api.setting.set(KEY, JSON.stringify({ v: 1, items: list }))
         void window.api.setting.set(FRESH_KEY, '1')
+      }
+      // 낮은 '지금 · 오늘 수업' 은 한 번만 키운다(아래 위젯은 비켜 간다). 그 뒤에 줄이면 그대로 둔다
+      if ((await window.api.setting.get(NOW_KEY)) !== '1') {
+        const now = list.find((w) => w.id === 'now')
+        if (now && now.h < DEFS.now.size[1]) {
+          list = place(list, 'now', { x: now.x, y: now.y, w: now.w, h: DEFS.now.size[1] }) as Item[]
+          void window.api.setting.set(KEY, JSON.stringify({ v: 1, items: list }))
+        }
+        void window.api.setting.set(NOW_KEY, '1')
       }
       setItems(list)
     })()

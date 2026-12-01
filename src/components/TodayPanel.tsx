@@ -4,16 +4,20 @@ import type { CalEvent, Deadline } from '../../shared/types'
 import type { NeisMealDay, NeisSchool } from '../../shared/neis'
 import { NEIS_MARK, NEIS_SCHOOL_KEY, addDays, ymd } from '../../shared/neis'
 import type { MySlot } from '../../shared/timetable'
+import type { HeroModule, HeroModuleId } from '../../shared/heroModules'
+import { HERO_KEY, HERO_NAMES, defaultHero, moveModule, parseHero } from '../../shared/heroModules'
 import { endOf, hoursOf, lunchOf, periodNow, slotKey, slotText } from '../../shared/timetable'
 import type { PageId } from '../App'
 import { queueChat } from '../lib/chatBridge'
 import { nowInfo, useTimetable } from '../lib/timetable'
+import { eventsChanged, useEventsChanged } from '../lib/events'
+import EventDock from './EventDock'
 import { useToast } from '../lib/toast'
 import Icon from './Icon'
 
 /**
  * 홈의 '오늘' 위젯. 홈을 열었을 때 가장 먼저 알아야 할 것을 한 판에 모은다.
- *  - 큰 칸: 지금 몇 교시 · 오늘 교시 띠 · 오늘 일정
+ *  - 큰 칸: 지금 몇 교시 · 시각과 날짜 · 오늘 교시 띠 · 오늘 할 일 (모듈마다 보이기 · 차례 · 폭)
  *  - 그 아래: 업무 도우미에게 바로 묻기, 빠른 이동 칩
  *  - 오른쪽: 통합 검색, 절차 기한 카드 묶음(맨 앞이 가장 급한 것), 오늘 급식 부채꼴
  * 자료는 내 시간표 · 달력 · 절차 기한 · 나이스 급식에서 그대로 가져온다.
@@ -60,10 +64,174 @@ interface TrackItem {
   was?: string
 }
 
+/** 시각 · 날짜 모듈 */
+function ClockModule(): JSX.Element {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 5000)
+    return () => clearInterval(t)
+  }, [])
+  const two = (n: number): string => String(n).padStart(2, '0')
+  return (
+    <div className="td-clock">
+      <b>
+        {two(now.getHours())}:{two(now.getMinutes())}
+      </b>
+      <span>
+        {now.getMonth() + 1}월 {now.getDate()}일 {WEEK[now.getDay()]}요일
+      </span>
+    </div>
+  )
+}
+
+/** 오늘 할 일 한 줄 — 달력의 일정이거나 오늘이 기한인 절차 */
+interface Todo {
+  key: string
+  id: number
+  kind: '일정' | '기한'
+  time: string
+  title: string
+  note: string
+  done: boolean
+  /** 나이스에서 가져온 학사일정 — 할 일이 아니라 체크하지 않는다 */
+  school: boolean
+}
+
+/** 오늘 할 일 모듈 — 달력과 같은 자료를 읽고 쓴다 */
+function TodoModule({ onGo }: { onGo: Go }): JSX.Element {
+  const toast = useToast()
+  const today = ymd(new Date())
+  const [list, setList] = useState<Todo[] | null>(null)
+  const [adding, setAdding] = useState(false)
+
+  const load = useCallback(() => {
+    void (async () => {
+      const [evs, dls] = await Promise.all([window.api.events.between(today, today), window.api.deadlines.list()])
+      const events = evs
+        .filter((e: CalEvent) => e.event_date <= today && (e.end_date || e.event_date) >= today)
+        .sort((a, b) => (a.start_time || '99').localeCompare(b.start_time || '99') || a.id - b.id)
+        .map((e): Todo => {
+          const school = e.content.includes(NEIS_MARK)
+          return { key: `e${e.id}`, id: e.id, kind: '일정', time: e.start_time, title: e.title, note: school ? '' : e.content, done: e.done === 1, school }
+        })
+      const due = dls
+        .filter((d: Deadline) => d.due_date === today)
+        .map((d): Todo => ({ key: `d${d.id}`, id: d.id, kind: '기한', time: '', title: d.title, note: d.case_ref, done: !!d.done, school: false }))
+      setList([...due, ...events])
+    })()
+  }, [today])
+
+  useEffect(load, [load])
+  useEventsChanged(load)
+
+  const toggle = async (t: Todo): Promise<void> => {
+    const done = t.done ? 0 : 1
+    // 먼저 그리고 저장한다. 줄의 차례는 바꾸지 않는다 (누른 자리 밑에서 줄이 움직이지 않게)
+    setList((l) => l?.map((x) => (x.key === t.key ? { ...x, done: !!done } : x)) ?? l)
+    try {
+      if (t.kind === '일정') await window.api.events.update(t.id, { done })
+      else await window.api.deadlines.update(t.id, { done })
+    } catch {
+      toast('저장하지 못했습니다.', 'err')
+    }
+    eventsChanged()
+  }
+
+  const todos = (list ?? []).filter((t) => !t.school)
+  const left = todos.filter((t) => !t.done).length
+
+  return (
+    <div className="td-todo">
+      <div className="td-agenda-h">
+        오늘 할 일
+        {todos.length > 0 && <span>{left ? `남은 ${left}건` : '모두 끝냈습니다'}</span>}
+        <i className="spacer" />
+        <button type="button" className="td-ghost" onClick={() => setAdding(true)} title="달력으로 가지 않고 메모 · 일정을 넣습니다">
+          ＋ 메모 추가
+        </button>
+        <button type="button" className="td-ghost" onClick={() => onGo('달력')}>
+          달력 <Icon name="out" size={13} />
+        </button>
+      </div>
+      {list === null ? (
+        <div className="td-empty">불러오는 중…</div>
+      ) : list.length === 0 ? (
+        <div className="td-empty">
+          오늘 할 일이 없습니다.{' '}
+          <button type="button" className="link" onClick={() => setAdding(true)}>
+            메모 · 일정 넣기
+          </button>
+        </div>
+      ) : (
+        <ul className="td-todos">
+          {list.map((t) => (
+            <li key={t.key} className={t.done ? 'done' : ''}>
+              {t.school ? (
+                <span className="td-todo-dot" aria-hidden="true" />
+              ) : (
+                <input type="checkbox" checked={t.done} onChange={() => void toggle(t)} aria-label={`${t.title} 완료`} />
+              )}
+              <span className="td-time">{t.time || (t.kind === '기한' ? '오늘까지' : '하루 종일')}</span>
+              <span className="td-what" title={t.note ? `${t.title}\n${t.note}` : t.title}>
+                {t.title}
+                {t.note && <small>{t.note.split('\n')[0]}</small>}
+              </span>
+              <span className="td-tag">{t.school ? '학사일정' : t.kind === '기한' ? '절차 기한' : '달력'}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {adding && <EventDock date={today} onClose={() => setAdding(false)} />}
+    </div>
+  )
+}
+
+/** [모듈] — 칸 안의 것을 보이기 · 차례 · 폭으로 조정한다 */
+function ModulePanel({ items, onChange, onClose }: { items: HeroModule[]; onChange: (v: HeroModule[]) => void; onClose: () => void }): JSX.Element {
+  const set = (id: HeroModuleId, p: Partial<HeroModule>): void => onChange(items.map((m) => (m.id === id ? { ...m, ...p } : m)))
+  return (
+    <div className="td-arrange" role="group" aria-label="모듈 조정">
+      <ul>
+        {items.map((m, i) => (
+          <li key={m.id}>
+            <label>
+              <input type="checkbox" checked={m.on} onChange={(e) => set(m.id, { on: e.target.checked })} />
+              <span>{HERO_NAMES[m.id]}</span>
+            </label>
+            <div className="td-seg" role="group" aria-label={`${HERO_NAMES[m.id]} 폭`}>
+              {[false, true].map((w) => (
+                <button key={String(w)} type="button" className={m.wide === w ? 'on' : ''} aria-pressed={m.wide === w} disabled={!m.on} onClick={() => set(m.id, { wide: w })}>
+                  {w ? '전체' : '절반'}
+                </button>
+              ))}
+            </div>
+            <button type="button" className="td-move" disabled={i === 0} onClick={() => onChange(moveModule(items, m.id, -1))} aria-label={`${HERO_NAMES[m.id]} 앞으로`}>
+              ↑
+            </button>
+            <button type="button" className="td-move" disabled={i === items.length - 1} onClick={() => onChange(moveModule(items, m.id, 1))} aria-label={`${HERO_NAMES[m.id]} 뒤로`}>
+              ↓
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="td-arrange-foot">
+        <span>바꾸면 바로 저장됩니다</span>
+        <button type="button" className="td-ghost" onClick={() => onChange(defaultHero())}>
+          처음 모양
+        </button>
+        <button type="button" className="td-ghost" onClick={onClose}>
+          완료
+        </button>
+      </div>
+    </div>
+  )
+}
+
 /** 새 화면 '오늘' 판에서는 이 칸만 따로 '지금 · 오늘 수업' 위젯으로 쓴다 */
 export function Hero({ onGo }: { onGo: Go }): JSX.Element {
   const T = useTimetable()
-  const [events, setEvents] = useState<CalEvent[] | null>(null)
+  const [mods, setMods] = useState<HeroModule[] | null>(null)
+  const [arrange, setArrange] = useState(false)
   const [tick, setTick] = useState(0)
 
   useEffect(() => {
@@ -74,16 +242,12 @@ export function Hero({ onGo }: { onGo: Go }): JSX.Element {
   void tick
 
   useEffect(() => {
-    void (async () => {
-      const today = ymd(new Date())
-      const evs = await window.api.events.between(today, today)
-      setEvents(
-        evs
-          .filter((e) => e.event_date <= today && (e.end_date || e.event_date) >= today)
-          .sort((a, b) => (a.start_time || '99').localeCompare(b.start_time || '99'))
-      )
-    })()
+    void (async () => setMods(parseHero(await window.api.setting.get(HERO_KEY))))()
   }, [])
+  const saveMods = (v: HeroModule[]): void => {
+    setMods(v)
+    void window.api.setting.set(HERO_KEY, JSON.stringify({ v: 1, items: v }))
+  }
 
   const d = new Date()
   const now = nowInfo()
@@ -143,94 +307,99 @@ export function Hero({ onGo }: { onGo: Go }): JSX.Element {
 
   const cols = track.flatMap((t) => (t.lunchAfter ? ['minmax(0, 1fr)', '22px'] : ['minmax(0, 1fr)'])).join(' ')
 
+  const shown = (mods ?? []).filter((m) => m.on)
+  const hasClock = shown.some((m) => m.id === 'clock')
+  const render = (id: HeroModuleId): JSX.Element | null => {
+    switch (id) {
+      case 'now':
+        return (
+          <>
+            <div className="td-head">{head}</div>
+            {sub && <div className="td-sub">{sub}</div>}
+            {T.loaded && !T.my && (
+              <div className="td-empty">
+                학교 시간표 파일을 불러오면 지금 몇 교시인지, 다음 수업이 무엇인지 여기 뜹니다.{' '}
+                <button className="link" onClick={() => onGo('시간표')}>
+                  시간표로
+                </button>
+              </div>
+            )}
+          </>
+        )
+      case 'clock':
+        return <ClockModule />
+      case 'track':
+        return track.length > 0 ? (
+          <ol className="td-track" style={{ gridTemplateColumns: cols }} aria-label="오늘 교시">
+            {track.flatMap((t, i) => {
+              const cell = (
+                <li
+                  key={i}
+                  className={`td-per ${t.state} ${t.slot ? '' : 'free'} ${t.was !== undefined ? 'changed' : ''}`}
+                  title={t.was !== undefined ? `오늘만 바뀜 — 원래: ${t.was || '빈 시간'}` : undefined}
+                >
+                  <span className="td-per-n">
+                    {t.label}
+                    {t.state === 'now' ? ' · 지금' : ''}
+                    {t.was !== undefined && <em className="ttb-mark">변경</em>}
+                  </span>
+                  <span className="td-per-b">
+                    {t.slot ? (
+                      <>
+                        <b>{t.slot.cls || t.slot.subject}</b>
+                        {t.slot.cls && <small>{t.slot.subject}</small>}
+                      </>
+                    ) : (
+                      <small>빈 시간</small>
+                    )}
+                    {t.state === 'now' && <i className="td-per-bar" style={{ width: `${pct}%` }} />}
+                  </span>
+                  <span className="td-per-t">{t.start}</span>
+                </li>
+              )
+              return t.lunchAfter
+                ? [
+                    cell,
+                    <li key={`l${i}`} className="td-per lunch" aria-label="점심">
+                      <span className="td-per-n">&nbsp;</span>
+                      <span className="td-per-b">점심</span>
+                      <span className="td-per-t">&nbsp;</span>
+                    </li>
+                  ]
+                : [cell]
+            })}
+          </ol>
+        ) : null
+      case 'todo':
+        return <TodoModule onGo={onGo} />
+    }
+  }
+
   return (
     <section className="td-hero">
       <div className="td-top">
-        <span className="td-ey">
-          오늘 · {d.getMonth() + 1}월 {d.getDate()}일 {WEEK[d.getDay()]}요일
+        <span className="td-ey">{hasClock ? '' : `오늘 · ${d.getMonth() + 1}월 ${d.getDate()}일 ${WEEK[d.getDay()]}요일`}</span>
+        <span className="td-top-acts">
+          <button type="button" className="td-ghost" onClick={() => setArrange((v) => !v)} aria-expanded={arrange} title="이 칸에 보일 것 · 차례 · 폭을 고릅니다">
+            <Icon name="sliders" size={13} /> 모듈
+          </button>
+          <button type="button" className="td-ghost" onClick={() => onGo('시간표')}>
+            시간표 <Icon name="out" size={13} />
+          </button>
         </span>
-        <button className="td-ghost" onClick={() => onGo('시간표')}>
-          시간표 <Icon name="out" size={13} />
-        </button>
       </div>
-      <div className="td-head">{head}</div>
-      {sub && <div className="td-sub">{sub}</div>}
-
-      {T.loaded && !T.my && (
-        <div className="td-empty">
-          학교 시간표 파일을 불러오면 지금 몇 교시인지, 다음 수업이 무엇인지 여기 뜹니다.{' '}
-          <button className="link" onClick={() => onGo('시간표')}>
-            시간표로
-          </button>
-        </div>
-      )}
-
-      {track.length > 0 && (
-        <ol className="td-track" style={{ gridTemplateColumns: cols }} aria-label="오늘 교시">
-          {track.flatMap((t, i) => {
-            const cell = (
-              <li
-                key={i}
-                className={`td-per ${t.state} ${t.slot ? '' : 'free'} ${t.was !== undefined ? 'changed' : ''}`}
-                title={t.was !== undefined ? `오늘만 바뀜 — 원래: ${t.was || '빈 시간'}` : undefined}
-              >
-                <span className="td-per-n">
-                  {t.label}
-                  {t.state === 'now' ? ' · 지금' : ''}
-                  {t.was !== undefined && <em className="ttb-mark">변경</em>}
-                </span>
-                <span className="td-per-b">
-                  {t.slot ? (
-                    <>
-                      <b>{t.slot.cls || t.slot.subject}</b>
-                      {t.slot.cls && <small>{t.slot.subject}</small>}
-                    </>
-                  ) : (
-                    <small>빈 시간</small>
-                  )}
-                  {t.state === 'now' && <i className="td-per-bar" style={{ width: `${pct}%` }} />}
-                </span>
-                <span className="td-per-t">{t.start}</span>
-              </li>
-            )
-            return t.lunchAfter
-              ? [
-                  cell,
-                  <li key={`l${i}`} className="td-per lunch" aria-label="점심">
-                    <span className="td-per-n">&nbsp;</span>
-                    <span className="td-per-b">점심</span>
-                    <span className="td-per-t">&nbsp;</span>
-                  </li>
-                ]
-              : [cell]
-          })}
-        </ol>
-      )}
-
-      <div className="td-agenda-h">
-        오늘 일정 <span>달력에서</span>
+      {arrange && mods && <ModulePanel items={mods} onChange={saveMods} onClose={() => setArrange(false)} />}
+      <div className="td-mods">
+        {shown.map((m) => {
+          const el = render(m.id)
+          return el ? (
+            <div key={m.id} className={`td-mod td-mod-${m.id} ${m.wide ? 'wide' : 'half'}`}>
+              {el}
+            </div>
+          ) : null
+        })}
       </div>
-      {events === null ? (
-        <div className="td-empty">불러오는 중…</div>
-      ) : events.length === 0 ? (
-        <div className="td-empty">
-          오늘 달력에 적힌 일정이 없습니다.{' '}
-          <button className="link" onClick={() => onGo('달력')}>
-            일정 넣기
-          </button>
-        </div>
-      ) : (
-        <ul className="td-agenda">
-          {events.slice(0, 4).map((e) => (
-            <li key={e.id}>
-              <span className="td-time">{e.start_time || '하루 종일'}</span>
-              <span className="td-what">{e.title}</span>
-              <span className="td-tag">{e.content.includes(NEIS_MARK) ? '학사일정' : '달력'}</span>
-            </li>
-          ))}
-          {events.length > 4 && <li className="td-more">그 밖에 {events.length - 4}건</li>}
-        </ul>
-      )}
+      {mods && shown.length === 0 && <div className="td-empty">보일 모듈이 없습니다. [모듈] 에서 골라 주세요.</div>}
     </section>
   )
 }
@@ -488,6 +657,7 @@ export default function TodayPanel({ onGo }: { onGo: Go }): JSX.Element {
   useEffect(() => {
     void load()
   }, [load])
+  useEventsChanged(load)
 
   return (
     <div className="today">
@@ -515,7 +685,7 @@ export default function TodayPanel({ onGo }: { onGo: Go }): JSX.Element {
             <span>업무 · 공문 · 도움자료 찾기</span>
             <kbd>Ctrl K</kbd>
           </button>
-          <Deadlines onGo={onGo} list={deadlines} onChanged={() => void load()} />
+          <Deadlines onGo={onGo} list={deadlines} onChanged={eventsChanged} />
           <Meals onGo={onGo} />
         </div>
       </div>
