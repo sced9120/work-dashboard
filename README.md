@@ -3,7 +3,7 @@
 선생님의 하루가 도는 곳 — 일정 · 기한 · 시간표 · 학교 문서 · 메신저 정리 · 출결을 한곳에 모아 두고, 다음 담당자에게는 **파일 하나로** 넘겨주는 윈도우 프로그램입니다. (옛 이름: 업무 인수인계 대시보드 · HSOrbit)
 
 받는 분은 Python도, 개발 도구도 설치할 필요가 없습니다. **설치파일 하나면 끝납니다.**
-
+![GitHub all releases](https://img.shields.io/github/downloads/sced9120/work-dashboard/total)
 ---
 
 ## 🚀 그냥 쓰고 싶다면 (대부분 여기만 보면 됩니다)
