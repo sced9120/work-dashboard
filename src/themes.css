@@ -8771,3 +8771,145 @@ body {
 .tt-swap-list li {
   align-items: center;
 }
+
+/* ================= 34. 맨 위로 단추 · 세특 글씨 크기 · 맞춤법 검사 (v3.8.2) ================= */
+.scrolltop {
+  position: fixed;
+  right: 24px;
+  bottom: 84px;
+  z-index: 44;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(12px) scale(0.9);
+  pointer-events: none;
+  transition: opacity 0.2s, transform 0.2s;
+}
+.scrolltop.show {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+.scrolltop:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.scrolltop:active {
+  transform: scale(0.94);
+}
+@media (prefers-reduced-motion: reduce) {
+  .scrolltop {
+    transition: none;
+  }
+}
+
+/* 세특 작성실 표 글씨 — 단추로 고른 배율(--stk-fs, 1 = 보통)만큼 글씨와 칸 높이가 함께 커진다 */
+:root .stk-table textarea,
+:root .stk-table .stk-ai {
+  font-size: calc(13px * var(--stk-fs, 1));
+  height: calc(96px * var(--stk-fs, 1));
+}
+:root .stk-table tr.on textarea,
+:root .stk-table tr.on .stk-ai {
+  height: calc(190px * var(--stk-fs, 1));
+}
+:root .stk-table.final-only textarea {
+  height: calc(72px * var(--stk-fs, 1));
+}
+:root .stk-table.final-only tr.on textarea {
+  height: calc(140px * var(--stk-fs, 1));
+}
+:root .stk-table .stk-fields textarea {
+  height: calc(44px * var(--stk-fs, 1));
+}
+:root .stk-table tr.on .stk-fields textarea {
+  height: calc(72px * var(--stk-fs, 1));
+}
+:root .stk-table .stk-issues,
+:root .stk-table .stk-spell,
+:root .stk-table .stk-advice {
+  font-size: calc(12.5px * var(--stk-fs, 1));
+}
+.stk-fs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.stk-fs .btn {
+  padding-inline: 8px;
+  font-weight: 700;
+}
+.stk-fs .btn small {
+  margin-left: 1px;
+  font-size: 11px;
+}
+:root .stk-table .stk-under {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 4px 6px;
+}
+:root .stk-table .stk-under > .small:first-child {
+  margin-right: auto;
+  white-space: nowrap;
+}
+.stk-fs-now {
+  min-width: 40px;
+  text-align: center;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+/* 맞춤법 검사 결과 */
+.stk-spell {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.stk-spell-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+.stk-spell ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.stk-spell li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 5px 0;
+  border-top: 1px solid var(--border);
+}
+.stk-spell-chg {
+  flex: 1 1 160px;
+  min-width: 0;
+  word-break: keep-all;
+}
+.stk-spell-chg s {
+  color: var(--danger, #b91c1c);
+  text-decoration-thickness: 1.5px;
+}
+.stk-spell li .why {
+  flex: 1 1 100%;
+  color: var(--muted);
+  font-size: 0.92em;
+}
+.stk-spell-note {
+  margin: 6px 0 0;
+}

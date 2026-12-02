@@ -65,6 +65,7 @@ import type { ReactNode } from 'react'
 import type { SeteukState } from './core'
 import Markdown from '../../components/Markdown'
 import StandardPicker, { appendStandards } from '../../components/StandardPicker'
+import { spellFixesFor } from '../../../shared/seteukSpell'
 import { SAVE_DELAY, MODE_KEY, INTRO_KEY, newId, stored, remember } from './core'
 
 /**
@@ -95,7 +96,7 @@ function ColumnsInput({ columns, onChange }: { columns: string[]; onChange: (col
 }
 
 export default function SeteukActsView({ c, rosterPanel }: { c: SeteukState; rosterPanel: ReactNode }): JSX.Element {
-  const { onGo, toast, ask, loaded, setLoaded, rosters, setRosters, acts, setActs, rows, setRows, demo, setDemo, style, setStyle, options, setOptions, config, setConfig, grounding, setGrounding, advising, advice, setAdvice, adviseOne, mode, setMode, actIds, setActIds, cls, setCls, sel, setSel, focus, setFocus, save, setSave, model, setModel, panel, setPanel, rosterText, setRosterText, rosterGroup, setRosterGroup, cfgOpen, setCfgOpen, makerOpen, setMakerOpen, importOpen, setImportOpen, view, setView, finalOnly, setFinalOnly, rev, setRev, intro, setIntro, job, prog, errors, pending, timer, actsTimer, actsRef, info, students, modeActs, act, limit, cur, reload, flush, setCell, changeActs, patchAct, resetView, switchMode, switchView, togglePanel, parsed, applyRoster, removeGroup, removeStudent, clearRoster, classes, shown, prevRosterText, closeIntro, fillDemo, clearDemo, switchAct, addAct, removeAct, addExample, importNotes, targets, ready, write, saveOptions, checkGround, copyRequest, adoptEmpty, copyFinals, actKey, checks, allOn, toggleAll, toggle, filled, rec, rules, equity, setEquity, compareStudents } = c
+  const { onGo, toast, ask, loaded, setLoaded, rosters, setRosters, acts, setActs, rows, setRows, demo, setDemo, style, setStyle, options, setOptions, config, setConfig, grounding, setGrounding, advising, advice, setAdvice, adviseOne, spelling, spell, setSpell, checkSpell, applySpell, mode, setMode, actIds, setActIds, cls, setCls, sel, setSel, focus, setFocus, save, setSave, model, setModel, panel, setPanel, rosterText, setRosterText, rosterGroup, setRosterGroup, cfgOpen, setCfgOpen, makerOpen, setMakerOpen, importOpen, setImportOpen, view, setView, finalOnly, setFinalOnly, rev, setRev, intro, setIntro, job, prog, errors, pending, timer, actsTimer, actsRef, info, students, modeActs, act, limit, cur, reload, flush, setCell, changeActs, patchAct, resetView, switchMode, switchView, togglePanel, parsed, applyRoster, removeGroup, removeStudent, clearRoster, classes, shown, prevRosterText, closeIntro, fillDemo, clearDemo, switchAct, addAct, removeAct, addExample, importNotes, targets, ready, write, saveOptions, checkGround, copyRequest, adoptEmpty, copyFinals, actKey, checks, allOn, toggleAll, toggle, filled, rec, rules, equity, setEquity, compareStudents } = c
 
   /* 키가 있는지 — 없으면 [초안 받기] 등은 잠그고 대신 길을 안내한다 (3.7.6~). null 은 아직 읽는 중 */
   const [hasKey, setHasKey] = useState<boolean | null>(null)
@@ -538,6 +539,8 @@ export default function SeteukActsView({ c, rosterPanel }: { c: SeteukState; ros
                         const on = focus === s.id
                         const shownText = r.final.trim() ? r.final : r.ai
                         const left = groundLeft(r.ground, shownText)
+                        const sp = act ? spell[`${act.id}:${s.id}`] : undefined
+                        const spFixes = sp ? spellFixesFor(r[sp.field], sp.fixes) : []
                         const same = pairsOf(equity, `${studentLabel(s)} ${s.name}`)
                         return (
                           <tr
@@ -564,6 +567,7 @@ export default function SeteukActsView({ c, rosterPanel }: { c: SeteukState; ros
                               )}
                               {badge && badge.kind !== 'none' && <span className={`stk-badge ${badge.kind}`}>{badge.text}</span>}
                               {left.length > 0 && <span className="stk-badge check">근거 확인 {left.length}</span>}
+                              {spFixes.length > 0 && <span className="stk-badge check">맞춤법 {spFixes.length}</span>}
                               {same.length > 0 && (
                                 <span className="stk-badge stk-badge-same" title={`같은 문장이 많은 학생: ${same.map((p) => `${p.other} ${Math.round(p.ratio * 100)}%`).join(', ')}`}>
                                   같은 문장
@@ -662,6 +666,16 @@ export default function SeteukActsView({ c, rosterPanel }: { c: SeteukState; ros
                                 {on && shownText.trim() && (
                                   <button
                                     className="btn btn-sm btn-ghost"
+                                    onClick={() => void checkSpell(s.id)}
+                                    disabled={!!spelling || !!job || noKey}
+                                    title={noKey ? NO_KEY_TIP : '최종본(없으면 초안)의 맞춤법 · 띄어쓰기 · 오탈자를 AI 에게 묻습니다. 글은 바꾸지 않고, 고칠 곳을 하나씩 보여 줍니다. 이름은 가려 보냅니다.'}
+                                  >
+                                    {spelling === s.id ? <><span className="stk-spin" aria-hidden="true" /> 검사 중…</> : '맞춤법 검사'}
+                                  </button>
+                                )}
+                                {on && shownText.trim() && (
+                                  <button
+                                    className="btn btn-sm btn-ghost"
                                     onClick={() => void adviseOne(s.id)}
                                     disabled={!!advising || !!job || noKey}
                                     title={noKey ? NO_KEY_TIP : "이 글을 동료 교사의 눈으로 읽은 의견을 받습니다 — 흐름, 더 구체적으로 쓸 곳, 확인할 질문. 글을 대신 고쳐 주지는 않습니다. 이름은 가려 보냅니다."}
@@ -684,6 +698,50 @@ export default function SeteukActsView({ c, rosterPanel }: { c: SeteukState; ros
                                     </li>
                                   ))}
                                 </ul>
+                              )}
+                              {on && act && sp && (
+                                <div className="stk-spell">
+                                  <div className="stk-spell-head">
+                                    <b>맞춤법 검사</b>
+                                    <span className="small muted">
+                                      {sp.field === 'final' ? '최종본' : 'AI 초안'} · {spFixes.length ? `고칠 곳 ${spFixes.length}` : '고칠 곳이 없습니다'}
+                                    </span>
+                                    <span className="spacer" />
+                                    {spFixes.length > 1 && (
+                                      <button className="btn btn-sm" onClick={() => applySpell(s.id)}>
+                                        모두 고치기
+                                      </button>
+                                    )}
+                                    <button
+                                      className="btn btn-sm btn-ghost"
+                                      onClick={() =>
+                                        setSpell((prev) => {
+                                          const n = { ...prev }
+                                          delete n[`${act.id}:${s.id}`]
+                                          return n
+                                        })
+                                      }
+                                    >
+                                      닫기
+                                    </button>
+                                  </div>
+                                  {spFixes.length > 0 && (
+                                    <ul>
+                                      {spFixes.map((f) => (
+                                        <li key={f.wrong}>
+                                          <span className="stk-spell-chg">
+                                            <s>{f.wrong}</s> → <b>{f.right}</b>
+                                          </span>
+                                          {f.why && <span className="why">{f.why}</span>}
+                                          <button className="btn btn-sm" onClick={() => applySpell(s.id, f)}>
+                                            고치기
+                                          </button>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                  <p className="small muted stk-spell-note">AI 가 짚은 것이라 틀릴 수 있습니다. 고치기 전에 맞는지 읽어 보세요. 글을 새로 써 주지는 않습니다.</p>
+                                </div>
                               )}
                               {on && act && advice[`${act.id}:${s.id}`] && (
                                 <div className="stk-advice">

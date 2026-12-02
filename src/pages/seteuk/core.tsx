@@ -41,6 +41,8 @@ import {
   validateSeteuk
 } from '../../../shared/seteuk'
 import type { SeteukActivity, SeteukAmount, SeteukCheck, SeteukConfig, SeteukImportHit, SeteukMode, SeteukOptions, SeteukRosters, SeteukRow, SeteukRows, SeteukStyle } from '../../../shared/seteuk'
+import { applySpellFix, applySpellFixes, spellFixesFor } from '../../../shared/seteukSpell'
+import type { SeteukSpellFix } from '../../../shared/seteukSpell'
 import { checkEquity } from '../../../shared/seteukSum'
 import type { EquityReport } from '../../../shared/seteukSum'
 import Icon from '../../components/Icon'
@@ -112,6 +114,9 @@ export function useSeteuk({ onGo }: { onGo: (p: PageId) => void }) {
   /** 이 글 조언 — 받는 중인 학생, 받은 의견(활동:학생 → 글). 저장하지 않고 화면에만 둔다 */
   const [advising, setAdvising] = useState('')
   const [advice, setAdvice] = useState<Record<string, string>>({})
+  /** 맞춤법 검사 — 검사 중인 학생, 받은 고칠 곳(활동:학생 → 검사한 칸 · 글 · 고칠 곳). 저장하지 않고 화면에만 둔다 */
+  const [spelling, setSpelling] = useState('')
+  const [spell, setSpell] = useState<Record<string, { field: 'final' | 'ai'; fixes: SeteukSpellFix[] }>>({})
   const [mode, setMode] = useState<SeteukMode>(() => (SETEUK_MODES.some((m) => m.key === stored(MODE_KEY)) ? (stored(MODE_KEY) as SeteukMode) : 'subject'))
   const [actIds, setActIds] = useState<Record<string, string>>({})
   const [cls, setCls] = useState('')
@@ -615,6 +620,39 @@ export function useSeteuk({ onGo }: { onGo: (p: PageId) => void }) {
     setAdvice((prev) => ({ ...prev, [`${act.id}:${sid}`]: r.report as string }))
   }
 
+  /** 한 학생의 맞춤법 검사 — 최종본(없으면 초안)의 틀린 구절을 AI 가 짚는다. 글은 고치지 않는다 */
+  const checkSpell = async (sid: string): Promise<void> => {
+    if (!act || spelling) return
+    await flush()
+    setSpelling(sid)
+    const r = await window.api.seteuk.spell(act.id, sid, model)
+    setSpelling('')
+    if (!r.ok || !r.field) return toast(r.error ?? '맞춤법을 검사하지 못했습니다.', 'err')
+    const fixes = r.fixes ?? []
+    setSpell((prev) => ({ ...prev, [`${act.id}:${sid}`]: { field: r.field as 'final' | 'ai', fixes } }))
+    toast(fixes.length ? `고칠 곳 ${fixes.length}곳을 찾았습니다. 하나씩 확인하고 [고치기] 를 누르세요.` : '맞춤법 잘못을 찾지 못했습니다.', fixes.length ? undefined : 'ok')
+  }
+
+  /** 맞춤법 고치기 — fix 가 없으면 남은 것을 모두. 지금 글에 그대로 있는 구절만 바꾼다 */
+  const applySpell = (sid: string, fix?: SeteukSpellFix): void => {
+    if (!act) return
+    const key = `${act.id}:${sid}`
+    const entry = spell[key]
+    const row = cur[sid]
+    if (!entry || !row) return
+    const base = row[entry.field]
+    const todo = fix ? [fix] : spellFixesFor(base, entry.fixes)
+    const done = fix ? { text: applySpellFix(base, fix).text, applied: applySpellFix(base, fix).count ? 1 : 0 } : applySpellFixes(base, todo)
+    if (!done.applied) {
+      toast('그 구절이 이미 바뀌어 고칠 곳이 없습니다.')
+    } else {
+      setCell(sid, { [entry.field]: done.text })
+      toast(fix ? '고쳤습니다.' : `${done.applied}곳을 고쳤습니다.`, 'ok')
+    }
+    const gone = new Set(todo.map((f) => f.wrong))
+    setSpell((prev) => ({ ...prev, [key]: { ...entry, fixes: entry.fixes.filter((f) => !gone.has(f.wrong)) } }))
+  }
+
   const copyRequest = async (sid: string): Promise<void> => {
     if (!act) return
     await flush()
@@ -687,7 +725,7 @@ export function useSeteuk({ onGo }: { onGo: (p: PageId) => void }) {
 
   // 체험 안내를 감출지 — 체험 자료를 지웠거나, 체험이 아닌 실제 학생이 명단에 있으면 체험 안내는 필요 없다
   const demoOffNow = demoOff || (loaded && !demo.filled && Object.values(rosters).some((l) => l.length > 0))
-  return { onGo, toast, ask, loaded, setLoaded, rosters, setRosters, acts, setActs, rows, setRows, demo, setDemo, style, setStyle, options, setOptions, config, setConfig, grounding, setGrounding, advising, advice, setAdvice, adviseOne, mode, setMode, actIds, setActIds, cls, setCls, sel, setSel, focus, setFocus, save, setSave, model, setModel, panel, setPanel, rosterText, setRosterText, rosterGroup, setRosterGroup, cfgOpen, setCfgOpen, makerOpen, setMakerOpen, importOpen, setImportOpen, view, setView, finalOnly, setFinalOnly, rev, setRev, intro, setIntro, demoOff: demoOffNow, job, prog, errors, pending, timer, actsTimer, actsRef, info, students, modeActs, act, limit, cur, reload, flush, setCell, changeActs, patchAct, resetView, switchMode, switchView, togglePanel, parsed, applyRoster, removeGroup, removeStudent, clearRoster, classes, shown, prevRosterText, closeIntro, fillDemo, clearDemo, switchAct, addAct, addFormAct, removeAct, addExample, importNotes, targets, ready, write, saveOptions, checkGround, copyRequest, adoptEmpty, copyFinals, actKey, checks, allOn, toggleAll, toggle, filled, rec, rules, equity, setEquity, compareStudents }
+  return { onGo, toast, ask, loaded, setLoaded, rosters, setRosters, acts, setActs, rows, setRows, demo, setDemo, style, setStyle, options, setOptions, config, setConfig, grounding, setGrounding, advising, advice, setAdvice, adviseOne, spelling, spell, setSpell, checkSpell, applySpell, mode, setMode, actIds, setActIds, cls, setCls, sel, setSel, focus, setFocus, save, setSave, model, setModel, panel, setPanel, rosterText, setRosterText, rosterGroup, setRosterGroup, cfgOpen, setCfgOpen, makerOpen, setMakerOpen, importOpen, setImportOpen, view, setView, finalOnly, setFinalOnly, rev, setRev, intro, setIntro, demoOff: demoOffNow, job, prog, errors, pending, timer, actsTimer, actsRef, info, students, modeActs, act, limit, cur, reload, flush, setCell, changeActs, patchAct, resetView, switchMode, switchView, togglePanel, parsed, applyRoster, removeGroup, removeStudent, clearRoster, classes, shown, prevRosterText, closeIntro, fillDemo, clearDemo, switchAct, addAct, addFormAct, removeAct, addExample, importNotes, targets, ready, write, saveOptions, checkGround, copyRequest, adoptEmpty, copyFinals, actKey, checks, allOn, toggleAll, toggle, filled, rec, rules, equity, setEquity, compareStudents }
 }
 
 export type SeteukState = ReturnType<typeof useSeteuk>

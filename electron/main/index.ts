@@ -47,7 +47,7 @@ import { addFolder, cancelBatch, pickFolder, runBatch, saveBatch } from './batch
 import { addPaths as addConvertPaths, addSplit, cancelConvert, pickFiles as pickConvertFiles, pickFolder as pickConvertFolder, pickSplit, revealOutput, runConvert, runSplit } from './convert'
 import type { ConvRequest } from '../../shared/convert'
 import { abortSave as abortPdfEdit, beginSave as beginPdfEdit, clearPdfEdit, fileBytes as pdfEditBytes, finishSave as finishPdfEdit, forget as forgetPdfEdit, openPaths as openPdfEdit, pdfjsAsset, pickImage as pickPdfEditImage, pickPdfs as pickPdfEdit, putPart as putPdfEdit, revealSaved as revealPdfEdit } from './pdfedit'
-import { seteukCancel, seteukDemoClear, seteukDemoFill, seteukLoad, seteukRequest, seteukSaveActs, seteukSaveRoster, seteukSaveRows, seteukAdvice, seteukGemText, seteukGround, seteukPoints, seteukReview, seteukMap,seteukSaveConfig, seteukSkillSave, seteukSaveOptions, seteukSaveStyle, seteukStyleCard, seteukWrite } from './seteuk'
+import { seteukCancel, seteukDemoClear, seteukDemoFill, seteukLoad, seteukRequest, seteukSaveActs, seteukSaveRoster, seteukSaveRows, seteukAdvice, seteukGemText, seteukGround, seteukSpell, seteukPoints, seteukReview, seteukMap,seteukSaveConfig, seteukSkillSave, seteukSaveOptions, seteukSaveStyle, seteukStyleCard, seteukWrite } from './seteuk'
 import type { SeteukActivity, SeteukConfig, SeteukMode, SeteukOptions, SeteukRow, SeteukStudent, SeteukStyle, SeteukWriteRequest } from '../../shared/seteuk'
 import { seteukCompress, seteukCompressCancel, seteukNeisPick, seteukNeisPreview, seteukNeisSave, seteukSaveSum, seteukSums } from './seteukSum'
 import type { SeteukCompressRequest, SeteukSumPatch } from '../../shared/seteukSum'
@@ -400,6 +400,7 @@ function registerIpc(): void {
   ipcMain.handle('seteuk:points', (_e, items: { id: string; text: string }[], model: ModelChoice | null) => seteukPoints(items, model))
   ipcMain.handle('seteuk:review', (_e, req: SeteukReviewRequest) => seteukReview(req))
   ipcMain.handle('seteuk:map', (_e, req: SeteukMapRequest) => seteukMap(req))
+  ipcMain.handle('seteuk:spell', (_e, actId: string, sid: string, model: ModelChoice | null) => seteukSpell(String(actId), String(sid), model))
   ipcMain.handle('seteuk:ground', (_e, actId: string, sid: string, model: ModelChoice | null) => seteukGround(String(actId), String(sid), model))
   ipcMain.handle('seteuk:styleCard', (_e, model: ModelChoice | null, dry: boolean) => seteukStyleCard(model, dry === true))
   ipcMain.handle('seteuk:demoFill', () => seteukDemoFill())

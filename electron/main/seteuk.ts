@@ -77,6 +77,8 @@ import { ADVICE_MIN_CHARS, REVIEW_MAX_CHARS, REVIEW_MIN_CHARS, buildAdviceSystem
 import type { SeteukReviewReply, SeteukReviewRequest } from '../../shared/seteukReview'
 import { buildMapSystem, buildMapUser, mapMapText, parseMap } from '../../shared/seteukMap'
 import type { SeteukMapReply, SeteukMapRequest } from '../../shared/seteukMap'
+import { SETEUK_SPELL_SYSTEM, SPELL_MIN_CHARS, buildSpellUser, parseSpell, spellFixesFor } from '../../shared/seteukSpell'
+import type { SeteukSpellFix } from '../../shared/seteukSpell'
 import { POINTS_MIN_CHARS, POINTS_SYSTEM, buildGemText, buildSkillMd, cleanPoints, pointsUser, skillName } from '../../shared/seteukExport'
 
 export interface SeteukAll {
@@ -357,6 +359,35 @@ export async function seteukGround(actId: string, sid: string, model: ModelChoic
     const ground = await groundOf(loadLocalSettings(), model, r.note, draft, seteukMaskNames())
     seteukSaveRows(act.id, { [sid]: { ground } })
     return { ok: true, row: rowsOf(act.id)[String(sid)] }
+  } catch (e) {
+    return { ok: false, error: (e as Error).message || 'AI 에 묻지 못했습니다.' }
+  }
+}
+
+/**
+ * 맞춤법 검사 (3.8.2~) — 최종본(없으면 초안)에서 이름을 가려 보내고, 틀린 구절과 고친 모양을 돌려받는다.
+ * 글은 바꾸지 않는다. 글에 그대로 있는 구절만 목록에 올리고, 고치는 것은 선생님이 하나씩 누른다.
+ */
+export async function seteukSpell(
+  actId: string,
+  sid: string,
+  model: ModelChoice | undefined | null
+): Promise<{ ok: boolean; field?: 'final' | 'ai'; text?: string; fixes?: SeteukSpellFix[]; error?: string }> {
+  const act = seteukActs().find((a) => a.id === actId)
+  if (!act) return { ok: false, error: '활동을 찾지 못했습니다.' }
+  const r = rowsOf(act.id)[String(sid)]
+  const field: 'final' | 'ai' = r?.final.trim() ? 'final' : 'ai'
+  const text = r?.[field] ?? ''
+  if (text.trim().length < SPELL_MIN_CHARS) return { ok: false, error: '검사할 글(최종본이나 초안)이 없거나 너무 짧습니다.' }
+  const m = maskSeteuk(text, seteukMaskNames())
+  if (m.leaks.length) return { ok: false, error: '학생 이름을 다 가리지 못해 보내지 않았습니다. 글에서 이름을 지우고 다시 해 주세요.' }
+  try {
+    const raw = await askSeteuk(loadLocalSettings(), model, SETEUK_SPELL_SYSTEM, buildSpellUser(m.masked), true)
+    const fixes = spellFixesFor(
+      text,
+      parseSpell(raw).map((f) => ({ wrong: unmaskText(f.wrong, m.pairs), right: unmaskText(f.right, m.pairs), why: unmaskText(f.why, m.pairs) }))
+    )
+    return { ok: true, field, text, fixes }
   } catch (e) {
     return { ok: false, error: (e as Error).message || 'AI 에 묻지 못했습니다.' }
   }

@@ -48,6 +48,7 @@ const Tools = lazy(() => import('./pages/Tools'))
 const Memos = lazy(() => import('./pages/Memos'))
 const Seteuk = lazy(() => import('./pages/Seteuk'))
 const Ocr = lazy(() => import('./pages/Ocr'))
+import ScrollTop from './components/ScrollTop'
 const Convert = lazy(() => import('./pages/Convert'))
 const PdfEdit = lazy(() => import('./pages/PdfEdit'))
 const Messenger = lazy(() => import('./pages/Messenger'))
@@ -391,6 +392,7 @@ function Shell(): JSX.Element {
 
   const overlays = (
     <>
+      <ScrollTop />
       <TourHost
         page={page}
         onGo={setPage}

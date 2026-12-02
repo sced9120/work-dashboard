@@ -71,12 +71,14 @@ node tests/t_convert.cjs                           # PDF 변환 — 합치기 �
 node -r ./tests/hook.cjs ./tests/run_convert.cjs   # PDF 변환 — 사진 · PDF 로 저장 · 합치기 · 나누기 · 원본 그대로 (한글 · 오피스는 부르지 않음)
 node tests/t_pdfedit.cjs                           # PDF 편집 — 쪽 상자 · 돌림 · 보기↔PDF 좌표(pdf.js viewport 와 맞춤) · 저장 계획 검사 (빌드 없이)
 node -r ./tests/hook.cjs ./tests/run_pdfedit.cjs   # PDF 편집 — 열기 · 막기 · 지운 쪽이 남지 않음 · 네 돌림 · CropBox 자리(pdf.js 로 그려 픽셀 확인) · 완전 가리기 새는 것 없음
+node -r ./tests/hook.cjs ./tests/run_seteuk_spell.cjs  # 세특 맞춤법 검사 IPC — 이름 가려 보냄 · 초안만 있으면 초안 · 너무 짧으면 안 보냄 · 가명 되돌림 · 글은 안 바꿈
 node tests/t_weather.cjs                           # 날씨 · D-Day 위젯 — 학교 주소 → 지역 · 미세먼지 등급 · 날씨 답 읽기 · D-Day 셈 (빌드 없이)
 node tests/t_curriculum.cjs                        # 성취기준 자료 4,451개 · 찾기 · 글 속 코드 확인 (빌드 없이)
 node tests/t_courseplan.cjs                        # 교과진도 계획 — 주별 진도표 셈 · 공휴일 알림 · 단원 나누기 · 나이스 학사일정 · 문서 글 (빌드 없이)
 node tests/t_seteuk_expr.cjs                       # 세특 검사 — 뒤집는 구조 · 이전 수준 · 사건 짐작 · 부정문 · 다짐 표현, 관련 성취기준 칸 (빌드 없이)
 node tests/t_ttswap.cjs                            # 수업 교체를 내 시간표에 반영 · 되돌리기 · 복사 글 (빌드 없이)
 node tests/t_hero.cjs                              # 홈 지금 · 오늘 수업 칸의 모듈 차례 · 폭 (빌드 없이)
+node tests/t_seteuk_spell.cjs                      # 세특 맞춤법 검사 — AI 답 읽기 · 글에 없는 구절 · 숫자를 바꾸는 제안 거르기 · 고치기 · 모두 고치기 (빌드 없이)
 ```
 
 Electron 의 Node 로 돌리려면 `ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/electron -r ./tests/hook.cjs ./tests/run_ocr.cjs`
@@ -120,6 +122,7 @@ Electron 의 Node 로 돌리려면 `ELECTRON_RUN_AS_NODE=1 node_modules/electron
 | `t_ttdated.cjs` | 주 고르기(일요일은 다음 주) · 그 날만 바꾸기 · 되돌리기 · 원래 글이면 안 바꿈 · 60일 지난 것 지우기 · 그 주에만 얹기 · 바뀐 칸에 원래 글 · 깨진 값 |
 | `t_ttswap.cjs` | 복사 글에 '(나)' 없음 · 내 수업 칸만 바꿈 · 이 주만(다른 주 그대로) · 계속(시수 · 과목 이름 유지) · 두 번 반영 · 덮어쓰기 막기 · 되돌리기(손으로 고친 칸은 둠) · 깨진 기록 |
 | `t_hero.cjs` | 처음 모양(지금 수업 · 시각 절반씩) · 저장한 차례 · 폭 읽기 · 겹침 · 모르는 것 · 빠진 것 · 차례 바꾸기 |
+| `t_seteuk_spell.cjs` | 코드 울타리 · 앞뒤 말이 붙은 답 읽기 · 글에 없는 구절 · 같은 것 · 숫자가 바뀌는 것 · 너무 크게 바뀌는 것 거르기 · 같은 구절 하나로 · 모두 고치기 · 앞의 고침이 뒤 구절을 없앤 경우 |
 | `t_widgetgrid.cjs` | 놓으면 겹친 위젯을 아래로(연쇄) · 끄는 동안 처음 자리에서 다시 계산 · 빈칸 메우기 · 첫 빈자리 · 깨진 판 풀기 · 판 · 크기 한도 · 손잡이별 크기 · 좁은 창 차례 |
 | `t_hwpfit.cjs` | 칸 맞춤 빈칸 되살리기(":" 없는 빈칸 · 쉼표 뒤는 그대로) · 『 』 안 굵게(바탕 모양이면 그대로) · 빠진 문단 · 빠진 문장 · 빠진 항목 줄 · 번호 건너뜀 · 지어 붙인 문단 · 제목 · 받는 사람 빈칸 · 학생 두 벌 · 둘째 벌에서만 빠진 줄 · 검사관 답(고친 것 · 물을 것 · 고친 문서 · 없음 · 그대로 · 모양 틀림) |
 | `t_chatdoc.cjs` | 한 답의 문서 묶음 여러 개 · "내용:" 없는 묶음 · "본문:" · 지침 문구 · "(가운데 · 24pt · 굵게)" · "11pt · 굵게 — " 걷어 내기(본문 괄호는 그대로) · 화자 읽기 · 양식에 없는 화자 찾기 |

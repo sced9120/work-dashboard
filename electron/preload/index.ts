@@ -78,6 +78,7 @@ import type { NeisOptions, NeisPreviewReply } from '../../shared/seteukNeis'
 import type { XlsxPreview } from '../../shared/seteukXlsx'
 import type { SeteukReviewReply, SeteukReviewRequest } from '../../shared/seteukReview'
 import type { SeteukMapReply, SeteukMapRequest } from '../../shared/seteukMap'
+import type { SeteukSpellFix } from '../../shared/seteukSpell'
 import type { SchoolTimetable, TtRow } from '../../shared/timetable'
 import type {
   ComposeResult,
@@ -253,6 +254,9 @@ const api = {
     review: (req: SeteukReviewRequest): Promise<SeteukReviewReply> => ipcRenderer.invoke('seteuk:review', req),
     /** 학생부 주제 지도 — 주제 · 연결 · 이어 갈 추천 */
     map: (req: SeteukMapRequest): Promise<SeteukMapReply> => ipcRenderer.invoke('seteuk:map', req),
+    /** 맞춤법 검사 — 최종본(없으면 초안)의 틀린 구절과 고친 모양. 글은 바꾸지 않는다 */
+    spell: (actId: string, sid: string, model: ModelChoice | null): Promise<{ ok: boolean; field?: 'final' | 'ai'; text?: string; fixes?: SeteukSpellFix[]; error?: string }> =>
+      ipcRenderer.invoke('seteuk:spell', actId, sid, model),
     ground: (actId: string, sid: string, model: ModelChoice | null): Promise<{ ok: boolean; row?: SeteukRow; error?: string }> => ipcRenderer.invoke('seteuk:ground', actId, sid, model),
     styleCard: (model: ModelChoice | null, dry: boolean): Promise<{ ok: boolean; card?: string; text?: string; error?: string }> => ipcRenderer.invoke('seteuk:styleCard', model, dry),
     demoFill: (): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('seteuk:demoFill'),

@@ -59,8 +59,26 @@ import { SAVE_DELAY, MODE_KEY, INTRO_KEY, newId, stored, remember } from './sete
 
 type Props = Parameters<typeof useSeteuk>[0]
 
+/** 표의 글씨 크기 단계(%) — 단계 번호를 localStorage 에 둔다 */
+const SETEUK_FONT = [100, 115, 130, 150, 175]
+const FS_KEY = 'wd_stk_fs'
+const clampFs = (n: number): number => (Number.isFinite(n) ? Math.min(SETEUK_FONT.length - 1, Math.max(0, Math.round(n))) : 0)
+
 export default function Seteuk(props: Props): JSX.Element {
   const c = useSeteuk(props)
+  const [fs, setFsRaw] = useState(() => clampFs(Number(stored(FS_KEY))))
+  const setFs = (n: number): void => {
+    const v = clampFs(n)
+    setFsRaw(v)
+    remember(FS_KEY, String(v))
+  }
+  // 이 화면에 있는 동안만 표의 글씨 배율을 둔다 (themes.css 의 --stk-fs)
+  useEffect(() => {
+    document.documentElement.style.setProperty('--stk-fs', String(SETEUK_FONT[fs] / 100))
+    return () => {
+      document.documentElement.style.removeProperty('--stk-fs')
+    }
+  }, [fs])
   const { onGo, toast, ask, loaded, setLoaded, rosters, setRosters, acts, setActs, rows, setRows, demo, setDemo, style, setStyle, options, setOptions, config, setConfig, grounding, setGrounding, mode, setMode, actIds, setActIds, cls, setCls, sel, setSel, focus, setFocus, save, setSave, model, setModel, panel, setPanel, rosterText, setRosterText, rosterGroup, setRosterGroup, cfgOpen, setCfgOpen, makerOpen, setMakerOpen, importOpen, setImportOpen, view, setView, finalOnly, setFinalOnly, rev, setRev, intro, setIntro, job, prog, errors, pending, timer, actsTimer, actsRef, info, students, modeActs, act, limit, cur, reload, flush, setCell, changeActs, patchAct, resetView, switchMode, switchView, togglePanel, parsed, applyRoster, removeGroup, removeStudent, clearRoster, classes, shown, prevRosterText, closeIntro, fillDemo, clearDemo, switchAct, addAct, removeAct, addExample, importNotes, targets, ready, write, saveOptions, checkGround, copyRequest, adoptEmpty, copyFinals, actKey, checks, allOn, toggleAll, toggle, filled, rec, rules } = c
   const DEMO_BLOCKED = demo.filled ? '체험 자료가 이미 들어 있습니다 — [체험 자료 지우기]로 지울 수 있습니다' : '명단에 학생이 있어 체험 자료를 넣을 수 없습니다 — 체험하려면 명단을 비우세요'
 
@@ -154,6 +172,17 @@ export default function Seteuk(props: Props): JSX.Element {
             체험 자료로 먼저 보기
           </button>
         )}
+        <div className="stk-fs" role="group" aria-label="글씨 크기">
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setFs(fs - 1)} disabled={fs <= 0} aria-label="글씨 작게" title="표의 글씨를 한 단계 줄입니다">
+            가<small>−</small>
+          </button>
+          <span className="stk-fs-now" aria-live="polite" title="표에 적힌 글씨 크기">
+            {SETEUK_FONT[fs]}%
+          </span>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setFs(fs + 1)} disabled={fs >= SETEUK_FONT.length - 1} aria-label="글씨 크게" title="표의 글씨를 한 단계 키웁니다">
+            가<small>＋</small>
+          </button>
+        </div>
         <span className="small muted stk-save" aria-live="polite">
           {save === 'saved' ? '저장됨' : save === 'saving' ? '저장 중…' : '적는 중…'}
         </span>
