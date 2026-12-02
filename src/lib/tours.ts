@@ -342,7 +342,7 @@ export const TOURS: Record<PageId, Tour> = {
       { sel: '.main .stk-tools button', text: '관찰 기록 가져오기', click: true, title: '관찰 기록 가져오기를 눌러 보세요', body: '이미 가진 자료에서 학생별 글을 한꺼번에 넣는 곳입니다.', optional: true },
       { sel: '.main .stk-import .memo-filter', title: '가져오는 길 세 가지', body: '[스캔 · 사진에서] 는 활동지를 내 Gemini · OpenAI 키로 읽습니다. [구글 설문지] 는 응답 시트에서 새 응답만 이어 받습니다. [엑셀 표 붙여넣기] 는 AI 없이 넣습니다. 맞춘 학생을 먼저 보여 주고, 눌러야 들어갑니다.', optional: true },
       { sel: '.main .stk-import button', text: '닫기', exact: true, click: true, title: '닫기', body: '[닫기] 를 눌러 닫으세요.', optional: true },
-      { sel: '.main .stk-table', title: '관찰 기록 · AI 초안 · 최종본', body: '초안은 [최종본으로 →] 로 옮겨 다듬습니다. 칸을 누르면 분량 · 기재 금지 · 형식 · AI 말투 · 맞춤법 검사가 펼쳐지고, 결과는 “고칠 곳 / 살펴볼 곳”으로 나뉩니다. 최종본 아래 [맞춤법 검사] 는 AI 가 짚은 틀린 구절을 하나씩 [고치기] 로 고치고, 막대의 [가−] [가＋] 는 표의 글씨를 키우고 줄입니다. [최종본 열 복사] 로 엑셀 · 나이스에 한 번에 붙여 넣습니다.', optional: true },
+      { sel: '.main .stk-table', title: '관찰 기록 · AI 초안 · 최종본', body: '초안은 [최종본으로 →] 로 옮겨 다듬습니다. 칸을 누르면 분량 · 기재 금지 · 형식 · AI 말투 · 맞춤법 검사가 펼쳐지고, 결과는 “고칠 곳 / 살펴볼 곳”으로 나뉩니다. 최종본 아래 [맞춤법 검사] 와 위 막대의 [맞춤법 모두 검사] 는 AI 가 짚은 틀린 구절에 고칠 모양 단추를 보여 주고, 누르면 그 모양으로 바뀌며, 막대의 [가−] [가＋] 는 표의 글씨를 키우고 줄입니다. [최종본 열 복사] 로 엑셀 · 나이스에 한 번에 붙여 넣습니다.', optional: true },
       { sel: '.main .stk-view', title: '취합 · 나이스', body: '활동별 글을 기록 영역마다 하나로 모읍니다. 합본이 한도 안이면 그대로 최종본이 되고, 넘는 학생만 [압축] 으로 줄입니다. [학생 간 점검] 은 같은 문장 · 분량 차이 · 빈 학생을 견주고, [나이스 입력 파일] 은 나이스에서 내려받은 양식에 최종본을 채웁니다.' },
       { sel: '.main .stk-bar button', text: '폰으로 관찰', click: true, title: '폰으로 관찰을 눌러 보세요', body: '수업 중에 폰으로 본 것을 적으면 이 표의 관찰 기록에 붙습니다. 눌러서 연결 칸을 엽니다.', optional: true },
       ...phoneSteps(PHONE_OBS)

@@ -385,7 +385,7 @@ export async function seteukSpell(
     const raw = await askSeteuk(loadLocalSettings(), model, SETEUK_SPELL_SYSTEM, buildSpellUser(m.masked), true)
     const fixes = spellFixesFor(
       text,
-      parseSpell(raw).map((f) => ({ wrong: unmaskText(f.wrong, m.pairs), right: unmaskText(f.right, m.pairs), why: unmaskText(f.why, m.pairs) }))
+      parseSpell(raw).map((f) => ({ wrong: unmaskText(f.wrong, m.pairs), right: unmaskText(f.right, m.pairs), why: unmaskText(f.why, m.pairs), alts: f.alts?.map((a) => unmaskText(a, m.pairs)) }))
     )
     return { ok: true, field, text, fixes }
   } catch (e) {

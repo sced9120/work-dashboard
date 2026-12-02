@@ -11,6 +11,8 @@ export interface SeteukSpellFix {
   /** 고친 모양 */
   right: string
   why: string
+  /** 고칠 모양이 둘 이상일 때의 다른 후보 (맞춤법 검사기의 "대치어" 같은 것) */
+  alts?: string[]
 }
 
 /** 이보다 짧은 글은 검사하지 않는다 */
@@ -26,7 +28,8 @@ export const SETEUK_SPELL_SYSTEM =
   "- 이 글은 '~함', '~음', '~했음', '~임' 처럼 명사형으로 끝맺는 학생부 문체다. 이런 끝맺음, 존댓말이 아닌 말투, 학생 주어를 쓰지 않은 것은 잘못이 아니다.\n" +
   '- 문장을 다듬거나 더 좋게 바꾸지 않는다. 내용 · 표현 · 어휘 · 문체 · 글자 수는 고치지 않는다. 숫자는 그대로 둔다.\n' +
   '- 전문 용어 · 고유명사 · 수식 · 영문 · 약어는 문제 삼지 않는다. 확실한 잘못만 알리고, 확실하지 않으면 알리지 않는다.\n' +
-  '- "wrong" 은 글에 있는 그대로 잘못이 든 낱말이나 어절 한두 개, "right" 는 바로잡은 모양, "why" 는 짧은 까닭이다. 잘못 하나에 하나씩 적는다.\n\n' +
+  '- "wrong" 은 글에 있는 그대로 잘못이 든 낱말이나 어절 한두 개, "right" 는 바로잡은 모양, "why" 는 짧은 까닭이다. 잘못 하나에 하나씩 적는다.\n' +
+  `- 고칠 모양이 둘 이상으로 갈릴 때만 "alts" 에 다른 후보를 한두 개 더 적는다(예: 문맥에 따라 '낳다'/'낫다'). 하나로 분명하면 "alts" 는 쓰지 않는다.\n\n` +
   '# 출력\nJSON 하나만 출력한다. {"fixes":[{"wrong":"할수 있다","right":"할 수 있다","why":"의존명사 수는 띄어 씀"}]}\n잘못이 없으면 {"fixes":[]}'
 
 export const buildSpellUser = (text: string): string => `# 검사할 글\n${String(text || '').trim().slice(0, SPELL_MAX_CHARS)}`
@@ -58,7 +61,8 @@ export function parseSpell(raw: string): SeteukSpellFix[] {
   const out: SeteukSpellFix[] = []
   for (const x of list as Record<string, unknown>[]) {
     if (!x || typeof x.wrong !== 'string' || typeof x.right !== 'string') continue
-    out.push({ wrong: x.wrong, right: x.right, why: typeof x.why === 'string' ? x.why.trim().slice(0, 120) : '' })
+    const alts = Array.isArray(x.alts) ? (x.alts as unknown[]).filter((a): a is string => typeof a === 'string') : []
+    out.push({ wrong: x.wrong, right: x.right, why: typeof x.why === 'string' ? x.why.trim().slice(0, 120) : '', ...(alts.length ? { alts } : {}) })
   }
   return out
 }
@@ -75,7 +79,16 @@ export function spellFixesFor(text: string, fixes: SeteukSpellFix[]): SeteukSpel
     if (digits(wrong) !== digits(right)) continue
     if (!text.includes(wrong) || seen.has(wrong)) continue
     seen.add(wrong)
-    out.push({ wrong, right, why: f.why })
+    // 다른 후보 — 같은 기준을 통과하고 서로 겹치지 않는 것만, 최대 2개
+    const alts: string[] = []
+    for (const a of f.alts ?? []) {
+      const t = a.trim()
+      if (!t || t === wrong || t === right || alts.includes(t) || /\n/.test(t)) continue
+      if (t.length > wrong.length + 8 || wrong.length > t.length + 8 || digits(wrong) !== digits(t)) continue
+      alts.push(t)
+      if (alts.length >= 2) break
+    }
+    out.push({ wrong, right, why: f.why, ...(alts.length ? { alts } : {}) })
     if (out.length >= SPELL_MAX_FIXES) break
   }
   return out

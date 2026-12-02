@@ -8913,3 +8913,12 @@ body {
 .stk-spell-note {
   margin: 6px 0 0;
 }
+.stk-spell-pick {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+.stk-spell-pick .btn-primary {
+  font-weight: 700;
+}

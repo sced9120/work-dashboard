@@ -41,7 +41,7 @@ import {
   validateSeteuk
 } from '../../../shared/seteuk'
 import type { SeteukActivity, SeteukAmount, SeteukCheck, SeteukConfig, SeteukImportHit, SeteukMode, SeteukOptions, SeteukRosters, SeteukRow, SeteukRows, SeteukStyle } from '../../../shared/seteuk'
-import { applySpellFix, applySpellFixes, spellFixesFor } from '../../../shared/seteukSpell'
+import { applySpellFix, applySpellFixes, spellFixesFor, SPELL_MIN_CHARS } from '../../../shared/seteukSpell'
 import type { SeteukSpellFix } from '../../../shared/seteukSpell'
 import { checkEquity } from '../../../shared/seteukSum'
 import type { EquityReport } from '../../../shared/seteukSum'
@@ -116,6 +116,9 @@ export function useSeteuk({ onGo }: { onGo: (p: PageId) => void }) {
   const [advice, setAdvice] = useState<Record<string, string>>({})
   /** 맞춤법 검사 — 검사 중인 학생, 받은 고칠 곳(활동:학생 → 검사한 칸 · 글 · 고칠 곳). 저장하지 않고 화면에만 둔다 */
   const [spelling, setSpelling] = useState('')
+  /** 전체 학생 맞춤법 검사 진행 — null 이면 하고 있지 않음 */
+  const [spellAll, setSpellAll] = useState<{ done: number; total: number } | null>(null)
+  const spellStop = useRef(false)
   const [spell, setSpell] = useState<Record<string, { field: 'final' | 'ai'; fixes: SeteukSpellFix[] }>>({})
   const [mode, setMode] = useState<SeteukMode>(() => (SETEUK_MODES.some((m) => m.key === stored(MODE_KEY)) ? (stored(MODE_KEY) as SeteukMode) : 'subject'))
   const [actIds, setActIds] = useState<Record<string, string>>({})
@@ -621,20 +624,70 @@ export function useSeteuk({ onGo }: { onGo: (p: PageId) => void }) {
   }
 
   /** 한 학생의 맞춤법 검사 — 최종본(없으면 초안)의 틀린 구절을 AI 가 짚는다. 글은 고치지 않는다 */
-  const checkSpell = async (sid: string): Promise<void> => {
-    if (!act || spelling) return
-    await flush()
-    setSpelling(sid)
+  const spellOne = async (sid: string, quiet = false): Promise<{ ok: boolean; n: number; error?: string }> => {
+    if (!act) return { ok: false, n: 0 }
     const r = await window.api.seteuk.spell(act.id, sid, model)
-    setSpelling('')
-    if (!r.ok || !r.field) return toast(r.error ?? '맞춤법을 검사하지 못했습니다.', 'err')
+    if (!r.ok || !r.field) return { ok: false, n: 0, error: r.error ?? '맞춤법을 검사하지 못했습니다.' }
     const fixes = r.fixes ?? []
-    setSpell((prev) => ({ ...prev, [`${act.id}:${sid}`]: { field: r.field as 'final' | 'ai', fixes } }))
-    toast(fixes.length ? `고칠 곳 ${fixes.length}곳을 찾았습니다. 하나씩 확인하고 [고치기] 를 누르세요.` : '맞춤법 잘못을 찾지 못했습니다.', fixes.length ? undefined : 'ok')
+    const key = `${act.id}:${sid}`
+    // 한꺼번에 검사할 때는 고칠 곳이 없는 학생 줄에 빈 상자를 남기지 않는다
+    if (quiet && !fixes.length) setSpell((prev) => { const n = { ...prev }; delete n[key]; return n })
+    else setSpell((prev) => ({ ...prev, [key]: { field: r.field as 'final' | 'ai', fixes } }))
+    return { ok: true, n: fixes.length }
   }
 
-  /** 맞춤법 고치기 — fix 가 없으면 남은 것을 모두. 지금 글에 그대로 있는 구절만 바꾼다 */
-  const applySpell = (sid: string, fix?: SeteukSpellFix): void => {
+  const checkSpell = async (sid: string): Promise<void> => {
+    if (!act || spelling || spellAll) return
+    await flush()
+    setSpelling(sid)
+    const r = await spellOne(sid)
+    setSpelling('')
+    if (!r.ok) return toast(r.error ?? '맞춤법을 검사하지 못했습니다.', 'err')
+    toast(r.n ? `고칠 곳 ${r.n}곳을 찾았습니다. 고칠 모양을 눌러 바꾸세요.` : '맞춤법 잘못을 찾지 못했습니다.', r.n ? undefined : 'ok')
+  }
+
+  /** 보이는 학생 모두의 맞춤법 검사 — 한 명씩 차례로 묻고, 결과는 학생 줄마다 펼쳐 둔다. 글은 고치지 않는다 */
+  const checkSpellAll = async (): Promise<void> => {
+    if (!act || spelling || spellAll) return
+    const todo = shown.filter((s) => {
+      const r = cur[s.id]
+      return r && (r.final.trim() || r.ai.trim()).length >= SPELL_MIN_CHARS
+    })
+    if (!todo.length) return toast('검사할 글(최종본이나 초안)이 있는 학생이 없습니다.')
+    await flush()
+    spellStop.current = false
+    let withFix = 0
+    let total = 0
+    let failed = ''
+    let done = 0
+    setSpellAll({ done: 0, total: todo.length })
+    for (const s of todo) {
+      if (spellStop.current) break
+      setSpelling(s.id)
+      const r = await spellOne(s.id, true)
+      if (!r.ok) {
+        failed = r.error ?? ''
+        // 키 · 연결 문제는 모든 학생에게 같으므로 더 묻지 않는다
+        if (done === 0) break
+      } else if (r.n) {
+        withFix++
+        total += r.n
+      }
+      done++
+      setSpellAll({ done, total: todo.length })
+    }
+    setSpelling('')
+    setSpellAll(null)
+    if (failed && done === 0) return toast(failed, 'err')
+    const stopped = spellStop.current
+    toast(
+      `${stopped ? '중간에 멈췄습니다. ' : ''}${done}명을 검사해 ${withFix}명에게서 고칠 곳 ${total}곳을 찾았습니다.${withFix ? ' 학생 줄을 열어 고칠 모양을 눌러 바꾸세요.' : ''}${failed ? ' (일부는 검사하지 못했습니다)' : ''}`,
+      withFix ? undefined : 'ok'
+    )
+  }
+
+  /** 맞춤법 고치기 — fix 가 없으면 남은 것을 모두(첫 번째 모양으로). choice 는 고른 모양. 지금 글에 그대로 있는 구절만 바꾼다 */
+  const applySpell = (sid: string, fix?: SeteukSpellFix, choice?: string): void => {
     if (!act) return
     const key = `${act.id}:${sid}`
     const entry = spell[key]
@@ -642,7 +695,8 @@ export function useSeteuk({ onGo }: { onGo: (p: PageId) => void }) {
     if (!entry || !row) return
     const base = row[entry.field]
     const todo = fix ? [fix] : spellFixesFor(base, entry.fixes)
-    const done = fix ? { text: applySpellFix(base, fix).text, applied: applySpellFix(base, fix).count ? 1 : 0 } : applySpellFixes(base, todo)
+    const one = fix ? applySpellFix(base, { wrong: fix.wrong, right: choice ?? fix.right }) : null
+    const done = one ? { text: one.text, applied: one.count ? 1 : 0 } : applySpellFixes(base, todo)
     if (!done.applied) {
       toast('그 구절이 이미 바뀌어 고칠 곳이 없습니다.')
     } else {
@@ -651,6 +705,13 @@ export function useSeteuk({ onGo }: { onGo: (p: PageId) => void }) {
     }
     const gone = new Set(todo.map((f) => f.wrong))
     setSpell((prev) => ({ ...prev, [key]: { ...entry, fixes: entry.fixes.filter((f) => !gone.has(f.wrong)) } }))
+  }
+
+  /** 이 고칠 곳은 그대로 두기 — 목록에서만 뺀다 */
+  const ignoreSpell = (sid: string, fix: SeteukSpellFix): void => {
+    if (!act) return
+    const key = `${act.id}:${sid}`
+    setSpell((prev) => (prev[key] ? { ...prev, [key]: { ...prev[key], fixes: prev[key].fixes.filter((f) => f.wrong !== fix.wrong) } } : prev))
   }
 
   const copyRequest = async (sid: string): Promise<void> => {
@@ -725,7 +786,7 @@ export function useSeteuk({ onGo }: { onGo: (p: PageId) => void }) {
 
   // 체험 안내를 감출지 — 체험 자료를 지웠거나, 체험이 아닌 실제 학생이 명단에 있으면 체험 안내는 필요 없다
   const demoOffNow = demoOff || (loaded && !demo.filled && Object.values(rosters).some((l) => l.length > 0))
-  return { onGo, toast, ask, loaded, setLoaded, rosters, setRosters, acts, setActs, rows, setRows, demo, setDemo, style, setStyle, options, setOptions, config, setConfig, grounding, setGrounding, advising, advice, setAdvice, adviseOne, spelling, spell, setSpell, checkSpell, applySpell, mode, setMode, actIds, setActIds, cls, setCls, sel, setSel, focus, setFocus, save, setSave, model, setModel, panel, setPanel, rosterText, setRosterText, rosterGroup, setRosterGroup, cfgOpen, setCfgOpen, makerOpen, setMakerOpen, importOpen, setImportOpen, view, setView, finalOnly, setFinalOnly, rev, setRev, intro, setIntro, demoOff: demoOffNow, job, prog, errors, pending, timer, actsTimer, actsRef, info, students, modeActs, act, limit, cur, reload, flush, setCell, changeActs, patchAct, resetView, switchMode, switchView, togglePanel, parsed, applyRoster, removeGroup, removeStudent, clearRoster, classes, shown, prevRosterText, closeIntro, fillDemo, clearDemo, switchAct, addAct, addFormAct, removeAct, addExample, importNotes, targets, ready, write, saveOptions, checkGround, copyRequest, adoptEmpty, copyFinals, actKey, checks, allOn, toggleAll, toggle, filled, rec, rules, equity, setEquity, compareStudents }
+  return { onGo, toast, ask, loaded, setLoaded, rosters, setRosters, acts, setActs, rows, setRows, demo, setDemo, style, setStyle, options, setOptions, config, setConfig, grounding, setGrounding, advising, advice, setAdvice, adviseOne, spelling, spellAll, spell, setSpell, checkSpell, checkSpellAll, spellStop, applySpell, ignoreSpell, mode, setMode, actIds, setActIds, cls, setCls, sel, setSel, focus, setFocus, save, setSave, model, setModel, panel, setPanel, rosterText, setRosterText, rosterGroup, setRosterGroup, cfgOpen, setCfgOpen, makerOpen, setMakerOpen, importOpen, setImportOpen, view, setView, finalOnly, setFinalOnly, rev, setRev, intro, setIntro, demoOff: demoOffNow, job, prog, errors, pending, timer, actsTimer, actsRef, info, students, modeActs, act, limit, cur, reload, flush, setCell, changeActs, patchAct, resetView, switchMode, switchView, togglePanel, parsed, applyRoster, removeGroup, removeStudent, clearRoster, classes, shown, prevRosterText, closeIntro, fillDemo, clearDemo, switchAct, addAct, addFormAct, removeAct, addExample, importNotes, targets, ready, write, saveOptions, checkGround, copyRequest, adoptEmpty, copyFinals, actKey, checks, allOn, toggleAll, toggle, filled, rec, rules, equity, setEquity, compareStudents }
 }
 
 export type SeteukState = ReturnType<typeof useSeteuk>
