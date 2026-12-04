@@ -41,5 +41,20 @@ ok(['# 배경', '# 서술 규칙', '# 학생부 기재 금지사항', '# 분량'
 ok(S.buildSeteukPrompt(act, { config: S.defaultConfig() }).includes('# 피할 표현'), '설정을 넘겨 미리 보기')
 S.setSeteukConfig(S.defaultConfig())
 
+console.log('\n숨은 역량 (3.8.3~)')
+const club = S.newActivity('c', { rec: '동아리', name: '태양 추적 패널' })
+const pj = S.buildSeteukPrompt(club, { config: S.defaultConfig() })
+ok(pj.includes('# 숨은 역량 — 교사의 관찰 판단') && pj.includes('모둠 안에서 맡은 몫과 협업') && pj.includes('교사가 읽어 낸 판단으로 끝맺는다'), '기본으로 켜짐 · 기록 영역에 맞는 역량')
+ok(!S.buildSeteukPrompt(club, { config: { ...S.defaultConfig(), sections: { ...S.defaultConfig().sections, judge: false } } }).includes('# 숨은 역량'), '끄면 빠짐')
+ok(S.readConfig('{"sections":{"view":false}}').sections.judge === true, '예전 설정은 켜진 채로 읽음')
+const facts = '태양 추적 패널을 만들어 고정식 패널과 발전량을 비교함. '.repeat(8)
+ok(S.validateSeteuk(facts, 1500).issues.some((x) => x.label === '결과만 나열'), '긴 글에 판단 문장이 없으면 결과만 나열')
+ok(!S.validateSeteuk(facts + '순 발전량을 다시 계산한 점에서 결과를 스스로 검증하는 태도가 드러남.', 1500).issues.some((x) => x.label === '결과만 나열'), '판단이 하나라도 있으면 통과')
+ok(!S.validateSeteuk('포스터에서 평균과 중앙값이 다른 예를 설명함.', 1500).issues.some((x) => x.label === '결과만 나열'), '짧은 글은 보지 않음')
+ok(S.validateSeteuk('이에 그치지 않고 후속 탐구를 구상하며 필요성을 역설함.', 1500).issues.some((x) => x.label === 'AI 투 · 총평'), '총평 표현')
+const many = 'ㄱ에서 모습이 보임. ㄴ에서 역량을 보임. ㄷ에서 태도가 드러남. ㄹ로 판단됨.'
+ok(S.validateSeteuk(many, 1500).issues.some((x) => x.label === '판단 문장 많음') && !S.validateSeteuk('ㄱ에서 모습이 보임. ㄴ에서 역량을 보임. ㄷ에서 태도가 드러남.', 1500).issues.some((x) => x.label === '판단 문장 많음'), '판단 네 번부터 알림')
+ok(!S.validateSeteuk('ㄱ에서 모습을 보임. ㄴ에서 모습을 보임.', 1500).issues.some((x) => /되풀이/.test(x.label)), "'모습을 보임' 되풀이는 더 이상 AI 투가 아님")
+
 console.log(fails ? `\n실패 ${fails}` : '\n모두 통과')
 process.exit(fails ? 1 : 0)

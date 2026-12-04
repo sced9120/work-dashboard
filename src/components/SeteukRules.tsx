@@ -27,7 +27,8 @@ const SAVE_DELAY = 600
 const SECTIONS: { key: keyof SeteukConfig['sections']; name: string; desc: string }[] = [
   { key: 'frame', name: '서술 흐름', desc: '계기 → 직접 한 과정 → 이어간 탐구 → 결론 순서로 쓰라는 줄 (영역마다 다름)' },
   { key: 'avoid', name: '피할 표현', desc: '"이를 통해", "깊이 있는" 같은 AI 글에 흔한 말투를 쓰지 말라는 줄' },
-  { key: 'view', name: '서술 관점', desc: '기록 영역마다 무엇을 중심으로 쓸지 알려 주는 줄' }
+  { key: 'view', name: '서술 관점', desc: '기록 영역마다 무엇을 중심으로 쓸지 알려 주는 줄' },
+  { key: 'judge', name: '숨은 역량', desc: '장면 뒤에 "~에서 ~ 모습이 보임"처럼 교사가 읽어 낸 역량 · 태도를 근거와 함께 붙이라는 줄' }
 ]
 
 export default function SeteukRules({ config, preview, actName, onChange, onClose }: Props): JSX.Element {

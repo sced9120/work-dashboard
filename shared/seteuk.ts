@@ -555,7 +555,35 @@ const FRAME_BEHAVIOR = [
   '- 행동 특성은 여러 장면에서 되풀이해 본 행동으로 쓰고, 한 번 있었던 일로 단정하지 않는다. 부족했던 점은 그 뒤 달라진 행동과 함께 쓴다.'
 ]
 const FRAME_SHORT = '- 한 문장에 연결어미(-하고, -하며, -하여)를 두 번 넘게 잇지 않고 짧은 단문으로 끊는다.'
-const FRAME_END = '- 문장은 학생이 한 일이나 낸 결론으로 끝맺는다.'
+const FRAME_END = '- 문장은 학생이 한 일, 낸 결론, 또는 그 사실에서 교사가 읽어 낸 판단으로 끝맺는다.'
+
+/**
+ * 숨은 역량 — 교사의 관찰 판단 (3.8.3~)
+ * 결과물만 늘어놓는 글이 되지 않게, 장면 뒤에 '그 행동에서 읽히는 역량 · 태도'를 교사 판단으로 붙인다.
+ * 근거: 서울대 아로리 공개 사례의 '특성 → 구체 활동 → 역량 평가' 짜임과 "~하는 모습을 보임", "~로 판단됨" 같은 관찰 판단 문장,
+ *   2027 서울대 학생부종합전형 안내(서류평가)의 세특 '자기주도적 학습에 의한 변화와 성장' · '성취를 점검하고 더 필요한 공부를 고민한 경험',
+ *   창체 '경험의 유무나 활동의 양이 아니라 맡은 역할과 활동 내용', 5개 대학 공동연구의 학업 · 진로 · 공동체 역량 틀.
+ * 판단은 바로 앞 사실이 뒷받침할 때만 — 근거 없는 평가어 · 과장 · 앞날 기대는 여전히 쓰지 않는다.
+ */
+const JUDGE_FOCUS: Record<string, string> = {
+  과세특: '탐구력(스스로 질문을 세워 끝까지 파고듦), 학업태도(성취를 점검하고 더 필요한 공부를 찾아 함, 스스로 배우며 달라진 점), 배운 개념을 다른 상황 · 과목에 잇는 사고',
+  개세특: '교과 전반의 학업태도(스스로 계획하고 점검하는 방식), 탐구력, 배운 것을 넓혀 가는 자기주도성',
+  동아리: '탐구력과 문제 해결(막힌 곳을 고친 방식), 결과를 스스로 검증하는 태도, 모둠 안에서 맡은 몫과 협업 · 소통, 자료가 뒷받침하면 진로 탐색과의 이음',
+  자율: '공동체역량 — 협업과 소통, 나눔과 배려, 성실성과 규칙 준수, 리더십(직책이 아니라 실제로 한 일에서)',
+  진로: '진로 탐색의 과정과 근거, 활동 전후로 달라진 생각이나 계획, 관심을 학업으로 이어 간 방식',
+  행발: '여러 장면에서 되풀이된 행동에서 읽히는 인성 · 대인관계 · 자기관리 · 학습태도'
+}
+
+export function judgeSection(recKey: string): string {
+  const focus = JUDGE_FOCUS[String(recKey || '')] ?? JUDGE_FOCUS['과세특']
+  return [
+    '# 숨은 역량 — 교사의 관찰 판단',
+    "- 한 일과 결과만 늘어놓지 않는다. 장면 뒤에 그 행동에서 읽어 낸 역량이나 태도를 바로 앞 사실을 근거로 붙인다. 예) '실험값이 이론값과 어긋나자 측정 순서를 바꿔 다시 잰 점에서 결과를 스스로 검증하는 태도가 보임.'",
+    '- 역량은 결과보다 행동하는 방식에서 찾는다. 다시 확인하거나 계산함, 막힌 곳을 다른 방법으로 고침, 배운 개념으로 결과를 설명함, 다음 질문을 스스로 만듦, 모둠에서 의견을 맞추거나 몫을 나눔.',
+    `- 이 기록에서 주로 볼 것: ${focus}.`,
+    "- 판단은 한 편에 두세 번, 사실보다 적게 쓰고 '~에서 ~ 모습이 보임', '~ 역량을 보임', '~ 태도가 드러남', '~로 판단됨'처럼 어미를 바꾼다. 근거 없는 판단이나 정도 표현(탁월함, 뛰어남)은 쓰지 않는다."
+  ].join('\n')
+}
 
 /** 알맹이 — 매끄러운 문장보다 메모 속 구체적인 내용이 글에 남게 (3.7.6~) */
 export const SUBSTANCE_RULES =
@@ -637,7 +665,7 @@ export function buildBackground(rec: SeteukRecord, subject: string): string {
   const who = rec.key === '과세특' ? `${sub ? sub + ' ' : ''}교과 담당 교사가 수업 · 평가에서 관찰한 기록` : (WHO[rec.key] ?? '교사가 관찰한 기록')
   return (
     '# 배경\n' +
-    '- 이 글은 대입 사정관이 읽는 학교생활기록부 공식 문서다. 감정 · 주관적 평가 없이 관찰한 사실을 건조하게 쓴다.\n' +
+    '- 이 글은 대입 사정관이 읽는 학교생활기록부 공식 문서다. 감정이나 근거 없는 평가 없이 관찰한 사실을 중심으로 쓴다.\n' +
     `- 기록 시점: ${who}.`
   )
 }
@@ -749,6 +777,7 @@ export function buildSeteukPrompt(act: SeteukActivity, opt: SeteukPromptOptions 
   const stds = standardsSection(act)
   if (stds) P.push(stds)
   P.push(SUBSTANCE_RULES)
+  if (cfg.sections.judge) P.push(judgeSection(rec.key))
   const nameLine = activityNameRule(act)
   if (nameLine) P.push(nameLine)
   const structure = lines(act.structure ?? '')
@@ -878,17 +907,17 @@ export interface SeteukMyWord {
  *   off      — 끈 기본 검사(규칙의 re 로 가린다)
  *   mine     — 내 금지어(쉼표로 낱말 여러 개). 검사에 걸리고, 쓰는 규칙에도 "쓰지 않는다"로 들어간다
  *   extra    — 쓰는 규칙에 더할 줄(한 줄에 하나)
- *   sections — 쓰는 규칙에서 빼 둘 수 있는 칸(피할 표현 · 서술 흐름 · 서술 관점)
+ *   sections — 쓰는 규칙에서 빼 둘 수 있는 칸(피할 표현 · 서술 흐름 · 서술 관점 · 숨은 역량)
  * 서술 규칙 · 기재 금지사항 · 분량 · 출력 칸은 2026 기재요령의 틀이라 끌 수 없다.
  */
 export interface SeteukConfig {
   off: string[]
   mine: SeteukMyWord[]
   extra: string
-  sections: { avoid: boolean; frame: boolean; view: boolean }
+  sections: { avoid: boolean; frame: boolean; view: boolean; judge: boolean }
 }
 export const SETEUK_CONFIG_KEY = 'seteuk_config'
-export const defaultConfig = (): SeteukConfig => ({ off: [], mine: [], extra: '', sections: { avoid: true, frame: true, view: true } })
+export const defaultConfig = (): SeteukConfig => ({ off: [], mine: [], extra: '', sections: { avoid: true, frame: true, view: true, judge: true } })
 
 export function readConfig(raw: string): SeteukConfig {
   let v: unknown
@@ -907,7 +936,7 @@ export function readConfig(raw: string): SeteukConfig {
       .filter((m) => m.words)
       .slice(0, 50),
     extra: str(o.extra).slice(0, 2000),
-    sections: { avoid: bool(sec.avoid), frame: bool(sec.frame), view: bool(sec.view) }
+    sections: { avoid: bool(sec.avoid), frame: bool(sec.frame), view: bool(sec.view), judge: bool(sec.judge) }
   }
 }
 
@@ -952,6 +981,11 @@ export const RULE_GROUPS: { key: string; name: string; desc: string; rules: Sete
 ]
 
 /** 분량 · 기재 금지 · 형식 · AI 말투 · 맞춤법 — block 이 하나라도 있으면 ok 가 아니다 */
+/** 교사 판단 문장으로 보는 꼴 — '모습이 보임', '역량을 보임', '태도가 드러남', '판단됨' 등 */
+export const JUDGE_RE = /(모습|태도|자세|역량|능력|면모|자질|힘|사고|호기심|성실함|끈기)(이|을|를|가|도)? ?(보(임|이|여|였)|드러(남|나|내|났)|엿보)|판단(됨|된다|되었)/
+/** 이보다 짧은 글은 '결과만 나열'을 보지 않는다(메모가 짧은 학생) */
+export const JUDGE_MIN_BYTES = 600
+
 export function validateSeteuk(text0: string, limitBytes: number, only?: SeteukRule[], minRatio = 0.7): SeteukCheck {
   // 규칙을 주지 않으면 지금 설정의 검사(끈 것은 빼고 내 금지어를 더한 것)와 맞춤법까지
   const rules = only ?? activeRules()
@@ -978,7 +1012,12 @@ export function validateSeteuk(text0: string, limitBytes: number, only?: SeteukR
     if (r.why) issue.why = r.why
     issues.push(issue)
   }
-  if (!only) issues.push(...spellIssues(text))
+  if (!only) {
+    // 숨은 역량 칸을 켰는데 판단 문장이 하나도 없으면 — 결과만 늘어놓은 글
+    if (CONFIG.sections.judge && b >= JUDGE_MIN_BYTES && !JUDGE_RE.test(text))
+      issues.push({ level: 'check', label: '결과만 나열', hit: '교사 판단 문장 없음', fix: "장면 뒤에 '~에서 ~ 모습이 보임'처럼 근거 있는 판단을 한두 번", why: '문체 권고 — 한 일과 결과만 늘어놓고, 그 행동에서 읽히는 역량 · 태도를 교사가 판단한 문장이 없다' })
+    issues.push(...spellIssues(text))
+  }
   return { ok: !issues.some((x) => x.level === 'block'), bytes: b, issues }
 }
 

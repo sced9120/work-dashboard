@@ -28,10 +28,10 @@ ok(study.includes('계기(수업 속 질문) → 직접 한 과정') && study.in
 ok(S.sentenceFrame('동아리') === study && S.sentenceFrame('개세특') === study, '동아리 · 개세특도 같은 흐름')
 ok(S.sentenceFrame('자율').includes('맡은 역할 → 그 자리에서 직접 한 일') && S.sentenceFrame('진로') === S.sentenceFrame('자율'), '자율 · 진로 — 역할 장면')
 ok(S.sentenceFrame('행발').includes('여러 장면에서 되풀이해 본 행동') && !S.sentenceFrame('행발').includes('계기'), '행발 — 되풀이된 행동')
-ok(['과세특', '자율', '행발'].every((r) => S.sentenceFrame(r).endsWith('- 문장은 학생이 한 일이나 낸 결론으로 끝맺는다.')), '끝맺음은 모든 영역에')
+ok(['과세특', '자율', '행발'].every((r) => S.sentenceFrame(r).endsWith('- 문장은 학생이 한 일, 낸 결론, 또는 그 사실에서 교사가 읽어 낸 판단으로 끝맺는다.')), '끝맺음은 모든 영역에')
 const p = S.buildSeteukPrompt(S.newActivity('x', { rec: '자율' }))
 ok(p.includes('# 서술 규칙') && p.includes('맡은 역할') && !p.includes('계기(수업 속 질문)'), '프롬프트에 그 영역의 흐름이 들어감')
-ok(['과세특', '동아리', '자율', '진로', '행발'].every((r) => S.byteLen(S.buildSeteukPrompt(S.newActivity('x', { rec: r }))) < 6100), '예시 없는 프롬프트는 6,100바이트 안 (3.7.6~: 알맹이 · 활동 이름 규칙으로 3,830 에서, 3.7.10~: 배경 · 낱말 블랙리스트 · 금지사항 최우선으로 5,200 에서 늘림)')
+ok(['과세특', '동아리', '자율', '진로', '행발'].every((r) => S.byteLen(S.buildSeteukPrompt(S.newActivity('x', { rec: r }))) < 7300), '예시 없는 프롬프트는 7,300바이트 안 (3.8.3~: 숨은 역량 칸으로 6,100 에서, 3.7.6~: 알맹이 · 활동 이름 규칙으로 3,830 에서, 3.7.10~: 배경 · 낱말 블랙리스트 · 금지사항 최우선으로 5,200 에서 늘림)')
 ok(M.compressPrompt(S.recordOf('과세특')).includes('계기 → 직접 한 과정 → 이어간 탐구 → 결론'), '압축도 같은 흐름')
 
 console.log('\n1. 학생부 분석 규칙 (빌드 없이)')
