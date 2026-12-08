@@ -40,6 +40,7 @@ const Committee = lazy(() => import('./pages/Committee'))
 const HelpDocs = lazy(() => import('./pages/HelpDocs'))
 const Timetable = lazy(() => import('./pages/Timetable'))
 const Slides = lazy(() => import('./pages/Slides'))
+const DocStudio = lazy(() => import('./pages/DocStudio'))
 const Deadlines = lazy(() => import('./pages/Deadlines'))
 const Journal = lazy(() => import('./pages/Journal'))
 const Data = lazy(() => import('./pages/Data'))
@@ -85,6 +86,7 @@ export type PageId =
   | '도우미'
   | '위원회'
   | '발표'
+  | '문서작업실'
   | '기한'
   | '일지'
   | '데이터'
@@ -369,6 +371,7 @@ function Shell(): JSX.Element {
       {page === '학습' && <Learn jobTitle={jobTitle} onGo={setPage} />}
       {page === '위원회' && <Committee onGo={setPage} />}
       {page === '발표' && <Slides onGo={setPage} />}
+      {page === '문서작업실' && <DocStudio onGo={setPage} />}
       {page === '기한' && <Deadlines />}
       {page === '일지' && <Journal />}
       {page === '데이터' && <Data onChanged={reloadProfile} />}

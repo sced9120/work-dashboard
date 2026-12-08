@@ -47,6 +47,7 @@ export const NAV: { section: string; items: NavItem[] }[] = [
     section: '자료 만들기',
     items: [
       { id: '학습', icon: 'inbox', label: '문서로 업무 만들기' },
+      { id: '문서작업실', icon: 'rocket', label: 'AI 문서 작업실' },
       { id: '위원회', icon: 'doc', label: '학교 문서 만들기' },
       { id: '발표', icon: 'screen', label: '발표자료 만들기' },
       { id: '세특', icon: 'pen', label: '세특 작성실' },

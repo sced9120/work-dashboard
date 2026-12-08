@@ -93,6 +93,18 @@ import { checkForUpdate } from './update'
 import { downloadUpdate, installUpdate, wireAutoUpdate } from './autoupdate'
 import { applyLocalSettings, checkDeadlinesNow, stopDeadlineWatch } from './notify'
 import fs from 'node:fs'
+import {
+  addSources as studioAdd,
+  buildDoc as studioBuild,
+  cleanupStudio,
+  draftDoc as studioDraft,
+  lastBuilt as studioLast,
+  listSources as studioList,
+  removeSource as studioRemove,
+  sourceBytes as studioScanBytes,
+  visualCheck as studioVisual
+} from './docstudio'
+import type { StudioPicture, StudioRequest } from '../../shared/docspec'
 import type {
   AliasPair,
   CalEventInput,
@@ -823,6 +835,47 @@ function registerIpc(): void {
     }
   })
 
+  /* ---------- AI 문서 작업실 ---------- */
+  let studioRun: AbortController | null = null
+  const studioStart = (): AbortSignal => {
+    studioRun?.abort()
+    studioRun = new AbortController()
+    return studioRun.signal
+  }
+
+  ipcMain.handle('studio:list', () => studioList())
+  ipcMain.handle('studio:add', async (_e, asForm: boolean) => {
+    if (!mainWindow) return { added: [], errors: [] }
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: asForm ? '문서 끝에 붙일 서식 고르기' : '근거 자료 고르기',
+      properties: ['openFile', 'multiSelections'],
+      filters: asForm
+        ? [{ name: '한글 문서', extensions: ['hwp', 'hwpx'] }]
+        : [{ name: '자료 · 그림', extensions: ['hwp', 'hwpx', 'pdf', 'docx', 'xlsx', 'xls', 'txt', 'md', 'csv', 'png', 'jpg', 'jpeg', 'gif', 'bmp'] }]
+    })
+    if (res.canceled) return { added: [], errors: [] }
+    return studioAdd(res.filePaths, Boolean(asForm))
+  })
+  ipcMain.handle('studio:remove', (_e, id: string) => studioRemove(String(id)))
+  ipcMain.handle('studio:scanBytes', (_e, id: string) => studioScanBytes(String(id)))
+  ipcMain.handle('studio:draft', (_e, args: { req: StudioRequest; model?: ModelChoice }) =>
+    studioDraft(loadLocalSettings(), args.model, args.req, db.getSetting('school_name', ''), (s) => send('studio:progress', s), studioStart())
+  )
+  ipcMain.handle('studio:build', (_e, spec: string) => studioBuild(String(spec), studioStart()))
+  ipcMain.handle('studio:visual', (_e, args: { spec: string; pages: StudioPicture[]; model?: ModelChoice }) =>
+    studioVisual(loadLocalSettings(), args.model, args.spec, args.pages, studioStart())
+  )
+  ipcMain.handle('studio:cancel', () => studioRun?.abort())
+  ipcMain.handle('studio:save', async (_e, format: 'hwp' | 'hwpx') => {
+    const fmt = format === 'hwp' ? 'hwp' : 'hwpx'
+    const built = studioLast(fmt)
+    if (!built) return { ok: false, message: '먼저 [한글로 짜기]를 해 주세요.' }
+    const target = await saveAs('문서 저장', built.title.replace(/\*\*|!!/g, ''), fmt, fmt === 'hwp' ? '한글 문서' : '한글 문서(HWPX)')
+    if (!target) return { ok: false, message: '저장을 취소했습니다.' }
+    writeOut(target, new Uint8Array(fs.readFileSync(built.file)))
+    return { ok: true, message: `저장했습니다: ${target}`, path: target }
+  })
+
   /* ---------- 학년도 · 새 학년도 정리 ---------- */
   ipcMain.handle('years:summary', () => db.yearSummary())
   ipcMain.handle('years:setDocs', (_e, ids: number[], year: number) => db.setDocYear(ids, year))
@@ -1474,6 +1527,7 @@ app.on('before-quit', () => {
   // 바꾸던 문서가 있으면 멈추고, 몰래 켠 한글 · 오피스를 끈다
   cancelConvert()
   clearPdfEdit()
+  cleanupStudio()
 })
 
 // before-quit 을 거치지 않고 끝나는 경우(트레이 · OS 종료)도 저장한다

@@ -8922,3 +8922,93 @@ body {
 .stk-spell-pick .btn-primary {
   font-weight: 700;
 }
+
+/* ================= 35. AI 문서 작업실 ================= */
+.studio-sources {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.studio-sources li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.studio-source-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-log {
+  margin-top: 10px;
+  max-height: 160px;
+  overflow-y: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.studio-pre {
+  white-space: pre-wrap;
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+.studio-split {
+  display: flex;
+  gap: 14px;
+  align-items: stretch;
+  flex-wrap: wrap;
+}
+
+.studio-spec {
+  min-height: 560px;
+  font-family: Consolas, 'D2Coding', 'Malgun Gothic', monospace;
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: keep-all;
+}
+
+.studio-preview {
+  flex: 1;
+  min-width: 300px;
+  max-height: 640px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.studio-page {
+  width: 100%;
+  height: auto;
+  /* 종이색 — 어둡게에서도 흰색 */
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+
+.studio-hint {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 8px 0 0;
+}

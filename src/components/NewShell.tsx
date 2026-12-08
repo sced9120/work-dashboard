@@ -37,6 +37,7 @@ const MAKE: { title: string; items: MakeItem[]; always?: boolean }[] = [
     title: '자료 만들기',
     items: [
       { page: '학습', icon: 'inbox', label: '문서로 업무 만들기', desc: '공문 · 계획서를 넣으면 업무로 정리' },
+      { page: '문서작업실', icon: 'rocket', label: 'AI 문서 작업실', desc: '자료를 읽고 계획서를 한글 문서로 · 서식 붙임까지' },
       { page: '위원회', icon: 'doc', label: '학교 문서 만들기', desc: '한글 양식으로 계획서 · 회의록' },
       { page: '발표', icon: 'screen', label: '발표자료 만들기', desc: '연수 · 협의회 슬라이드' },
       { page: '진도계획', icon: 'bars', label: '교과진도 계획', desc: '학사일정으로 주별 진도표 · 평가 계획' },

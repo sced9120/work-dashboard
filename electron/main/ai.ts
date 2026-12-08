@@ -1842,6 +1842,95 @@ ${SETEUK_CHAT_KNOWLEDGE}` : base
  * 연결 테스트는 설정에서 지금 고른 (서비스·모델) 로 보낸다.
  * 기능별 override 는 각 화면의 관심사이므로 여기선 굳이 안 쓴다.
  */
+/* ---------- 문서 작업실 (docstudio.ts) ---------- */
+
+/** 그림과 함께 보낼 때의 그림 한 장(base64) */
+export interface StudioImage {
+  mime: string
+  data: string
+}
+
+/** 문서 작업실이 쓸 서비스 — 그림을 읽을 수 있는지 화면에 알리는 데 쓴다 */
+export function studioProvider(settings: LocalSettings, override: ModelChoice | undefined | null): Provider {
+  return resolveChoice(settings, 'scenario', override).provider
+}
+
+/**
+ * 문서 작업실의 한 번 묻기. 설계도처럼 답이 길어서 출력 한도를 넉넉히 준다.
+ * images 가 있으면 함께 보낸다(OpenAI · Claude · Gemini). K-EXAONE 은 그림을 읽지 못해 글만 보낸다.
+ * 보내는 글은 부른 쪽에서 이미 가린 것이어야 한다.
+ */
+export async function askStudio(
+  settings: LocalSettings,
+  override: ModelChoice | undefined | null,
+  system: string,
+  user: string,
+  images: StudioImage[] = [],
+  signal?: AbortSignal
+): Promise<string> {
+  const choice = resolveChoice(settings, 'scenario', override)
+  const key = keyFor(settings, choice.provider)
+  if (!key) throw new Error(choice.provider === 'gemini' ? geminiMissingText(settings) : `${PROVIDER_LABEL[choice.provider]} API 키가 설정되지 않았습니다.`)
+  if (choice.provider === 'exaone' || !images.length) {
+    if (choice.provider === 'claude') {
+      // 기본 출력 한도(8192)로는 긴 설계도가 잘린다
+      return claudeStudio(key, choice.model, system, [{ type: 'text', text: user }], signal)
+    }
+    return chatModel(settings, 'scenario', override, system, [{ role: 'user', content: user }], false, signal)
+  }
+  if (choice.provider === 'claude') {
+    return claudeStudio(
+      key,
+      choice.model,
+      system,
+      [...images.map((im) => ({ type: 'image', source: { type: 'base64', media_type: im.mime, data: im.data } })), { type: 'text', text: user }],
+      signal
+    )
+  }
+  if (choice.provider === 'openai') {
+    const messages = [
+      ...(system ? [{ role: 'system', content: system }] : []),
+      {
+        role: 'user',
+        content: [...images.map((im) => ({ type: 'image_url', image_url: { url: `data:${im.mime};base64,${im.data}` } })), { type: 'text', text: user }]
+      }
+    ]
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }
+    const body = (o: { temp: boolean }): string => JSON.stringify({ model: choice.model, messages, ...(o.temp ? { temperature: 0.2 } : {}) })
+    const res = await openaiPost(choice.model, headers, body, { temp: openaiSupportsTemperature(choice.model), effort: false }, signal)
+    if (!res.ok) throw new Error(await describeHttpError(res, 'OpenAI'))
+    const data = (await res.json()) as { choices?: { message?: { content?: string } }[] }
+    const text = data.choices?.[0]?.message?.content
+    if (!text) throw new Error('OpenAI가 빈 응답을 보냈습니다.')
+    return text
+  }
+  const body = JSON.stringify({
+    ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
+    contents: [{ role: 'user', parts: [...images.map((im) => ({ inlineData: { mimeType: im.mime, data: im.data } })), { text: user }] }],
+    generationConfig: { ...(isModernGemini(choice.model) ? {} : { temperature: 0.2 }) }
+  })
+  const res = await geminiFetch(settings, choice.model, 'generateContent', body, signal)
+  if (!res.ok) throw new Error(await describeHttpError(res, 'Gemini', geminiModeOf(settings)))
+  const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] }
+  const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('')
+  if (!text) throw new Error('Gemini가 빈 응답을 보냈습니다.')
+  return text
+}
+
+async function claudeStudio(key: string, model: string, system: string, content: unknown[], signal?: AbortSignal): Promise<string> {
+  const res = await httpFetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    ...(signal ? { signal } : {}),
+    headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify({ model, max_tokens: 16000, ...(system ? { system } : {}), messages: [{ role: 'user', content }], temperature: 0.2 })
+  })
+  if (!res.ok) throw new Error(await describeHttpError(res, 'Claude'))
+  const data = (await res.json()) as { content?: { type: string; text?: string }[] }
+  const text = (data.content ?? []).filter((b) => b.type === 'text').map((b) => b.text ?? '').join('')
+  if (!text) throw new Error('Claude가 빈 응답을 보냈습니다.')
+  return text
+}
+
 export async function testConnection(
   settings: LocalSettings
 ): Promise<{ ok: boolean; message: string }> {

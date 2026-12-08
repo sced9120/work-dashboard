@@ -12,6 +12,8 @@ node -r ./tests/hook.cjs ./tests/run_ocr.cjs       # 스캔 문서 → 엑셀 (O
 node -r ./tests/hook.cjs ./tests/run_vertex.cjs    # Gemini 를 Google Cloud(Vertex AI)로 — 서비스 계정 · Express
 node tests/t_gianmun.cjs                           # 받은 공문으로 기안문 — 근거 뽑기 · 지시 · 글 다듬기 (빌드 없이)
 node -r ./tests/hook.cjs ./tests/run_gianmun.cjs   # 기안문 초안(가림 확인) · 한글(.hwpx) 저장
+node tests/t_docspec.cjs                           # 문서 작업실 설계도 — 줄 머리 · 표 합치기 · 열 너비 · 되쓰기 (빌드 없이)
+node -r ./tests/hook.cjs ./tests/run_studio.cjs    # 문서 작업실 — 자료 · 나눠 쓰기(가림) · 검사 고칠 줄 · 한글 없이 .hwpx
 node tests/t_vertex.cjs                            # Vertex 연결 — geminiReady · 주소 모양
 node tests/t_modellist.cjs                         # 모델 목록 거르기 · 정렬 · diff · 새 모델 분류
 node -r ./tests/hook.cjs ./tests/run_batch.cjs     # 폴더 일괄 분석 (학생별 정리 · 세특 · 채점)
@@ -141,6 +143,8 @@ Electron 의 Node 로 돌리려면 `ELECTRON_RUN_AS_NODE=1 node_modules/electron
 | `run_autoroute.cjs` | GPT 자동(쉬운 질문은 라우터 없이 luna · low, 업무 문서 · 어려움은 sol, 애매하면 luna 라우터 한 번, 라우터 실패 · 이상한 답 · 시간 초과면 sol · medium · 기본값, 이어 묻기, 첨부는 개수만) · Gemini 자동(3.8-flash · high / flash-lite · low / 3.6-flash · medium) · reasoning_effort · thinking 거절 시 빼고 다시 + 기억 · 자동이 아니면 안 붙음 · 대화 밖(askJson · askSeteuk)에서 자동 이름이 안 닿음 · 설정 기본 모델은 자동 불가 · 키 없음 |
 | `t_gianmun.cjs` | 기안 종류 6가지 · extractRef(기관 · 문서번호 · 시행일자 · 제목, 못 찾으면 빈 글) · 관련 줄(없는 조각 건너뜀) · 지시(관련 줄 · 지어내지 않기 · ○○) · formatGianmun(번호 띄어쓰기 · 붙임 · 끝. · 두 번 다듬어도 같음) |
 | `run_gianmun.cjs` | gianmun:draft(전화 · 이메일 가려 보냄 · 번호 다듬기 · 끝.) · gianmun:save(.hwpx 의 section0.xml 에 "1. 관련" 이 글자로 남음 · 취소 · 빈 글) |
+| `t_docspec.cjs` | 설계도 줄 머리(제목 · # 번호는 프로그램이 · 가. 1) - · 단계 · ※ 는 앞 단계 · 흐름 · 상자 · 쪽나눔 · 그림 폭 · 서식 시작 · 바꾸기 · 붙임 이어 쓰기 · 메모는 문서 밖) · 표(^ 위 합침 · < 왼쪽 합침 · 첫열 · 비율, 수가 틀리면 알림) · 열 너비(합 · 비율 · 글 길이) · 되쓰기 그대로 · 그림 · 서식 이름 맞추기 |
+| `run_studio.cjs` | studio:add(자료 · 그림 · 빈 파일 알림 · 서식은 한글만) · studio:draft(차례 · 큰 제목 3개씩 나눠 쓰기 · 검사 = 4번, 휴대전화는 가명 · 기관 전화는 그대로 · 되돌림 · 고칠 줄 적용 · 못 찾은 줄 알림 · 진행 소식) · studio:build(한글 없이 .hwpx 만 · 그림 BinData · 표 · 합친 칸 · 쪽 번호 · 없는 서식 알림) · studio:save · studio:visual(K-EXAONE 은 그림 못 읽음) · 시험에서는 ORBIT_NO_HANCOM 으로 한글을 켜지 않음 |
 | `t_vertex.cjs` | geminiReady(key · vertex · express, 옛 설정은 key) · 주소 모양(key · vertex global · 리전 · express · 스트림 ?alt=sse · 이상한 위치는 global · 프로젝트 ID 인코딩) |
 | `run_vertex.cjs` | 잘못된 JSON(type · private_key · client_email · project_id · JSON 아님)은 한국어 오류에 아무것도 저장 안 함 · 일회용 RSA 키로 고르기(비밀 키가 local:load 에 없음 · 원본 복사 · 경로 기억 없음) · 화면의 저장이 서비스 계정 · Express 키를 지우지 못함 · 토큰 요청(form · JWT RS256 서명 · claims) → Bearer 호출(contents role) · 토큰 재사용 · 401 이면 새로 받아 한 번만 다시 · 403(API 사용 설정 · 역할) · 404 · 429 안내 · 리전 주소 · 만료 5분 전 갱신 · 동시에 불러도 토큰 1번 · 연결 확인 · Express(주소 · x-goog-api-key) · 키 방식은 그대로 · 서비스 계정 빼기 |
 | `t_catalog.cjs` | https 만 · 테마 토큰만 · 의견 설문지 · OCR 지침/모델(Gemini · OpenAI) · 실제 `remote/catalog.json` |

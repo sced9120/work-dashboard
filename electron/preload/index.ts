@@ -75,6 +75,7 @@ import type { PeBegin, PeOpen, PePlan, PeSaved } from '../../shared/pdfedit'
 import type { SeteukConfig, SeteukActivity, SeteukMode, SeteukProgress, SeteukOptions, SeteukRosters, SeteukRow, SeteukRows, SeteukStudent, SeteukStyle, SeteukWriteReply, SeteukWriteRequest } from '../../shared/seteuk'
 import type { SeteukCompressReply, SeteukCompressRequest, SeteukSumPatch, SeteukSumProgress, SeteukSums } from '../../shared/seteukSum'
 import type { NeisOptions, NeisPreviewReply } from '../../shared/seteukNeis'
+import type { StudioBuild, StudioDraft, StudioPicture, StudioRequest, StudioSource, StudioVisual } from '../../shared/docspec'
 import type { XlsxPreview } from '../../shared/seteukXlsx'
 import type { SeteukReviewReply, SeteukReviewRequest } from '../../shared/seteukReview'
 import type { SeteukMapReply, SeteukMapRequest } from '../../shared/seteukMap'
@@ -631,6 +632,23 @@ const api = {
     }): Promise<{ ok: boolean; deck?: Deck; error?: string }> => ipcRenderer.invoke('slides:draft', args),
     save: (args: { deck: Deck; design: DesignSource }): Promise<ActionResult & { notes: string[] }> =>
       ipcRenderer.invoke('slides:save', args)
+  },
+  /** AI 문서 작업실 */
+  studio: {
+    list: (): Promise<StudioSource[]> => ipcRenderer.invoke('studio:list'),
+    add: (asForm: boolean): Promise<{ added: StudioSource[]; errors: string[] }> => ipcRenderer.invoke('studio:add', asForm),
+    remove: (id: string): Promise<void> => ipcRenderer.invoke('studio:remove', id),
+    scanBytes: (id: string): Promise<Uint8Array | null> => ipcRenderer.invoke('studio:scanBytes', id),
+    draft: (args: { req: StudioRequest; model?: ModelChoice }): Promise<StudioDraft> => ipcRenderer.invoke('studio:draft', args),
+    build: (spec: string): Promise<StudioBuild> => ipcRenderer.invoke('studio:build', spec),
+    visual: (args: { spec: string; pages: StudioPicture[]; model?: ModelChoice }): Promise<StudioVisual> => ipcRenderer.invoke('studio:visual', args),
+    cancel: (): Promise<void> => ipcRenderer.invoke('studio:cancel'),
+    save: (format: 'hwp' | 'hwpx'): Promise<ActionResult> => ipcRenderer.invoke('studio:save', format),
+    onProgress: (cb: (line: string) => void): (() => void) => {
+      const handler = (_e: unknown, line: string): void => cb(line)
+      ipcRenderer.on('studio:progress', handler)
+      return () => ipcRenderer.removeListener('studio:progress', handler)
+    }
   },
   appVersion: (): Promise<string> => ipcRenderer.invoke('app:version'),
   /** 의견 보내기에 채울 운영체제 이름 · 버전 */
