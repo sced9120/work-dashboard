@@ -24,6 +24,7 @@ import type { Box, PxBox } from '../lib/freeLayout'
 import { MIN_BODY_H, MIN_H, MIN_W, boardHeight, clampPx, fromPx, masonry, settle, toPx } from '../lib/freeLayout'
 import { useToast } from '../lib/toast'
 import { DdayWidget, WeatherWidget } from '../components/WeatherDday'
+import { requestSettingsSection } from '../lib/settingsNav'
 
 interface Props {
   jobTitle: string
@@ -512,7 +513,10 @@ export default function Home({ jobTitle, onGo }: Props): JSX.Element {
               </>
             )}
             {def.page && !editing && (
-              <button className="hw-btn" onClick={() => onGo(def.page!)} title={`${def.title} 화면으로`} aria-label={`${def.title} 화면으로`}>
+              <button className="hw-btn" onClick={() => {
+                if (def.page === '설정') requestSettingsSection('neis')
+                onGo(def.page!)
+              }} title={`${def.title} 화면으로`} aria-label={`${def.title} 화면으로`}>
                 ↗
               </button>
             )}

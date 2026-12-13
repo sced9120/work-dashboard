@@ -5,6 +5,7 @@ import type { NeisSchool } from '../../shared/neis'
 import { NEIS_SCHOOL_KEY, schoolYearRange, scheduleToEvents, ymd } from '../../shared/neis'
 import type { PageId } from '../App'
 import { useToast } from '../lib/toast'
+import { requestSettingsSection } from '../lib/settingsNav'
 
 interface Props {
   onDone: () => void
@@ -119,7 +120,10 @@ export default function ScheduleImport({ onDone, onClose, onGo }: Props): JSX.El
               학사일정은 한 번에 5건을 넘어서 <b>나이스 인증키</b>가 있어야 받을 수 있습니다(무료, 신청하면 바로 발급).{' '}
             </>
           )}
-          <button className="btn btn-sm" onClick={() => onGo('설정')}>
+          <button className="btn btn-sm" onClick={() => {
+            requestSettingsSection('neis')
+            onGo('설정')
+          }}>
             설정 → 나이스 연결
           </button>
         </div>

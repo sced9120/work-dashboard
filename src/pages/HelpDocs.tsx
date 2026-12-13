@@ -5,6 +5,7 @@ import type { PageId } from '../App'
 import HelpPicker from '../components/HelpPicker'
 import { queueChat } from '../lib/chatBridge'
 import { useToast } from '../lib/toast'
+import { requestSettingsSection } from '../lib/settingsNav'
 
 interface Props {
   onGo: (p: PageId) => void
@@ -214,7 +215,10 @@ export default function HelpDocs({ onGo }: Props): JSX.Element {
             {!level && (
               <>
                 {' '}
-                <button className="link" onClick={() => onGo('설정')}>
+                <button className="link" onClick={() => {
+                  requestSettingsSection('work')
+                  onGo('설정')
+                }}>
                   [설정]에서 학교급을 고르면
                 </button>{' '}
                 그 학교급의 자료부터 보여 드립니다.

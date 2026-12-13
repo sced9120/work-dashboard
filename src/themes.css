@@ -9012,3 +9012,105 @@ body {
   font-size: 13px;
   margin: 8px 0 0;
 }
+
+/* ================= 36. 설정 — 옆 메뉴로 묶음 나누기 (v3.8.5) =================
+ * 설정 화면을 한 줄로 길게 늘어놓지 않고, 오른쪽 메뉴에서 묶음을 고르면 그 카드만 보인다.
+ * 좁은 창(설정 칸이 720px 보다 좁을 때)에서는 메뉴가 위로 올라와 옆으로 미는 단추 줄이 된다.
+ */
+.set-layout {
+  container-type: inline-size;
+}
+.set-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 216px;
+  grid-template-areas: 'body nav';
+  gap: 20px;
+  align-items: start;
+}
+.set-body {
+  grid-area: body;
+  min-width: 0;
+}
+.set-nav {
+  grid-area: nav;
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+:root .set-nav-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: var(--radius-btn);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+:root .set-nav-item:hover {
+  background: var(--surface-3);
+}
+:root .set-nav-item.on {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.set-nav-icon {
+  display: inline-flex;
+  flex: none;
+  margin-top: 1px;
+  color: var(--muted);
+}
+.set-nav-item.on .set-nav-icon {
+  color: var(--accent);
+}
+.set-nav-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.set-nav-label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.set-nav-desc {
+  font-size: 12px;
+  color: var(--muted);
+}
+:root[data-mode='dark'] .set-nav-item.on {
+  color: var(--text);
+}
+
+@container (max-width: 720px) {
+  .set-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'nav' 'body';
+    gap: 14px;
+  }
+  .set-nav {
+    position: static;
+    flex-direction: row;
+    overflow-x: auto;
+    padding: 4px;
+  }
+  :root .set-nav-item {
+    width: auto;
+    flex: none;
+    align-items: center;
+    padding: 7px 12px;
+  }
+  .set-nav-desc {
+    display: none;
+  }
+}

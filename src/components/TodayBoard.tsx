@@ -24,6 +24,7 @@ import {
 } from './HomeWidgets'
 import { useToast } from '../lib/toast'
 import { DdayWidget, WeatherWidget } from './WeatherDday'
+import { requestSettingsSection } from '../lib/settingsNav'
 
 /**
  * 새 화면의 '오늘' 판 — 갤럭시 홈 화면처럼 위젯을 칸에 맞춰 놓는다.
@@ -617,7 +618,10 @@ export default function TodayBoard({ jobTitle, onGo }: Props): JSX.Element {
               </button>
             )}
             {!editing && def.page && (
-              <button className="hw-btn" onClick={() => onGo(def.page!)} title={`${def.title} 화면으로`} aria-label={`${def.title} 화면으로`}>
+              <button className="hw-btn" onClick={() => {
+                if (def.page === '설정') requestSettingsSection('neis')
+                onGo(def.page!)
+              }} title={`${def.title} 화면으로`} aria-label={`${def.title} 화면으로`}>
                 ↗
               </button>
             )}

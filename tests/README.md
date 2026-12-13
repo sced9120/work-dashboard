@@ -40,6 +40,7 @@ node -r ./tests/hook.cjs ./tests/run_backup.cjs # 날마다 자동 백업 · 지
 node -r ./tests/hook.cjs ./tests/run_dbsave.cjs # 저장 모으기 (0.4초 · 2초 · 바로 쓰기)
 node tests/t_attproof.cjs                            # 출결 서류 기한 (빌드 없이)
 node tests/t_nav_homeroom.cjs                        # 새 화면 위 탭 — 담임 · 세특 맨 오른쪽 · 담임 숨기기 · 출결은 담임 안 (빌드 없이)
+node tests/t_settings_nav.cjs                        # 설정 옆 메뉴 — 묶음 일곱 · 맡긴 묶음 열기 · [메뉴 편집] · [설정으로] 단추 · 따라 배우기 글자 (빌드 없이)
 node tests/t_relayform.cjs                           # 우편함 v3 — 설문지 응답 시트 읽기 (빌드 없이)
 node -r ./tests/hook.cjs ./tests/run_relayform.cjs # 설문지 응답 가져오기 (relay:form)
 node -r ./tests/hook.cjs ./tests/run_dataloc.cjs # 자료 폴더 고르기 · 잠금

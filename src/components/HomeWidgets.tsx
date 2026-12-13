@@ -12,6 +12,7 @@ import { nowInfo, useTimetable } from '../lib/timetable'
 import { useToast } from '../lib/toast'
 import { monthOf, sortTasks, todayStr } from '../lib/util'
 import TimetableBoard from './TimetableBoard'
+import { requestSettingsSection } from '../lib/settingsNav'
 
 /**
  * 홈 위젯의 속(본문)들. 겉 틀(제목 · 접기 · 넓게 · 닫기 · 옮기기)은 Home.tsx 가 그린다.
@@ -49,7 +50,10 @@ export function SchoolStrip({ onGo }: { onGo: (p: PageId) => void }): JSX.Elemen
     return (
       <span className="small muted">
         나이스에 학교를 연결하면 학교 주소 · 전화 · 누리집이 여기 뜹니다.{' '}
-        <button className="link" onClick={() => onGo('설정')}>
+        <button className="link" onClick={() => {
+          requestSettingsSection('neis')
+          onGo('설정')
+        }}>
           설정에서 연결
         </button>
       </span>
@@ -115,7 +119,10 @@ export function ScheduleWidget({ onGo }: { onGo: (p: PageId) => void }): JSX.Ele
     return (
       <div className="muted small">
         {note || '앞으로 45일 안의 학사일정이 없습니다.'}{' '}
-        <button className="link" onClick={() => onGo(note.includes('연결') ? '설정' : '달력')}>
+        <button className="link" onClick={() => {
+          if (note.includes('연결')) requestSettingsSection('neis')
+          onGo(note.includes('연결') ? '설정' : '달력')
+        }}>
           {note.includes('연결') ? '설정으로' : '달력으로'}
         </button>
       </div>

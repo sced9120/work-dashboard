@@ -29,6 +29,7 @@ import {
   useOcrTabs
 } from '../lib/ocrStore'
 import { useToast } from '../lib/toast'
+import { requestSettingsSection } from '../lib/settingsNav'
 
 interface Props {
   onGo: (p: PageId) => void
@@ -443,7 +444,10 @@ export default function Ocr({ onGo }: Props): JSX.Element {
           </p>
         </div>
         {modes}
-        <FolderBatch onSettings={() => onGo('설정')} onGo={onGo} />
+        <FolderBatch onSettings={() => {
+          requestSettingsSection('ai')
+          onGo('설정')
+        }} onGo={onGo} />
       </>
     )
   }
@@ -464,7 +468,10 @@ export default function Ocr({ onGo }: Props): JSX.Element {
         <div className="note note-warn ocr-nokey">
           Gemini · OpenAI API 키가 없습니다. [설정 → AI 연결] 에서 둘 가운데 하나의 키를 넣으면 쓸 수 있습니다(이 기능은 Gemini 설정에 맞춰 만들고
           시험했습니다).{' '}
-          <button className="btn btn-sm" onClick={() => onGo('설정')}>
+          <button className="btn btn-sm" onClick={() => {
+            requestSettingsSection('ai')
+            onGo('설정')
+          }}>
             설정으로
           </button>
         </div>

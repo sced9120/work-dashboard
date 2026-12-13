@@ -35,6 +35,7 @@ import { useConfirm } from '../lib/confirm'
 import { useToast } from '../lib/toast'
 import { TT_ALIAS_KEY, nowInfo, useTimetable } from '../lib/timetable'
 import { useSwapActions } from '../lib/ttswap'
+import { requestSettingsSection } from '../lib/settingsNav'
 
 interface Props {
   onGo: (p: PageId) => void
@@ -553,7 +554,10 @@ function ClassTab({ T, onGo }: { T: TT; onGo: (p: PageId) => void }): JSX.Elemen
           <p className="hint" style={{ marginTop: 0 }}>
             학교 시간표 파일이 없으면 나이스에서 학급 시간표(과목만)를 받아 봅니다. 한 주가 5건을 넘어 나이스 인증키가
             있어야 합니다.{' '}
-            <button className="link" onClick={() => onGo('설정')}>
+            <button className="link" onClick={() => {
+              requestSettingsSection('neis')
+              onGo('설정')
+            }}>
               설정 → 나이스 연결
             </button>
           </p>

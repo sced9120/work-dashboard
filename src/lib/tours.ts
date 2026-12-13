@@ -36,6 +36,8 @@ export interface Tour {
 
 const H1 = '.main .page-head h1'
 const card = (title: string): Pick<TourStep, 'sel' | 'text' | 'up'> => ({ sel: '.main .card-title', text: title, up: '.card' })
+/** 설정 화면 옆 메뉴의 묶음 단추 */
+const nav = (label: string): Pick<TourStep, 'sel' | 'text'> => ({ sel: '.main .set-nav-item', text: label })
 
 /**
  * 폰 연결 — 처음 한 번 하는 설정과 폰에서 쓰는 법. 설정 순서 칸(.relay-steps)은 아직 잇지 않았을 때만,
@@ -408,17 +410,24 @@ export const TOURS: Record<PageId, Tour> = {
   },
   설정: {
     page: '설정',
-    intro: '화면 테마 · 담당 업무 · 나이스 · AI · 알림',
+    intro: '설정 메뉴 · 화면 테마 · 담당 업무 · 나이스 · AI · 알림',
     steps: [
-      { sel: H1, title: '설정', body: '화면 테마, 담당 업무, 나이스 연결, AI 연결, 알림을 정합니다.' },
+      { sel: H1, title: '설정', body: '화면 테마, 담당 업무, 나이스 연결, AI 연결, 알림을 정합니다. 오른쪽 메뉴에서 묶음을 고르면 그 설정만 보입니다.' },
+      { sel: '.main .set-nav', title: '설정 메뉴', body: '화면 · 테마부터 알림 · 자동 실행까지 묶음별로 나눴습니다. 창이 좁으면 메뉴가 위로 올라와 한 줄이 됩니다. 다른 화면의 [설정으로] 를 누르면 필요한 묶음이 바로 열립니다.' },
+      { ...nav('화면 · 테마'), click: true, title: '화면 · 테마', body: '눌러 보세요. 화면 구성 · 테마 · 밝기 · 글자 크기를 정하는 곳입니다.' },
       { sel: '.main .theme-picks', click: true, title: '테마를 골라 보세요', body: '누르는 즉시 바뀝니다. 마음에 안 들면 다른 것을 다시 누르면 됩니다.' },
       { sel: '.main .theme-seg', title: '밝기', body: '윈도우 설정 따르기 · 밝게 · 어둡게 가운데 고릅니다. 이 PC에만 저장됩니다. 만든이가 올려 둔 받은 테마가 있으면 테마 아래에 함께 뜹니다.' },
+      { ...nav('메뉴 · 바로가기'), click: true, title: '메뉴 · 바로가기', body: '눌러 보세요.' },
       { sel: '.main #menu-settings', title: '왼쪽 메뉴 고르기', body: '안 쓰는 메뉴는 끄고 ↑ ↓ 로 차례를 바꿉니다. 자주 가는 누리집은 바로가기로 더하면 왼쪽 메뉴에서 바로 열립니다.', optional: true },
+      { ...nav('담당 업무'), click: true, title: '담당 업무', body: '눌러 보세요.' },
       { ...card('담당 업무'), title: '담당 업무', body: '담당 업무명과 학교 정보는 인수인계 파일에 함께 들어갑니다. 업무분장표를 붙여 두면 도우미가 참고합니다.', optional: true },
+      { ...nav('나이스 연결'), click: true, title: '나이스 연결', body: '눌러 보세요.' },
       { ...card('나이스 연결'), title: '나이스 연결', body: '학교를 연결하면 급식 · 학사일정 · 학급 시간표를 받아 옵니다. 학교 이름을 적고 [찾기] → [이 학교로 연결] 만 하면 됩니다.', optional: true },
       { ...card('나이스 연결'), title: '나이스 인증키 받는 법 (선택)', body: '카드의 [인증키 받는 법] 을 펼치세요. 신청 화면에 구글 · 네이버 · 카카오로 로그인 → 활용 용도에 “학교 업무용” 처럼 적고 신청 → 마이페이지의 인증키를 복사 → 칸에 붙여 넣고 [저장] → [연결 확인]. 무료입니다.', optional: true },
+      { ...nav('AI 연결'), click: true, title: 'AI 연결', body: '눌러 보세요.' },
       { ...card('AI 연결'), title: 'AI 연결', body: '쓸 AI 서비스를 고르고 키를 넣습니다. 어느 서비스든 하나만 있으면 되고, 키는 이 PC에만 암호화해 둡니다. 키가 없어도 검색 · 기한 · 서식 채우기는 됩니다.', optional: true },
       { ...card('AI 연결'), title: 'Gemini 키 받는 법', body: '[키 발급 페이지 열기] → 구글 로그인 → Create API Key → 나온 글자를 복사 → 칸에 붙여 넣고 [저장] → [연결 테스트]. 학생 자료를 보낼 때는 학교 · 교육청의 생성형 AI 지침을 먼저 확인하세요.', optional: true },
+      { ...nav('알림 · 자동 실행'), click: true, title: '알림 · 자동 실행', body: '눌러 보세요.' },
       { ...card('기한 알림'), title: '알림 · 자동 실행', body: '기한이 다가오면 윈도우 알림을 띄우고, 컴퓨터를 켤 때 자동으로 실행할 수 있습니다.', optional: true }
     ]
   }

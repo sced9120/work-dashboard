@@ -10,6 +10,7 @@ import type { PageId } from '../App'
 import ModelPicker from '../components/ModelPicker'
 import Icon from '../components/Icon'
 import { useToast } from '../lib/toast'
+import { requestSettingsSection } from '../lib/settingsNav'
 
 /**
  * 메신저 정리 — 쿨메신저 · 업무 메신저 · 카톡 글을 붙여 넣으면 할 일(절차 기한 · 달력)과 출결(출결 기록)을 뽑는다.
@@ -158,7 +159,16 @@ export default function Messenger({ onGo }: { onGo: (p: PageId) => void }): JSX.
           )}
           {!hasKey ? (
             <p className="note note-warn small">
-              AI 키가 없습니다. <button className="link" onClick={() => onGo('설정')}>[설정 → AI 연결]</button> 에서 키를 넣어 주세요.
+              AI 키가 없습니다.{' '}
+              <button
+                className="link"
+                onClick={() => {
+                  requestSettingsSection('ai')
+                  onGo('설정')
+                }}
+              >
+                [설정 → AI 연결]
+              </button> 에서 키를 넣어 주세요.
             </p>
           ) : (
             <div className="row msg-run">
