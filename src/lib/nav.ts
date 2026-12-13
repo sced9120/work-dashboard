@@ -254,6 +254,11 @@ export function requestMenuEdit(): void {
   window.dispatchEvent(new Event('wd:menu-edit'))
 }
 
+/** 맡겨 둔 [메뉴 편집] 이 있는지만 본다 (설정 화면이 메뉴 묶음을 먼저 연다) */
+export function menuEditPending(): boolean {
+  return menuEditWanted
+}
+
 export function takeMenuEdit(): boolean {
   const v = menuEditWanted
   menuEditWanted = false

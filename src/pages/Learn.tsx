@@ -20,6 +20,7 @@ import {
 import ModelPicker from '../components/ModelPicker'
 import YearPicker from '../components/YearPicker'
 import StoredDocsLearn from '../components/StoredDocsLearn'
+import { requestSettingsSection } from '../lib/settingsNav'
 
 interface Props {
   jobTitle: string
@@ -382,7 +383,10 @@ export default function Learn({ jobTitle, onGo }: Props): JSX.Element {
         <div className="note note-warn" style={{ marginBottom: 14 }}>
           API 키가 없어 AI 분석은 쓸 수 없습니다. 문서를 올려 내용을 확인하고 그대로 등록하는 것은
           가능합니다.{' '}
-          <button className="link" onClick={() => onGo('설정')}>
+          <button className="link" onClick={() => {
+            requestSettingsSection('ai')
+            onGo('설정')
+          }}>
             설정에서 키 넣기
           </button>
         </div>
@@ -454,7 +458,10 @@ export default function Learn({ jobTitle, onGo }: Props): JSX.Element {
           <div className="note note-warn" style={{ marginTop: 10 }}>
             <b>업무분장을 적어 두지 않았습니다.</b> 길라잡이에는 부서 전체의 일이 실려 있어, 적어
             두지 않으면 내가 맡지 않은 일까지 함께 뽑힙니다.{' '}
-            <button className="link" onClick={() => onGo('설정')}>
+            <button className="link" onClick={() => {
+              requestSettingsSection('work')
+              onGo('설정')
+            }}>
               설정에서 적기
             </button>
           </div>

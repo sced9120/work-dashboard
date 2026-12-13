@@ -6,6 +6,7 @@ import { NEIS_MARK, addDays, scheduleToEvents } from '../../shared/neis'
 import type { PageId } from '../App'
 import { todayStr } from '../lib/util'
 import { useToast } from '../lib/toast'
+import { requestSettingsSection } from '../lib/settingsNav'
 
 /**
  * 오늘 판 · 홈의 날씨 위젯과 D-Day 위젯.
@@ -265,7 +266,10 @@ function PlacePicker({
           </button>
         )}
         {showSchoolLink && (
-          <button className="link small" onClick={() => onGo('설정')}>
+          <button className="link small" onClick={() => {
+            requestSettingsSection('neis')
+            onGo('설정')
+          }}>
             나이스 학교 연결하러 가기
           </button>
         )}

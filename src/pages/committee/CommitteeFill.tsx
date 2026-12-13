@@ -27,6 +27,7 @@ import type { Method, PersonalWarn } from '../../components/HwpForms'
 import { takeCommitteeTab } from '../../lib/chatBridge'
 import type { CommitteeState } from './core'
 import { BLANK_FORM_EDITOR, BLANK_TEMPLATE, fieldLines, parseFieldLines } from './core'
+import { requestSettingsSection } from '../../lib/settingsNav'
 
 export default function CommitteeFill({ c }: { c: CommitteeState }): JSX.Element {
   const [stdField, setStdField] = useState<string | null>(null)
@@ -459,7 +460,10 @@ export default function CommitteeFill({ c }: { c: CommitteeState }): JSX.Element
                 {!hasKey && (
                   <span className="muted small">
                     API 키가 필요합니다.{' '}
-                    <button className="link" onClick={() => onGo('설정')}>
+                    <button className="link" onClick={() => {
+                      requestSettingsSection('ai')
+                      onGo('설정')
+                    }}>
                       설정으로
                     </button>
                   </span>

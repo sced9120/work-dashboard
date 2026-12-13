@@ -8,6 +8,7 @@ import type { PageId } from '../App'
 import { useConfirm } from '../lib/confirm'
 import { useToast } from '../lib/toast'
 import ModelPicker from '../components/ModelPicker'
+import { requestSettingsSection } from '../lib/settingsNav'
 
 interface Props {
   onGo: (p: PageId) => void
@@ -456,7 +457,10 @@ export default function Slides({ onGo }: Props): JSX.Element {
         ) : (
           <div className="note note-warn">
             API 키가 필요합니다.{' '}
-            <button className="link" onClick={() => onGo('설정')}>
+            <button className="link" onClick={() => {
+              requestSettingsSection('ai')
+              onGo('설정')
+            }}>
               설정으로
             </button>
           </div>

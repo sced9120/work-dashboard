@@ -67,6 +67,7 @@ import Markdown from '../../components/Markdown'
 import StandardPicker, { appendStandards } from '../../components/StandardPicker'
 import { spellFixesFor } from '../../../shared/seteukSpell'
 import { SAVE_DELAY, MODE_KEY, INTRO_KEY, newId, stored, remember } from './core'
+import { requestSettingsSection } from '../../lib/settingsNav'
 
 /**
  * 입력 항목 칸 — 치는 동안은 글자를 그대로 두고(쉼표 · 띄어쓰기가 바로 지워지지 않게),
@@ -462,7 +463,10 @@ export default function SeteukActsView({ c, rosterPanel }: { c: SeteukState; ros
                 {noKey && (
                   <p className="small stk-nokey" role="note">
                     키가 없으면 학생 줄을 눌러 [키 없이 — 요청 글 복사]로 AI 앱에서 받으세요 ·{' '}
-                    <button className="link" onClick={() => onGo('설정')}>
+                    <button className="link" onClick={() => {
+                      requestSettingsSection('ai')
+                      onGo('설정')
+                    }}>
                       설정에서 키 넣기
                     </button>
                   </p>

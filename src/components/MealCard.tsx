@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { NeisMealDay, NeisSchool } from '../../shared/neis'
 import { NEIS_SCHOOL_KEY, allergyNames, ymd } from '../../shared/neis'
 import type { PageId } from '../App'
+import { requestSettingsSection } from '../lib/settingsNav'
 
 interface Props {
   onGo: (p: PageId) => void
@@ -65,7 +66,10 @@ export default function MealCard({ onGo }: Props): JSX.Element | null {
         <span className="small">
           <b>나이스에 우리 학교를 연결하면</b> 오늘 급식(중식 · 석식)이 여기 뜹니다. 인증키 없이도 됩니다.
         </span>
-        <button className="btn btn-sm btn-primary" onClick={() => onGo('설정')}>
+        <button className="btn btn-sm btn-primary" onClick={() => {
+          requestSettingsSection('neis')
+          onGo('설정')
+        }}>
           설정에서 연결하기
         </button>
       </div>

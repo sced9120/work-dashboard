@@ -39,6 +39,7 @@ import { todayStr } from '../lib/util'
 import FormFillCard from '../components/FormFillCard'
 import Markdown from '../components/Markdown'
 import ModelPicker from '../components/ModelPicker'
+import { requestSettingsSection } from '../lib/settingsNav'
 
 interface Props {
   jobTitle: string
@@ -813,7 +814,10 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
       {!hasKey && (
         <div className="note note-warn" style={{ marginBottom: 10 }}>
           AI 도우미는 API 키가 있어야 씁니다.{' '}
-          <button className="link" onClick={() => onGo('설정')}>
+          <button className="link" onClick={() => {
+            requestSettingsSection('ai')
+            onGo('설정')
+          }}>
             설정에서 키 넣기
           </button>
         </div>

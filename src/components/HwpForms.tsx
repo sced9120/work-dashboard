@@ -8,6 +8,7 @@ import { useToast } from '../lib/toast'
 import { todayStr } from '../lib/util'
 import FormFillCard from './FormFillCard'
 import ModelPicker from './ModelPicker'
+import { requestSettingsSection } from '../lib/settingsNav'
 
 /**
  * 학교에서 실제로 쓰는 한글 양식(.hwp/.hwpx).
@@ -456,7 +457,10 @@ export function HwpFormMaker({ form, content, onContent, aliases, hasKey, onGo, 
             ) : (
               <div className="note note-warn" style={{ marginBottom: 12 }}>
                 API 키가 필요합니다.{' '}
-                <button className="link" onClick={() => onGo('설정')}>
+                <button className="link" onClick={() => {
+                  requestSettingsSection('ai')
+                  onGo('설정')
+                }}>
                   설정으로
                 </button>
               </div>

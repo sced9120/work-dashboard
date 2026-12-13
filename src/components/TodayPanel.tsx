@@ -14,6 +14,7 @@ import { eventsChanged, useEventsChanged } from '../lib/events'
 import EventDock from './EventDock'
 import { useToast } from '../lib/toast'
 import Icon from './Icon'
+import { requestSettingsSection } from '../lib/settingsNav'
 
 /**
  * 홈의 '오늘' 위젯. 홈을 열었을 때 가장 먼저 알아야 할 것을 한 판에 모은다.
@@ -604,7 +605,10 @@ function Meals({ onGo }: { onGo: Go }): JSX.Element {
         {state === null ? null : !state.linked ? (
           <div className="td-fan-note">
             나이스에 학교를 연결하면 조식 · 중식 · 석식이 여기 뜹니다.{' '}
-            <button className="link" onClick={() => onGo('설정')}>
+            <button className="link" onClick={() => {
+              requestSettingsSection('neis')
+              onGo('설정')
+            }}>
               설정에서 연결
             </button>
           </div>

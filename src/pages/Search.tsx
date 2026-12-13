@@ -8,6 +8,7 @@ import ModelPicker from '../components/ModelPicker'
 import GianmunCard from '../components/GianmunCard'
 import { requestMemo } from '../lib/memos'
 import { takeSearch } from '../lib/chatBridge'
+import { requestSettingsSection } from '../lib/settingsNav'
 
 interface Props {
   jobTitle: string
@@ -257,7 +258,10 @@ export default function Search({ jobTitle, onGo }: Props): JSX.Element {
                 {!hasKey && (
                   <span className="muted small">
                     AI 정리는 API 키가 있어야 씁니다.{' '}
-                    <button className="link" onClick={() => onGo('설정')}>
+                    <button className="link" onClick={() => {
+                      requestSettingsSection('ai')
+                      onGo('설정')
+                    }}>
                       설정
                     </button>
                   </span>
