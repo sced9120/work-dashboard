@@ -497,6 +497,31 @@ export interface StudioRequest {
   sendImages: boolean
   /** 화면이 스캔 PDF 를 쪽 그림으로 바꿔 보낸 것 */
   scanImages: StudioPicture[]
+  /** 고른 문서 종류의 쓰는 법 · 우리 학교 글 예시 (학교 문서 만들기에서 문서를 골랐을 때, 3.8.6~) */
+  hint?: string
+  /** 찾지 못할 수 있어 선생님이 직접 적은, 더 가릴 이름 */
+  names?: string[]
+}
+
+/** 양식을 틀로 설계도를 짤 때 (학교 문서 만들기 ② 양식 등록, 3.8.6~) */
+export interface StudioFormRequest {
+  formId: number
+  title: string
+  content: string
+  hint?: string
+  names?: string[]
+}
+
+/** 양식 설계도 — plan 은 "[P3] 문단" · "[T0] + | 칸 |" 줄 (shared/docmerge.ts) */
+export interface StudioFormDraft {
+  ok: boolean
+  error?: string
+  plan: string
+  findings: string
+  questions: string
+  notes: string[]
+  /** AI 에 실제로 보낸 글(가명으로 바꾼 것) */
+  sentToAi: string
 }
 
 export interface StudioDraft {

@@ -158,7 +158,7 @@ export default function Seteuk(props: Props): JSX.Element {
             취합 · 나이스
           </button>
           <button role="radio" aria-checked={view === 'scan'} className={view === 'scan' ? 'on' : ''} onClick={() => void switchView('scan')} title="스캔 · 사진 속 표를 글자 그대로 읽어 엑셀로 · 폴더째 학생별 정리">
-            문서 스캔
+            <Icon name="scan" size={14} /> 문서 스캔 · 정리
           </button>
         </div>
         <span className="spacer" />
@@ -242,6 +242,12 @@ export default function Seteuk(props: Props): JSX.Element {
       {view === 'sum' && <SeteukSumView key={`${rev}-${mode}`} students={students} acts={modeActs} rows={rows} />}
       {view === 'scan' && (
         <div className="stk-scan">
+          <div className="stk-scan-head">
+            <button type="button" className="btn btn-sm" onClick={() => void switchView('acts')}>
+              ← 활동별 작성으로
+            </button>
+            <span className="small muted">활동지 · 사진을 읽어 표로 만들거나 학생별로 정리합니다. 결과를 세특 활동으로 보내면 관찰 기록에 붙습니다.</span>
+          </div>
           <Ocr onGo={onGo} />
         </div>
       )}

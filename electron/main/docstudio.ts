@@ -18,9 +18,11 @@ import path from 'node:path'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import type { LocalSettings, ModelChoice } from '../../shared/types'
 import { parseSpec, specAssets, matchAsset, specToText, SPEC_GUIDE } from '../../shared/docspec'
-import type { DocBlock, StudioBuild, StudioDraft, StudioRequest, StudioSource, StudioSourceKind, StudioVisual } from '../../shared/docspec'
-import { askStudio, studioProvider, type StudioImage } from './ai'
-import { findIdNumbers, findNameCandidates } from './anonymize'
+import type { DocBlock, StudioBuild, StudioDraft, StudioFormDraft, StudioRequest, StudioSource, StudioSourceKind, StudioVisual } from '../../shared/docspec'
+import { formContent, itemsOfPlan, planOfItems, planProblems, reviewText } from '../../shared/docmerge'
+import { askStudio, composeFromForm, studioProvider, type StudioImage } from './ai'
+import { buildAliases, findIdNumbers, findNameCandidates, maskText } from './anonymize'
+import { buildFromFrame, readFrame } from './hwpgen'
 import { extractFile } from './extract'
 import { buildHwpx, type ImageAsset } from './hwpxbuild'
 import { hancomProblem, runHancom, said } from './hancomDoc'
@@ -136,6 +138,18 @@ export function studioAliases(text: string): Pair[] {
   for (const n of findIdNumbers(text)) add(n, '번호')
   for (const n of findNameCandidates(text)) add(n, '사람')
   return pairs
+}
+
+/** 선생님이 직접 적은 이름도 가린다(찾지 못한 이름) */
+export function withNames(pairs: Pair[], names: string[]): Pair[] {
+  const out = [...pairs]
+  for (const raw of names) {
+    const r = String(raw ?? '').trim()
+    if (r.length < 2 || out.some((p) => p.real === r)) continue
+    const n = out.filter((p) => p.alias.startsWith('사람')).length + 1
+    out.push({ real: r, alias: `사람${n}` })
+  }
+  return out
 }
 
 export function maskWith(text: string, pairs: Pair[]): string {
@@ -265,7 +279,7 @@ export async function draftDoc(
     const texts = held.filter((h) => h.kind === 'text')
     const forms = held.filter((h) => h.kind === 'form')
     const pics = held.filter((h) => h.kind === 'image')
-    const pairs = studioAliases([req.ask, ...texts.map((t) => t.text), ...forms.map((f) => f.text)].join('\n'))
+    const pairs = withNames(studioAliases([req.ask, req.hint ?? '', ...texts.map((t) => t.text), ...forms.map((f) => f.text)].join('\n')), req.names ?? [])
     const m = (s: string): string => maskWith(s, pairs)
     if (pairs.length) step(`이름 · 휴대전화 ${pairs.length}개를 가명으로 바꿔 보냅니다.`)
 
@@ -313,7 +327,8 @@ ${body.slice(i, i + 24000)}`,
     const picList = pics.map((p) => `- ${p.name}`).join('\n')
     const assets = `${formList ? `\n\n## 붙일 수 있는 서식 파일(문서 끝에 그대로 붙음)\n${formList}` : ''}${picList ? `\n\n## 넣을 수 있는 그림 파일\n${picList}` : ''}`
     const school = schoolName ? `학교: ${m(schoolName)}\n` : ''
-    const basis = `${school}## 요청\n${m(req.ask)}\n\n## 근거 자료\n${sourceBlock(digests) || '(없음 — 일반적인 학교 업무 지식으로 쓰되 확인할 곳은 ○○)'}${assets}`
+    const hint = (req.hint ?? '').trim()
+    const basis = `${school}## 요청\n${m(req.ask)}${hint ? `\n\n## 문서 종류 안내(참고)\n${m(hint).slice(0, 6000)}` : ''}\n\n## 근거 자료\n${sourceBlock(digests) || '(없음 — 일반적인 학교 업무 지식으로 쓰되 확인할 곳은 ○○)'}${assets}`
 
     // 2. 차례
     step('차례를 세웁니다.')
@@ -630,6 +645,118 @@ export async function buildDoc(specText: string, signal?: AbortSignal): Promise<
       title
     }
     const formats: ('hwp' | 'hwpx')[] = last.hwp ? ['hwp', 'hwpx'] : ['hwpx']
+    const pdf = said(run, 'SAVED', 'pdf') && fs.existsSync(outPdf) ? new Uint8Array(fs.readFileSync(outPdf)) : undefined
+    return { ok: true, pdf, pages, notes, formats }
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e), pages: 0, notes: [], formats: [] }
+  }
+}
+
+/* ---------- 양식을 틀로 (학교 문서 만들기 ② 양식 등록, 3.8.6~) ---------- */
+
+/** 넣어 둔 근거 자료의 글 — 양식으로 쓸 때 [넣을 내용] 뒤에 붙인다 */
+export function sourceTexts(): { name: string; text: string }[] {
+  return held.filter((h) => h.kind === 'text').map((h) => ({ name: h.name, text: h.text }))
+}
+
+/**
+ * 등록한 양식을 틀로 설계도를 짠다 — 양식 엔진(ai.ts composeFromForm)을 그대로 쓴다.
+ * 양식의 제목 · 구성 · 문단 · 표는 그대로 두고 내용이 바뀌어야 할 곳만 바꾸며, 양식에 없는 단락을 지어내지 않는다.
+ * 이름 · 학번은 가명(관련인A · 학번A)으로, 휴대전화 · 주민번호는 지워서 보낸다(maskText). 되돌리기는 composeFromForm 이 한다.
+ */
+export async function draftWithForm(
+  settings: LocalSettings,
+  override: ModelChoice | null | undefined,
+  args: { formName: string; data: Uint8Array; title: string; content: string; hint?: string; names?: string[]; schoolName: string; schoolInfo?: string },
+  step: Step
+): Promise<StudioFormDraft> {
+  const none = { plan: '', findings: '', questions: '', notes: [] as string[], sentToAi: '' }
+  try {
+    if (!args.title.trim() && !args.content.trim()) throw new Error('문서 제목이나 내용을 적어 주세요.')
+    const content = formContent(args.title, args.content, sourceTexts())
+    const hint = (args.hint ?? '').trim()
+    const all = `${content}\n${hint}`
+    const aliases = buildAliases([
+      ...(args.names ?? []).map((n) => ({ name: String(n), role: '관련인' })),
+      ...findNameCandidates(all).map((n) => ({ name: n, role: '관련인' })),
+      ...findIdNumbers(all).map((n) => ({ name: n, role: '학번' }))
+    ])
+    if (aliases.length) step(`이름 · 학번 ${aliases.length}개를 가명으로 바꿔 보냅니다(휴대전화 · 주민번호는 지웁니다).`)
+    step('양식을 읽고, 양식의 제목 · 구성 · 표를 그대로 두고 새 문서를 씁니다. 검사관이 양식과 한 문단씩 맞춰 봅니다.')
+    const r = await composeFromForm(settings, {
+      formName: args.formName,
+      data: args.data,
+      content,
+      aliases,
+      schoolName: args.schoolName,
+      guide: hint ? maskText(hint, aliases) : '',
+      schoolInfo: args.schoolInfo,
+      override: override ?? undefined
+    })
+    if (!r.ok) return { ...none, ok: false, error: r.error ?? '양식으로 쓰지 못했습니다.', sentToAi: r.sentToAi }
+    const frame = readFrame(args.data)
+    return { ok: true, plan: planOfItems(r.items), ...reviewText(r.review, r.note), notes: frame.notes, sentToAi: r.sentToAi }
+  } catch (e) {
+    return { ...none, ok: false, error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+/**
+ * 양식 설계도로 한글 파일을 짠다(hwpgen.ts — 양식의 글꼴 · 문단 모양을 입힌다).
+ * 한글이 있으면 넣어 둔 붙임 서식을 끝에 통째로 붙이고 .hwpx · .hwp · 미리보기(PDF)를 만든다.
+ * 한글이 없으면 양식과 같은 꼴로만 저장할 수 있다.
+ */
+export async function buildWithForm(form: { data: Uint8Array; kind: 'hwp' | 'hwpx'; name: string }, plan: string, title: string, signal?: AbortSignal): Promise<StudioBuild> {
+  try {
+    const items = itemsOfPlan(plan)
+    if (!items.length) throw new Error('설계도가 비어 있습니다.')
+    const notes = planProblems(plan)
+    const built = buildFromFrame(form.data, items)
+    notes.push(...built.notes)
+    const stamp = Date.now()
+    const main = path.join(dir(), `form-doc-${stamp}.${form.kind}`)
+    fs.writeFileSync(main, built.data)
+    const name = title.trim() || form.name
+    const own = (): StudioBuild['formats'] => [form.kind]
+    last = form.kind === 'hwp' ? { hwpx: '', hwp: main, title: name } : { hwpx: main, hwp: '', title: name }
+    const attach = held.filter((h) => h.kind === 'form')
+    if (process.platform !== 'win32') {
+      notes.push(`미리보기 · 붙임 서식 · 다른 꼴 저장은 윈도우의 한글이 있어야 됩니다. 양식과 같은 .${form.kind} 로 저장할 수 있습니다.`)
+      return { ok: true, pages: 0, notes, formats: own() }
+    }
+    const outHwpx = path.join(dir(), `final-${stamp}.hwpx`)
+    const outHwp = path.join(dir(), `final-${stamp}.hwp`)
+    const outPdf = path.join(dir(), `final-${stamp}.pdf`)
+    const run = await runHancom(
+      dir(),
+      {
+        op: 'finish',
+        main,
+        mainFormat: form.kind === 'hwp' ? 'HWP' : 'HWPX',
+        forms: attach.map((h, i) => ({ id: `f${i}`, path: h.path })),
+        outputs: [
+          { id: 'hwpx', path: outHwpx, format: 'HWPX' },
+          { id: 'hwp', path: outHwp, format: 'HWP' },
+          { id: 'pdf', path: outPdf, format: 'PDF' }
+        ]
+      },
+      signal
+    )
+    if (run.end !== 'done' || !said(run, 'OK', 'main')) {
+      const why = hancomProblem(run.end) || run.lines.find((l) => l.startsWith('FAIL')) || '한글이 문서를 마무리하지 못했습니다.'
+      notes.push(`${why} — 미리보기 없이 양식과 같은 .${form.kind} 로만 저장할 수 있습니다.${attach.length ? ' 붙임 서식도 붙지 않았습니다.' : ''}`)
+      return { ok: true, pages: 0, notes, formats: own() }
+    }
+    attach.forEach((h, i) => {
+      if (!said(run, 'FORM_OK', `f${i}`)) notes.push(`붙임 서식 "${h.name}" 을 붙이지 못했습니다.`)
+    })
+    const pages = Number(run.lines.find((l) => l.startsWith('PAGES '))?.slice(6) ?? 0)
+    last = {
+      hwpx: said(run, 'SAVED', 'hwpx') ? outHwpx : form.kind === 'hwpx' ? main : '',
+      hwp: said(run, 'SAVED', 'hwp') ? outHwp : form.kind === 'hwp' ? main : '',
+      title: name
+    }
+    const formats: StudioBuild['formats'] = [...(last.hwp ? (['hwp'] as const) : []), ...(last.hwpx ? (['hwpx'] as const) : [])]
     const pdf = said(run, 'SAVED', 'pdf') && fs.existsSync(outPdf) ? new Uint8Array(fs.readFileSync(outPdf)) : undefined
     return { ok: true, pdf, pages, notes, formats }
   } catch (e) {

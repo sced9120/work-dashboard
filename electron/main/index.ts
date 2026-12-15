@@ -59,6 +59,8 @@ import type { BatchOptions, BatchRequest, BatchRow } from '../../shared/batch'
 import { deleteChat, getChat, listChats, listPresets, renameChat, saveChat, savePresets } from './chats'
 import type { ChatAttachment, ChatStreamReply, ChatStreamRequest } from '../../shared/chat'
 import { CHAT_IMAGE_TYPES, CHAT_MAX_FILE } from '../../shared/chat'
+import type { WorkStep } from '../../shared/steps'
+import { hancomProblem, runHancom, said } from './hancomDoc'
 import type { OcrRequest } from '../../shared/ocr'
 import type { MdTable } from '../../shared/mdtable'
 import { classTimetable, clearNeisCache, mealsOn, nextMealDay, scheduleCached, schoolInfoForDocs, searchSchools, testNeis } from './neis'
@@ -96,6 +98,8 @@ import fs from 'node:fs'
 import {
   addSources as studioAdd,
   buildDoc as studioBuild,
+  buildWithForm as studioFormBuild,
+  draftWithForm as studioFormDraft,
   cleanupStudio,
   draftDoc as studioDraft,
   lastBuilt as studioLast,
@@ -104,7 +108,7 @@ import {
   sourceBytes as studioScanBytes,
   visualCheck as studioVisual
 } from './docstudio'
-import type { StudioPicture, StudioRequest } from '../../shared/docspec'
+import type { StudioFormRequest, StudioPicture, StudioRequest } from '../../shared/docspec'
 import type {
   AliasPair,
   CalEventInput,
@@ -471,11 +475,12 @@ function registerIpc(): void {
   /* ---------- 학교 문서 만들기 ---------- */
   ipcMain.handle(
     'docdraft:generate',
-    async (_e, args: DocDraftInput & { aliases: AliasPair[]; model?: ModelChoice }) => {
+    async (_e, args: DocDraftInput & { aliases: AliasPair[]; model?: ModelChoice; reqId?: string }) => {
       if (!args.form?.name) {
         return { ok: false, text: '', sentToAi: '', error: '문서 종류를 고르지 않았습니다.' }
       }
       const picked = db.listTemplates().filter((t) => args.exampleIds.includes(t.id))
+      const reqId = typeof args.reqId === 'string' ? args.reqId.slice(0, 80) : ''
       return generateDocDraft(
         loadLocalSettings(),
         db.getSetting('school_name', ''),
@@ -485,7 +490,8 @@ function registerIpc(): void {
         picked,
         args.aliases,
         args.model,
-        schoolInfoForDocs()
+        schoolInfoForDocs(),
+        reqId ? (s: WorkStep) => send('ai:chatStep', { reqId, ...s }) : undefined
       )
     }
   )
@@ -604,9 +610,11 @@ function registerIpc(): void {
   // 양식을 틀로 AI 가 새 문서의 글을 쓴다. 파일은 보내지 않고 양식의 모습만 보낸다.
   ipcMain.handle(
     'hwpforms:compose',
-    (_e, args: { ref: FormRef; content: string; aliases: AliasPair[]; guide?: string; model?: ModelChoice }): Promise<ComposeResult> | ComposeResult => {
+    (_e, args: { ref: FormRef; content: string; aliases: AliasPair[]; guide?: string; model?: ModelChoice; reqId?: string }): Promise<ComposeResult> | ComposeResult => {
       const form = loadForm(args.ref)
       if (!form) return { ok: false, items: [], note: '', sentToAi: '', error: '양식을 찾지 못했습니다.' }
+      // 과정 줄 — 카드가 준 번호로 지금 하는 일을 알린다 (3.8.6~)
+      const reqId = typeof args.reqId === 'string' ? args.reqId.slice(0, 80) : ''
       return composeFromForm(loadLocalSettings(), {
         formName: form.name,
         data: form.data,
@@ -615,22 +623,77 @@ function registerIpc(): void {
         schoolName: db.getSetting('school_name', ''),
         guide: typeof args.guide === 'string' ? args.guide : '',
         schoolInfo: schoolInfoForDocs(),
-        override: args.model
+        override: args.model,
+        ...(reqId ? { onStep: (s: WorkStep) => send('ai:chatStep', { reqId, ...s }) } : {})
       })
     }
   )
 
-  // 쓴 글을 양식의 모양으로 한글 파일로 만든다
-  ipcMain.handle('hwpforms:build', async (_e, args: { ref: FormRef; items: DocItem[]; name: string }) => {
+  /**
+   * .hwp 양식으로 만든 파일을 이 PC 의 한글로 .hwpx 로 다시 저장한다 (3.8.6~).
+   * 이 프로그램은 .hwp 바이너리를 .hwpx 로 직접 옮겨 적지 못한다 — 한글(한컴오피스)이 있어야 한다.
+   * 한글이 없거나 열린 한글 창이 있으면 까닭을 돌려준다(부르는 쪽이 .hwp 로 저장한다).
+   */
+  const hwpToHwpx = async (data: Uint8Array): Promise<{ data?: Uint8Array; problem: string }> => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-hwpx-'))
+    try {
+      const input = path.join(dir, 'in.hwp')
+      const output = path.join(dir, 'out.hwpx')
+      fs.writeFileSync(input, data)
+      const run = await runHancom(dir, { op: 'tohwpx', items: [{ id: 'doc', input, output }] })
+      if (run.end !== 'done') return { problem: hancomProblem(run.end) }
+      if (!said(run, 'OK', 'doc') || !fs.existsSync(output)) return { problem: '한글이 이 문서를 .hwpx 로 바꾸지 못했습니다.' }
+      return { data: new Uint8Array(fs.readFileSync(output)), problem: '' }
+    } catch (e) {
+      return { problem: e instanceof Error ? e.message : String(e) }
+    } finally {
+      try {
+        fs.rmSync(dir, { recursive: true, force: true })
+      } catch {
+        // 임시 폴더 — 못 지워도 그만
+      }
+    }
+  }
+
+  // 쓴 글을 양식의 모양으로 한글 파일로 만든다.
+  // 기본은 .hwpx (3.8.6~). .hwpx 양식은 그대로, .hwp 양식은 만든 뒤 한글로 .hwpx 로 바꾼다. format: 'hwp' 면 .hwp 로.
+  ipcMain.handle('hwpforms:build', async (_e, args: { ref: FormRef; items: DocItem[]; name: string; format?: 'hwp' | 'hwpx'; reqId?: string }) => {
     const form = loadForm(args.ref)
     if (!form) return { ok: false, message: '양식을 찾지 못했습니다.', notes: [] }
+    const reqId = typeof args.reqId === 'string' ? args.reqId.slice(0, 80) : ''
+    const step = (s: WorkStep): void => {
+      if (reqId) send('ai:chatStep', { reqId, ...s })
+    }
     try {
-      const { data, notes } = buildFromFrame(form.data, args.items)
-      const target = await saveAs('한글 문서로 저장', args.name || form.name, form.kind, form.kind === 'hwp' ? '한글 문서' : '한글 표준 문서')
-      if (!target) return { ok: false, message: '저장을 취소했습니다.', notes }
+      step({ id: 'build', label: '양식의 글꼴 · 문단 모양을 입혀 한글 파일을 만드는 중', state: 'run' })
+      const built = buildFromFrame(form.data, args.items)
+      const notes = [...built.notes]
+      let data = built.data
+      let kind: HwpKind = form.kind
+      step({ id: 'build', label: '양식의 글꼴 · 문단 모양을 입혀 한글 파일을 만듦', state: 'done' })
+      if (form.kind === 'hwp' && args.format !== 'hwp') {
+        step({ id: 'convert', label: '이 PC 의 한글로 .hwpx 로 바꾸는 중', state: 'run' })
+        const conv = await hwpToHwpx(data)
+        if (conv.data) {
+          data = conv.data
+          kind = 'hwpx'
+          step({ id: 'convert', label: '한글로 .hwpx 로 바꿈', state: 'done' })
+        } else {
+          notes.push(`.hwpx 로 바꾸지 못해 양식과 같은 .hwp 로 저장합니다 — ${conv.problem}`)
+          step({ id: 'convert', label: '.hwpx 로 바꾸지 못해 .hwp 로 저장', state: 'warn', detail: conv.problem })
+        }
+      }
+      step({ id: 'save', label: '저장할 곳을 고르는 중', state: 'run' })
+      const target = await saveAs('한글 문서로 저장', args.name || form.name, kind, kind === 'hwp' ? '한글 문서' : '한글 표준 문서')
+      if (!target) {
+        step({ id: 'save', label: '저장을 취소함', state: 'skip' })
+        return { ok: false, message: '저장을 취소했습니다.', notes }
+      }
       writeOut(target, data)
+      step({ id: 'save', label: '저장함', state: 'done', detail: path.basename(target) })
       return { ok: true, path: target, message: `저장했습니다: ${target}`, notes }
     } catch (e) {
+      step({ id: 'build', label: '한글 파일을 만들지 못함', state: 'warn' })
       return { ok: false, message: e instanceof Error ? e.message : String(e), notes: [] }
     }
   })
@@ -865,6 +928,32 @@ function registerIpc(): void {
   ipcMain.handle('studio:visual', (_e, args: { spec: string; pages: StudioPicture[]; model?: ModelChoice }) =>
     studioVisual(loadLocalSettings(), args.model, args.spec, args.pages, studioStart())
   )
+  // 학교 문서 만들기 ② 양식 등록 — 등록한 양식을 틀로 설계도를 짜고(양식 엔진) 한글로 짠다 (3.8.6~)
+  ipcMain.handle('studio:formDraft', (_e, args: { req: StudioFormRequest; model?: ModelChoice }) => {
+    const req = args?.req
+    const form = req && Number.isFinite(Number(req.formId)) ? loadForm({ id: Number(req.formId) }) : null
+    if (!form) return { ok: false, error: '양식을 찾지 못했습니다. 양식 보관함에서 지워졌을 수 있습니다.', plan: '', findings: '', questions: '', notes: [], sentToAi: '' }
+    return studioFormDraft(
+      loadLocalSettings(),
+      args.model,
+      {
+        formName: form.name,
+        data: form.data,
+        title: String(req.title ?? ''),
+        content: String(req.content ?? ''),
+        hint: typeof req.hint === 'string' ? req.hint : '',
+        names: Array.isArray(req.names) ? req.names.map(String) : [],
+        schoolName: db.getSetting('school_name', ''),
+        schoolInfo: schoolInfoForDocs()
+      },
+      (s) => send('studio:progress', s)
+    )
+  })
+  ipcMain.handle('studio:formBuild', (_e, args: { formId: number; plan: string; title: string }) => {
+    const form = loadForm({ id: Number(args?.formId) })
+    if (!form) return { ok: false, error: '양식을 찾지 못했습니다.', pages: 0, notes: [], formats: [] }
+    return studioFormBuild(form, String(args.plan ?? ''), String(args.title ?? ''), studioStart())
+  })
   ipcMain.handle('studio:cancel', () => studioRun?.abort())
   ipcMain.handle('studio:save', async (_e, format: 'hwp' | 'hwpx') => {
     const fmt = format === 'hwp' ? 'hwp' : 'hwpx'
@@ -1042,16 +1131,23 @@ function registerIpc(): void {
       }))
       const lastUser = [...history].reverse().find((t) => t.role === 'user')
       const q = lastUser?.content ?? ''
+      // 과정 줄 — 지금 하는 일을 화면에 알린다 (3.8.6~)
+      const step = (s: WorkStep): void => send('ai:chatStep', { reqId, ...s })
       let sources: { label: string; text: string; room?: number }[] = []
       let helps: ReturnType<typeof helpForChat> = []
       let forms: string[] = []
       if (req.mode !== 'free') {
         // 가장 최근 질문을 근거로 관련 자료를 골라 함께 넘긴다
+        step({ id: 'search', label: '보관한 공문 · 업무 · 일지에서 찾는 중', state: 'run' })
         const found = q ? db.retrieveForChat(q) : []
+        step({ id: 'search', label: '보관한 공문 · 업무 · 일지에서 찾음', state: found.length ? 'done' : 'skip', detail: found.length ? `${found.length}건` : '맞는 자료 없음' })
         // 교육청 학교업무 도움자료 가운데 질문에 맞는 자료 폴더. 파일 이름만 있어서 짧게 싣는다.
+        step({ id: 'help', label: '학교업무 도움자료 찾는 중', state: 'run' })
         helps = q ? helpForChat(q) : []
+        step({ id: 'help', label: '학교업무 도움자료 찾음', state: helps.length ? 'done' : 'skip', detail: helps.length ? `${helps.length}개` : '맞는 자료 없음' })
         // 이 학교의 급식 · 학사일정 · 내 시간표 — 질문에 맞을 때만
         const school = q ? await schoolContext(q, today).catch(() => []) : []
+        if (school.length) step({ id: 'school', label: '학교 급식 · 학사일정 · 시간표 확인함', state: 'done', detail: school.map((s) => s.label).join(' · ').slice(0, 80) })
         sources = [...school, ...found, ...helps.map((h) => ({ label: h.label, text: h.text, room: 2500 }))]
         // 도우미가 "이 양식에 맞춰" 부탁을 받을 수 있게 쓸 수 있는 양식 이름을 알려 준다
         forms = [...db.listHwpForms().map((f) => f.name), ...(req.formFiles ?? []).map((n) => `${n} (이 대화에 올린 파일)`)]
@@ -1067,7 +1163,8 @@ function registerIpc(): void {
           lastSent = now
           send('ai:chatDelta', { reqId, text })
         },
-        ctrl.signal
+        ctrl.signal,
+        step
       )
       // 실제로 실린 도움자료만 버튼으로 내준다
       const links = helps.filter((h) => res.sources.includes(h.label)).map((h) => ({ title: h.title, url: h.url }))

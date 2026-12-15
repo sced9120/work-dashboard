@@ -3,6 +3,9 @@ import type { ComposeResult, DocItem, FormRef, FrameLayout, HwpKind } from '../.
 import type { AliasPair, ModelChoice } from '../../shared/types'
 import { aliasesFor } from '../lib/privacy'
 import { useToast } from '../lib/toast'
+import type { WorkStep } from '../../shared/steps'
+import { applyStep, failSteps, finishSteps } from '../../shared/steps'
+import StepList from './StepList'
 
 interface Props {
   form: FormRef
@@ -22,6 +25,15 @@ interface Props {
 }
 
 type Stage = '쓰는 중' | '확인' | '저장 중' | '실패'
+
+/** 과정 줄을 받을 번호 */
+const newReqId = (): string => {
+  try {
+    return `fill-${crypto.randomUUID()}`
+  } catch {
+    return `fill-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+  }
+}
 
 interface Saved {
   ok: boolean
@@ -62,24 +74,47 @@ export default function FormFillCard({
   /** 앞서 답한 것 — 다시 쓸 때 넣을 내용 뒤에 붙인다 */
   const extra = useRef('')
   const started = useRef(false)
+  /** 과정 줄 (3.8.6~) — 쓰기 · 저장 따로. 메인이 이 번호로 지금 하는 일을 알린다 */
+  const [steps, setSteps] = useState<WorkStep[]>([])
+  const [saveSteps, setSaveSteps] = useState<WorkStep[]>([])
+  const writeReq = useRef('')
+  const saveReq = useRef('')
+  const step = (s: WorkStep): void => setSteps((l) => applyStep(l, s))
+
+  useEffect(
+    () =>
+      window.api.ai.onChatStep((s) => {
+        if (s.reqId && s.reqId === writeReq.current) setSteps((l) => applyStep(l, s))
+        else if (s.reqId && s.reqId === saveReq.current) setSaveSteps((l) => applyStep(l, s))
+      }),
+    []
+  )
 
   const run = useCallback(async () => {
     setStage('쓰는 중')
     setError('')
     setSaved(null)
+    setSteps([])
+    writeReq.current = newReqId()
     try {
+      step({ id: 'frame', label: '양식의 문단 · 표 · 글상자를 읽는 중', state: 'run' })
       const layout = await window.api.hwp.frame(form)
       if (!layout.ok) throw new Error(layout.error ?? '양식을 읽지 못했습니다.')
       setFrame(layout)
+      step({ id: 'frame', label: '양식의 문단 · 표 · 글상자를 읽음', state: 'done', detail: `문단 ${layout.blocks.length} · 표 ${layout.tables.length}` })
       const full = extra.current ? `${content}\n\n[담당자가 더 알려 준 것]\n${extra.current}` : content
+      step({ id: 'names', label: '넣을 내용에서 이름 · 학번을 찾는 중', state: 'run' })
       const pairs = await aliasesFor(full, aliases ?? [])
-      const r = await window.api.hwp.compose({ ref: form, content: full, aliases: pairs, guide, model: model ?? undefined })
+      step({ id: 'names', label: '넣을 내용에서 이름 · 학번을 찾음', state: 'done', detail: pairs.length ? `가명 ${pairs.length}개를 붙임` : '찾은 이름 없음' })
+      const r = await window.api.hwp.compose({ ref: form, content: full, aliases: pairs, guide, model: model ?? undefined, reqId: writeReq.current })
       setRes(r)
       if (!r.ok) throw new Error(r.error ?? 'AI 가 문서를 쓰지 못했습니다.')
       setItems(r.items)
       setAnswers({})
+      setSteps((l) => finishSteps(l))
       setStage('확인')
     } catch (e) {
+      setSteps((l) => failSteps(l))
       setError(e instanceof Error ? e.message : String(e))
       setStage('실패')
     }
@@ -98,17 +133,21 @@ export default function FormFillCard({
   const blockOf = useMemo(() => new Map((frame?.blocks ?? []).map((b) => [b.id, b])), [frame])
   const tableOf = useMemo(() => new Map((frame?.tables ?? []).map((t) => [t.id, t])), [frame])
 
-  const save = async (): Promise<void> => {
+  /** 기본은 .hwpx (3.8.6~) — .hwp 양식은 만든 뒤 이 PC 의 한글로 바꾼다(못 하면 .hwp 로 저장하고 알린다) */
+  const save = async (format: 'hwp' | 'hwpx' = 'hwpx'): Promise<void> => {
     const list = items.filter((it) => (it.kind === 'p' ? it.text.trim() : it.rows.length))
     if (!list.length) {
       toast('넣을 글이 없습니다.', 'err')
       return
     }
     setStage('저장 중')
+    setSaveSteps([])
+    saveReq.current = newReqId()
     try {
-      const r = await window.api.hwp.build({ ref: form, items: list, name })
+      const r = await window.api.hwp.build({ ref: form, items: list, name, format, reqId: saveReq.current })
       setSaved(r)
-      toast(r.message, r.ok ? 'ok' : 'err')
+      setSaveSteps((l) => (r.ok ? finishSteps(l) : failSteps(l)))
+      if (r.message !== '저장을 취소했습니다.') toast(r.message, r.ok ? 'ok' : 'err')
     } finally {
       setStage('확인')
     }
@@ -241,13 +280,18 @@ export default function FormFillCard({
     <div className={`fill-card ${compact ? 'compact' : ''}`}>
       <div className="fill-card-head">
         <b>{formName}</b>
-        <span className="badge">.{kind}</span>
+        <span className="badge" title="양식 파일의 꼴. 저장은 .hwpx 가 기본입니다">양식 .{kind}</span>
         {stage !== '쓰는 중' && stage !== '실패' && <span className="badge badge-accent">문단 {items.length}개</span>}
       </div>
 
       {stage === '쓰는 중' && (
-        <div className="muted small">양식의 구성과 모양을 따라 새 문서를 쓰고, 검사관이 양식과 한 문단씩 맞춰 보는 중… (AI 에게 두 번 묻습니다)</div>
+        <>
+          <div className="muted small">양식의 구성과 모양을 따라 새 문서를 쓰고, 검사관이 양식과 한 문단씩 맞춰 봅니다. (AI 에게 두 번 묻습니다)</div>
+          <StepList steps={steps} compact={compact} />
+        </>
       )}
+
+      {stage !== '쓰는 중' && steps.length > 0 && <StepList steps={steps} done compact={compact} />}
 
       {stage === '실패' && (
         <div className="note note-warn">
@@ -325,6 +369,12 @@ export default function FormFillCard({
               )}
             </div>
           )}
+          {res?.forced && res.forced.length > 0 && (
+            <div className="note" style={{ marginTop: 8 }}>
+              <b>이름으로 보고 가린 말:</b> {res.forced.map((n) => `'${n}'`).join(', ')} — 글 속에 이 말이 있어 AI 에는 가명으로 바꿔 보냈고, 위 글에는 원래대로 되돌렸습니다.
+              사람 이름이 아니면 신경 쓰지 않아도 됩니다.
+            </div>
+          )}
           {res?.note.trim() && (
             <div className="note" style={{ marginTop: 8 }}>
               <b>AI 메모:</b> {res.note}
@@ -341,10 +391,21 @@ export default function FormFillCard({
               <label>저장할 파일 이름</label>
               <input type="text" value={name} onChange={(e) => setName(e.target.value)} />
             </div>
-            <button className="btn btn-primary" onClick={() => void save()} disabled={stage === '저장 중'}>
-              {stage === '저장 중' ? '만드는 중…' : `한글 파일로 저장 (.${kind})`}
+            <button
+              className="btn btn-primary"
+              onClick={() => void save('hwpx')}
+              disabled={stage === '저장 중'}
+              title={kind === 'hwp' ? '.hwp 양식은 만든 뒤 이 PC 의 한글로 .hwpx 로 바꿉니다. 한글을 부를 수 없으면 .hwp 로 저장합니다' : undefined}
+            >
+              {stage === '저장 중' ? '만드는 중…' : '한글 파일로 저장 (.hwpx)'}
             </button>
+            {kind === 'hwp' && (
+              <button className="btn" onClick={() => void save('hwp')} disabled={stage === '저장 중'} title="양식과 같은 .hwp 로 저장합니다">
+                .hwp 로 저장
+              </button>
+            )}
           </div>
+          {stage === '저장 중' && <StepList steps={saveSteps} compact={compact} />}
 
           <div className="row" style={{ marginTop: 6 }}>
             <button className="btn btn-sm btn-ghost" onClick={() => void run()} disabled={stage === '저장 중'}>
@@ -365,6 +426,7 @@ export default function FormFillCard({
       {saved && (
         <div className={`note ${saved.ok ? 'note-ok' : 'note-warn'}`} style={{ marginTop: 10 }}>
           {saved.message}
+          {saveSteps.length > 0 && <StepList steps={saveSteps} done compact />}
           {saved.notes.map((n) => (
             <div className="small" style={{ marginTop: 3 }} key={n}>
               {n}

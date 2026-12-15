@@ -27,19 +27,31 @@ import type { CommitteeState } from './core'
 import { BLANK_FORM_EDITOR, BLANK_TEMPLATE, fieldLines, parseFieldLines } from './core'
 
 export default function CommitteePick({ c }: { c: CommitteeState }): JSX.Element {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { onGo, toast, ask, mode, setMode, templates, setTemplates, hasKey, setHasKey, model, setModel, formId, setFormId, values, setValues, offIds, setOffIds, result, setResult, busy, setBusy, hwpForms, setHwpForms, useHwp, setUseHwp, hwpId, setHwpId, composeKey, setComposeKey, composeContent, setComposeContent, pourId, setPourId, pourKey, setPourKey, personal, setPersonal, direct, setDirect, directContent, setDirectContent, names, setNames, aliases, setAliases, preview, setPreview, showPreview, setShowPreview, showNames, setShowNames, editing, setEditing, editingId, setEditingId, reading, setReading, slotTemplateId, setSlotTemplateId, slots, setSlots, customForms, setCustomForms, formEditor, setFormEditor, sketching, setSketching, allForms, form, groups, kindLabel, loadTemplates, loadHwp, loadCustomForms, myExamples, exampleIds, allText, linkedForms, otherForms, hwpForm, directForm, docName, chooseForm, backToList, openDirect, addHwp, findNames, buildPreview, missing, generate, valuesText, guideText, composeHwp, resultName, saveResult, saveAsHwp, toHwpForm, keepAsExample, openExampleEditor, pickExampleFile, saveExample, removeExample, scrubExample, openFormEditor, sketchFromSample, pickSampleFile, saveCustomForm, removeCustomForm, slotTemplate, slotNames, filledForm, exampleEditor } = c
+  const { mode, templates, openWork, hwpForms, personal, setPersonal, allForms, work, groups, directForm, docName, chooseForm, openDirect, addHwp, openFormEditor } = c
   return (
     <>
-        {mode === '만들기' && !form && !directForm && (
+        {mode === '만들기' && !work && !directForm && (
           <>
             <div className="note note-info" style={{ marginBottom: 14 }}>
-              <b>양식이 없어도 됩니다.</b> 문서마다 들어갈 항목을 프로그램이 알고 있어서, 내용만 채우면 바로
-              나옵니다. 학교에서 쓰던 한글 파일이 있으면 <b>[양식 · 예시 보관함]</b> 에 넣고 어느 문서의 양식인지
-              골라 두세요. 그 문서를 고르면 <b>저장된 양식을 먼저 골라</b> 그 모양 그대로 한글 파일로 만들어 드립니다.
+              <b>만들 문서를 누르세요.</b> 작업 화면이 열립니다 — <b>① 문서 제목 ② 양식 등록 ③ 문서 내용 ④ 설계도 ⑤ 미리보기</b>.
+              내용은 칸칸이 나눠 적지 않고 한 칸에 아무렇게나 적으면 됩니다. 우리 학교 한글 양식을 ②에 넣으면 <b>그 양식의
+              제목 · 구성 · 표 · 글꼴을 그대로 두고 내용만 바꿔</b> 만들고, 양식이 없으면 AI가 짜임새를 세워 한글 문서로 짭니다.
               <div style={{ marginTop: 6 }}>
-                맡으신 업무에 필요한 문서가 없다면 맨 아래 <b>[＋ 문서 종류 직접 만들기]</b> 로 만들어 쓰실 수
-                있습니다.
+                [양식 · 예시 보관함] 에서 양식을 어느 문서의 것인지 묶어 두면, 그 문서를 누를 때 <b>그 양식이 먼저 골라집니다</b>.
+                AI 없이 쓰려면 위의 <b>[빈칸 채우기 (AI 안 씀)]</b> 를 쓰세요.
+              </div>
+            </div>
+
+            <div className="card">
+              <div className="card-title">주제를 정해 바로 쓰기</div>
+              <div className="pickgrid">
+                <button className="pickcard" onClick={() => openWork(null)}>
+                  <Mono name="자유" size={34} className="pickcard-icon" />
+                  <span className="pickcard-body">
+                    <span className="pickcard-name">주제 자유 문서</span>
+                    <span className="pickcard-sum">계획서 · 안내문 · 보고서 — 아래 목록에 없는 문서도 제목과 내용만 적으면 됩니다</span>
+                  </span>
+                </button>
               </div>
             </div>
 
@@ -83,8 +95,8 @@ export default function CommitteePick({ c }: { c: CommitteeState }): JSX.Element
               <PersonalNote list={personal} onClose={() => setPersonal([])} />
               {hwpForms.length === 0 ? (
                 <p className="hint" style={{ margin: 0 }}>
-                  위에 맞는 문서가 없어도, 학교에서 쓰던 한글 파일(.hwp · .hwpx)을 넣으면 그 양식으로 바로 새 문서를
-                  만들 수 있습니다.
+                  위에 맞는 문서가 없어도, 학교에서 쓰던 한글 파일(.hwp · .hwpx)을 넣으면 그 양식을 틀로 바로 새 문서를
+                  만들 수 있습니다. 넣은 양식을 누르면 그 양식을 고른 작업 화면이 열립니다.
                 </p>
               ) : (
                 <div className="pickgrid">
@@ -95,7 +107,7 @@ export default function CommitteePick({ c }: { c: CommitteeState }): JSX.Element
                         <span className="pickcard-name">{h.name}</span>
                         <span className="pickcard-sum">
                           .{h.kind}
-                          {docName(h.doc_kind) ? ` · ${docName(h.doc_kind)} 양식` : ' · 문서 종류 없이 이 양식으로 만들기'}
+                          {docName(h.doc_kind) ? ` · ${docName(h.doc_kind)} 양식` : ' · 이 양식을 골라 작업 화면 열기'}
                         </span>
                       </span>
                     </button>

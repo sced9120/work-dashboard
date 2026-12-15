@@ -16,7 +16,7 @@ import Week from './pages/Week'
 import { OrbitMark } from './components/Brand'
 import TodayBoard from './components/TodayBoard'
 import { AppGuard, PageGuard } from './components/ErrorBoundary'
-import { AI_ITEM, DATA_ITEM, isShown, requestMenuEdit, sidebarNav, useNavPrefs } from './lib/nav'
+import { AI_ITEM, DATA_ITEM, isShown, pageOf, requestMenuEdit, sidebarNav, useNavPrefs } from './lib/nav'
 import { setUiPrefs, useUiPrefs } from './lib/theme'
 import { hasUnseenNew, loadCatalog, useCatalog } from './lib/catalog'
 import { openFeedback } from './lib/feedback'
@@ -40,7 +40,6 @@ const Committee = lazy(() => import('./pages/Committee'))
 const HelpDocs = lazy(() => import('./pages/HelpDocs'))
 const Timetable = lazy(() => import('./pages/Timetable'))
 const Slides = lazy(() => import('./pages/Slides'))
-const DocStudio = lazy(() => import('./pages/DocStudio'))
 const Deadlines = lazy(() => import('./pages/Deadlines'))
 const Journal = lazy(() => import('./pages/Journal'))
 const Data = lazy(() => import('./pages/Data'))
@@ -86,6 +85,7 @@ export type PageId =
   | '도우미'
   | '위원회'
   | '발표'
+  /** 3.8.6~ 학교 문서 만들기('위원회')와 합침 — 이 이름으로 와도 그 화면이 열린다(nav.ts pageOf) */
   | '문서작업실'
   | '기한'
   | '일지'
@@ -151,7 +151,9 @@ function Shell(): JSX.Element {
   const [loaded, setLoaded] = useState(false)
   const [jobTitle, setJobTitle] = useState('')
   const [schoolName, setSchoolName] = useState('')
-  const [page, setPage] = useState<PageId>('홈')
+  const [page, setPageRaw] = useState<PageId>('홈')
+  // 합친 화면(AI 문서 작업실 → 학교 문서 만들기)으로 옛 이름이 와도 새 화면을 연다 (3.8.6~)
+  const setPage = useCallback((p: PageId): void => setPageRaw(pageOf(p)), [])
   const [version, setVersion] = useState('')
   const [update, setUpdate] = useState<UpdateInfo | null>(null)
   const [updateHidden, setUpdateHidden] = useState(false)
@@ -371,7 +373,6 @@ function Shell(): JSX.Element {
       {page === '학습' && <Learn jobTitle={jobTitle} onGo={setPage} />}
       {page === '위원회' && <Committee onGo={setPage} />}
       {page === '발표' && <Slides onGo={setPage} />}
-      {page === '문서작업실' && <DocStudio onGo={setPage} />}
       {page === '기한' && <Deadlines />}
       {page === '일지' && <Journal />}
       {page === '데이터' && <Data onChanged={reloadProfile} />}

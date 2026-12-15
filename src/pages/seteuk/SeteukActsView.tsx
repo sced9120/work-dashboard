@@ -425,6 +425,9 @@ export default function SeteukActsView({ c, rosterPanel }: { c: SeteukState; ros
                   <button className="btn btn-sm" onClick={() => setImportOpen((v) => !v)} disabled={!!job} aria-expanded={importOpen} title="스캔한 활동지 · 사진이나 엑셀 표에서 학생별 관찰 기록을 가져옵니다">
                     <Icon name="scan" size={14} /> 관찰 기록 가져오기
                   </button>
+                  <button className="btn btn-sm" onClick={() => void switchView('scan')} disabled={!!job} title="스캔한 PDF · 사진 속 표를 엑셀로 옮기거나, 학생 결과물 폴더를 학생별로 정리합니다. 결과는 세특 활동으로 보낼 수 있습니다">
+                    <Icon name="scan" size={14} /> 문서 스캔 · 정리
+                  </button>
                   <button className="btn btn-primary btn-sm" onClick={() => void write()} disabled={!ready.length || noKey} title={noKey ? NO_KEY_TIP : undefined}>
                     <Icon name="spark" size={14} /> {sel.size ? `고른 ${ready.length}명` : `${ready.length}명`} 초안 받기
                   </button>

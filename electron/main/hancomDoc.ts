@@ -3,6 +3,7 @@
  *
  *  - toHwpx : 서식 파일(.hwp/.hwpx)을 .hwpx 로 다시 저장한다(잘라 붙이기 전에 모양을 맞춘다)
  *  - finish : 짠 문서를 열어 끝에 서식들을 붙이고, 고른 꼴(HWP · HWPX · PDF)로 저장한다
+ *             (mainFormat: 짠 문서의 꼴 — 양식이 .hwp 면 'HWP', 없으면 'HWPX')
  *
  * 파일 길은 명령줄이 아니라 JSON 으로 넘기고, 임시 폴더의 번호 이름 사본만 연다.
  * 선생님이 열어 둔 한글에 붙으면 건드리지 않고 그만둔다(BUSY). 3분 동안 소식이 없으면 이번에 켠 한글만 끈다.
@@ -44,7 +45,9 @@ try {
   } else {
     Say 'START main'
     try {
-      if (-not $app.Open($j.main, 'HWPX', 'forceopen:true')) { throw 'open failed' }
+      $fmt = 'HWPX'
+      if ($j.mainFormat) { $fmt = $j.mainFormat }
+      if (-not $app.Open($j.main, $fmt, 'forceopen:true')) { throw 'open failed' }
       foreach ($f in $j.forms) {
         [void]$app.MovePos(3, 0, 0)
         $act = $app.CreateAction('InsertFile')

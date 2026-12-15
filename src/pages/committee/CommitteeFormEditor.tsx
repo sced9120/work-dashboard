@@ -27,8 +27,7 @@ import type { CommitteeState } from './core'
 import { BLANK_FORM_EDITOR, BLANK_TEMPLATE, fieldLines, parseFieldLines } from './core'
 
 export default function CommitteeFormEditor({ c }: { c: CommitteeState }): JSX.Element {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { onGo, toast, ask, mode, setMode, templates, setTemplates, hasKey, setHasKey, model, setModel, formId, setFormId, values, setValues, offIds, setOffIds, result, setResult, busy, setBusy, hwpForms, setHwpForms, useHwp, setUseHwp, hwpId, setHwpId, composeKey, setComposeKey, composeContent, setComposeContent, pourId, setPourId, pourKey, setPourKey, personal, setPersonal, direct, setDirect, directContent, setDirectContent, names, setNames, aliases, setAliases, preview, setPreview, showPreview, setShowPreview, showNames, setShowNames, editing, setEditing, editingId, setEditingId, reading, setReading, slotTemplateId, setSlotTemplateId, slots, setSlots, customForms, setCustomForms, formEditor, setFormEditor, sketching, setSketching, allForms, form, groups, kindLabel, loadTemplates, loadHwp, loadCustomForms, myExamples, exampleIds, allText, linkedForms, otherForms, hwpForm, directForm, docName, chooseForm, backToList, openDirect, addHwp, findNames, buildPreview, missing, generate, valuesText, guideText, composeHwp, resultName, saveResult, saveAsHwp, toHwpForm, keepAsExample, openExampleEditor, pickExampleFile, saveExample, removeExample, scrubExample, openFormEditor, sketchFromSample, pickSampleFile, saveCustomForm, removeCustomForm, slotTemplate, slotNames, filledForm, exampleEditor } = c
+  const { mode, hasKey, reading, formEditor, setFormEditor, sketching, groups, sketchFromSample, pickSampleFile, saveCustomForm } = c
   return (
     <>
         {mode === '만들기' && formEditor && (
@@ -120,9 +119,7 @@ export default function CommitteeFormEditor({ c }: { c: CommitteeState }): JSX.E
             </div>
 
             <div className="field">
-              <label>
-                물어볼 칸 <span style={{ color: 'var(--danger)' }}>*</span>
-              </label>
+              <label>내용 칸에 보여 줄 항목 (선택)</label>
               <textarea
                 value={formEditor.fieldText}
                 onChange={(e) => setFormEditor({ ...formEditor, fieldText: e.target.value })}
@@ -130,8 +127,8 @@ export default function CommitteeFormEditor({ c }: { c: CommitteeState }): JSX.E
                 placeholder={'한 줄에 하나씩 적으세요.\n예)\n사업명 *\n선발 방법 *...\n예산 ...\n담당자'}
               />
               <div className="hint">
-                이름 뒤에 <code>*</code> 를 붙이면 <b>반드시 채워야 하는 칸</b>, <code>...</code> 을
-                붙이면 <b>여러 줄을 적는 넓은 칸</b>이 됩니다. 둘 다 붙여도 됩니다.
+                작업 화면의 <b>③ 문서 내용</b> 칸에 "이런 것을 적어 주세요" 로 보이고, <b>[항목 틀 넣기]</b> 를 누르면
+                "항목: " 줄로 들어갑니다. 칸을 나눠 받지는 않습니다(아무렇게나 적어도 됩니다).
               </div>
             </div>
 
@@ -154,7 +151,7 @@ export default function CommitteeFormEditor({ c }: { c: CommitteeState }): JSX.E
               />
               <span>
                 <b>학생·보호자 이름이 들어가는 문서</b>
-                <span className="muted"> — 켜 두면 가명처리 칸이 펼쳐진 채로 나옵니다</span>
+                <span className="muted"> — 켜 두면 작업 화면에서 [더 가릴 이름] 칸이 펼쳐진 채로 나옵니다</span>
               </span>
             </label>
 

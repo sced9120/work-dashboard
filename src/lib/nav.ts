@@ -47,7 +47,6 @@ export const NAV: { section: string; items: NavItem[] }[] = [
     section: '자료 만들기',
     items: [
       { id: '학습', icon: 'inbox', label: '문서로 업무 만들기' },
-      { id: '문서작업실', icon: 'rocket', label: 'AI 문서 작업실' },
       { id: '위원회', icon: 'doc', label: '학교 문서 만들기' },
       { id: '발표', icon: 'screen', label: '발표자료 만들기' },
       { id: '세특', icon: 'pen', label: '세특 작성실' },
@@ -73,6 +72,16 @@ export const NAV_GROUPS: { section: string; items: NavItem[] }[] = [
   NAV[3],
   { section: '관리', items: [DATA_ITEM, SETTINGS_ITEM] }
 ]
+
+/**
+ * 합친 화면 — 옛 화면 이름으로 와도 합친 화면을 연다.
+ * AI 문서 작업실은 3.8.6 에서 학교 문서 만들기(문서를 고르면 작업 화면)로 합쳤다.
+ */
+export const MERGED_PAGES: Partial<Record<PageId, PageId>> = { 문서작업실: '위원회' }
+
+export function pageOf(id: PageId): PageId {
+  return MERGED_PAGES[id] ?? id
+}
 
 export function navLabel(id: PageId): string {
   for (const g of NAV_GROUPS) for (const n of g.items) if (n.id === id) return n.label

@@ -14,10 +14,15 @@ node tests/t_gianmun.cjs                           # 받은 공문으로 기안�
 node -r ./tests/hook.cjs ./tests/run_gianmun.cjs   # 기안문 초안(가림 확인) · 한글(.hwpx) 저장
 node tests/t_docspec.cjs                           # 문서 작업실 설계도 — 줄 머리 · 표 합치기 · 열 너비 · 되쓰기 (빌드 없이)
 node -r ./tests/hook.cjs ./tests/run_studio.cjs    # 문서 작업실 — 자료 · 나눠 쓰기(가림) · 검사 고칠 줄 · 한글 없이 .hwpx
+node tests/t_docmerge.cjs                          # 학교 문서 만들기 + 작업실 합치기 — 양식 설계도 줄 · AI 에 넘길 글 · 메뉴 하나로 · 따라 배우기 글자 (빌드 없이)
+node -r ./tests/hook.cjs ./tests/run_formstudio.cjs # 작업 화면 ② 양식을 토대로 — 양식 문단을 보냄 · 가림 · 되돌림 · 한글 없이 양식 꼴로 저장 · 양식 없이는 작업실(문서 종류 안내)
 node tests/t_vertex.cjs                            # Vertex 연결 — geminiReady · 주소 모양
 node tests/t_modellist.cjs                         # 모델 목록 거르기 · 정렬 · diff · 새 모델 분류
 node -r ./tests/hook.cjs ./tests/run_batch.cjs     # 폴더 일괄 분석 (학생별 정리 · 세특 · 채점)
 node -r ./tests/hook.cjs ./tests/run_chat.cjs      # 업무 도우미 · 일반 대화 · 대화 보관
+node tests/t_privacy_force.cjs                     # 가명처리 — '하므로' 같은 이음꼴은 이름 아님 · 진짜 이름(하은 · 이하늘 · 정하영)은 그대로 · 남은 실명은 낱말 속이라도 가림 (빌드 없이)
+node tests/t_steps.cjs                             # 과정 줄 — 같은 일은 그 자리에서 · 새 일이 오면 앞 일은 끝 · 접은 줄 말 (빌드 없이)
+node -r ./tests/hook.cjs ./tests/run_chatsteps.cjs # 과정 줄(ai:chatStep) · 가명처리가 덜 끝나도 멈추지 않고 가려 보냄(양식 카드 · 학교 문서) · 한글 저장 기본 .hwpx
 node -r ./tests/hook.cjs ./tests/run_catalog.cjs   # 도구 모음 목록 받기
 node -r ./tests/hook.cjs ./tests/run_memo.cjs      # 자유 메모장
 node -r ./tests/hook.cjs ./tests/run_messenger.cjs # 메신저 정리 · 폰에서 보내기

@@ -67,6 +67,7 @@ export interface PhoneRouted {
 import type { CatalogResult } from '../../shared/catalog'
 import type { CounselMeta, CounselPlan, CounselRecord, PlanInput as CounselPlanInput, RecordInput as CounselRecordInput } from '../../shared/counsel'
 import type { ChatAttachment, ChatDelta, ChatMeta, ChatPreset, ChatRecord, ChatStreamReply, ChatStreamRequest } from '../../shared/chat'
+import type { StepEvent } from '../../shared/steps'
 import type { OcrAnswer, OcrFile, OcrProgress, OcrRequest } from '../../shared/ocr'
 import type { MdTable } from '../../shared/mdtable'
 import type { BatchFolder, BatchOptions, BatchProgress, BatchRequest, BatchRow } from '../../shared/batch'
@@ -75,7 +76,7 @@ import type { PeBegin, PeOpen, PePlan, PeSaved } from '../../shared/pdfedit'
 import type { SeteukConfig, SeteukActivity, SeteukMode, SeteukProgress, SeteukOptions, SeteukRosters, SeteukRow, SeteukRows, SeteukStudent, SeteukStyle, SeteukWriteReply, SeteukWriteRequest } from '../../shared/seteuk'
 import type { SeteukCompressReply, SeteukCompressRequest, SeteukSumPatch, SeteukSumProgress, SeteukSums } from '../../shared/seteukSum'
 import type { NeisOptions, NeisPreviewReply } from '../../shared/seteukNeis'
-import type { StudioBuild, StudioDraft, StudioPicture, StudioRequest, StudioSource, StudioVisual } from '../../shared/docspec'
+import type { StudioBuild, StudioDraft, StudioFormDraft, StudioFormRequest, StudioPicture, StudioRequest, StudioSource, StudioVisual } from '../../shared/docspec'
 import type { XlsxPreview } from '../../shared/seteukXlsx'
 import type { SeteukReviewReply, SeteukReviewRequest } from '../../shared/seteukReview'
 import type { SeteukMapReply, SeteukMapRequest } from '../../shared/seteukMap'
@@ -327,7 +328,8 @@ const api = {
   },
   docdraft: {
     generate: (
-      args: DocDraftInput & { aliases: AliasPair[]; model?: ModelChoice }
+      /** reqId 를 주면 과정 줄을 ai.onChatStep 으로 받는다 */
+      args: DocDraftInput & { aliases: AliasPair[]; model?: ModelChoice; reqId?: string }
     ): Promise<DocDraftResult> => ipcRenderer.invoke('docdraft:generate', args),
     save: (args: { name: string; text: string }): Promise<ActionResult> =>
       ipcRenderer.invoke('scenario:save', args),
@@ -408,6 +410,12 @@ const api = {
       const handler = (_e: unknown, d: ChatDelta): void => cb(d)
       ipcRenderer.on('ai:chatDelta', handler)
       return () => ipcRenderer.removeListener('ai:chatDelta', handler)
+    },
+    /** 과정 줄 — 지금 하는 일 (대화 · 한글 양식 카드 · 문서 만들기가 준 reqId 로 온다, 3.8.6~) */
+    onChatStep: (cb: (s: StepEvent) => void): (() => void) => {
+      const handler = (_e: unknown, s: StepEvent): void => cb(s)
+      ipcRenderer.on('ai:chatStep', handler)
+      return () => ipcRenderer.removeListener('ai:chatStep', handler)
     },
     test: (): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke('ai:test'),
     /** [최신 목록 불러오기] — 이 서비스가 내 키로 쓸 수 있다고 알려 주는 모델 이름들 */
@@ -593,10 +601,13 @@ const api = {
       /** 문서 종류와 쓰는 법 */
       guide?: string
       model?: ModelChoice
+      /** 과정 줄을 ai.onChatStep 으로 받을 번호 */
+      reqId?: string
     }): Promise<ComposeResult> =>
       ipcRenderer.invoke('hwpforms:compose', args),
     /** 쓴 글을 양식의 모양으로 한글 파일로 만든다 */
-    build: (args: { ref: FormRef; items: DocItem[]; name: string }): Promise<ActionResult & { notes: string[] }> =>
+    /** 기본 .hwpx — .hwp 양식은 만든 뒤 이 PC 의 한글로 바꾼다(못 하면 .hwp). format 'hwp' 면 .hwp 로 (3.8.6~) */
+    build: (args: { ref: FormRef; items: DocItem[]; name: string; format?: 'hwp' | 'hwpx'; reqId?: string }): Promise<ActionResult & { notes: string[] }> =>
       ipcRenderer.invoke('hwpforms:build', args),
     fillSlots: (args: {
       ref: FormRef
@@ -633,7 +644,7 @@ const api = {
     save: (args: { deck: Deck; design: DesignSource }): Promise<ActionResult & { notes: string[] }> =>
       ipcRenderer.invoke('slides:save', args)
   },
-  /** AI 문서 작업실 */
+  /** AI 문서 작업실 — 학교 문서 만들기 안의 작업 화면 (3.8.6~) */
   studio: {
     list: (): Promise<StudioSource[]> => ipcRenderer.invoke('studio:list'),
     add: (asForm: boolean): Promise<{ added: StudioSource[]; errors: string[] }> => ipcRenderer.invoke('studio:add', asForm),
@@ -641,6 +652,9 @@ const api = {
     scanBytes: (id: string): Promise<Uint8Array | null> => ipcRenderer.invoke('studio:scanBytes', id),
     draft: (args: { req: StudioRequest; model?: ModelChoice }): Promise<StudioDraft> => ipcRenderer.invoke('studio:draft', args),
     build: (spec: string): Promise<StudioBuild> => ipcRenderer.invoke('studio:build', spec),
+    /** 등록한 양식을 틀로 설계도 짜기 · 한글로 짜기 (학교 문서 만들기, 3.8.6~) */
+    formDraft: (args: { req: StudioFormRequest; model?: ModelChoice }): Promise<StudioFormDraft> => ipcRenderer.invoke('studio:formDraft', args),
+    formBuild: (args: { formId: number; plan: string; title: string }): Promise<StudioBuild> => ipcRenderer.invoke('studio:formBuild', args),
     visual: (args: { spec: string; pages: StudioPicture[]; model?: ModelChoice }): Promise<StudioVisual> => ipcRenderer.invoke('studio:visual', args),
     cancel: (): Promise<void> => ipcRenderer.invoke('studio:cancel'),
     save: (format: 'hwp' | 'hwpx'): Promise<ActionResult> => ipcRenderer.invoke('studio:save', format),

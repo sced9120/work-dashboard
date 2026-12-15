@@ -326,6 +326,38 @@ function looksLikeWord(name: string): boolean {
   return name.length === 3 && NOT_NAMES.has(name.slice(0, 2)) && ENDING.test(name)
 }
 
+/**
+ * 움직씨·그림씨의 이음꼴·매김꼴 — "공부하므로 교사", "참여하는 학생" 에서 '하므로', '여하는' 이 이름으로 잡히던 것.
+ *
+ * 직위가 뒤에 오는 규칙(3)은 앞 경계를 보지 않아 낱말 끝 두세 글자가 잘려 나온다. 성 '하' · '여' 따위로 시작하면
+ * 성 검사도 지나친다. 그래서 줄기(하 · 되 · 해 · 있 …) 다음에 씨끝이 오는 꼴이면 이름으로 보지 않는다.
+ * 줄기 앞에는 한 글자가 더 붙을 수 있다('여하는', '위하여').
+ *
+ * 씨끝 하나하나가 진짜 이름의 끝과 겹치지 않게 골랐다 — '하은' · '하준' · '이하늘' · '정하영' · '하서' 는 그대로 이름이다.
+ * 그래서 '하' 뒤의 '서' · '지' · '도' 처럼 이름에도 쓰이는 한 글자 끝은 넣지 않았다.
+ */
+const VERB_FORMS = [
+  // 하다 · 되다 · 시키다 · 드리다 — '하므로', '하여', '하며', '하고', '하는', '하기', '하도록', '되므로' …
+  new RegExp('^[가-힣]?(?:하|되|시키|드리)(?:므로써?|여(?:서|야|도)?|어(?:서|야|도)?|며|면서?|고자?|는데?|기(?:에|로|도)?|도록|지만|니까|게|던|든지?|려고|려면|러)$'),
+  // 해 · 돼 (하여 · 되어 줄임) — '해야', '해서', '해도'
+  new RegExp('^[가-힣]?(?:해|돼)(?:서는?|야만?|도|요)$'),
+  // 받침 있는 줄기 — '있으며', '없는', '않고', '같은', '받아' (이름에 쓰이지 않는 줄기라 넉넉히)
+  new RegExp('^[가-힣]?(?:있|없|않|같|받)(?:으(?:므로|며|면|니까?|나)|어(?:서|야|도)?|아(?:서|야|도)?|고|는데?|기|게|지만?|던|도록|다|음|은)$'),
+  // 잡음씨 '이다' · '아니다' — 낱말 전체일 때만 ('이고은' 같은 이름을 건드리지 않게 앞 글자는 붙이지 않는다)
+  /^이(?:므로|며|고|면|기|던|지만|니까|라서|라고|라면|어서|어야|었)$/,
+  /^아니(?:므로|며|고|면|라|지만)$/
+]
+
+/** 이음말로만 쓰이는 낱말 — 성으로 시작해 이름처럼 보인다('함께', '위한', '인해') */
+const LINK_WORDS = new Set(['함께', '위한', '위해', '위하여', '인한', '인해', '인하여', '대한', '대해', '관한', '관해', '의한', '의해', '통한', '통해', '하지만', '하므로', '그러므로', '따라서', '그리고', '그러나', '그래서', '또한', '모두', '모든'])
+
+/** 사람 이름에는 쓰이지 않는 글자 — 때매김 씨끝('했', '됐', '겠', '였')이나 '-므로' · '-습니다' 의 한 토막 */
+const NEVER_IN_NAME = /[했됐겠였므습셨렸]/
+
+function looksLikeVerb(name: string): boolean {
+  return LINK_WORDS.has(name) || NEVER_IN_NAME.test(name.slice(1)) || VERB_FORMS.some((re) => re.test(name))
+}
+
 /** 성이 맞는지 따져 본다. 두 글자 성이면 그것으로 갈음한다. */
 function looksLikeSurname(name: string): boolean {
   return SURNAMES.has(name[0]) || DOUBLE_SURNAMES.some((s) => name.startsWith(s))
@@ -387,6 +419,7 @@ export function findNameCandidates(text: string): string[] {
     !NOT_NAME_TAIL.test(n) &&
     !ROLE_TAIL.test(n) &&
     !looksLikeWord(n) &&
+    !looksLikeVerb(n) &&
     !n.includes('○') &&
     !n.includes('*')
 
@@ -573,4 +606,32 @@ export function unmaskText(text: string, pairs: AliasPair[]): string {
  */
 export function leakCheck(masked: string, pairs: AliasPair[]): string[] {
   return pairs.filter((p) => p.real && masked.includes(p.real)).map((p) => p.real)
+}
+
+/**
+ * 가린 뒤에도 남은 실명을 낱말 경계와 상관없이 모두 가명으로 바꾼다.
+ *
+ * maskText 는 낱말 첫머리에서만 바꾸므로, 이름으로 잡힌 말이 낱말 속에 들어 있으면
+ * ('하므로' 를 이름으로 잡았는데 글에는 '공부하므로') 그대로 남아 leakCheck 에 걸린다.
+ * 예전에는 그때 아예 보내지 않았지만, 이제는 이것으로 마저 가리고 보낸다 — 실명은 AI 로 가지 않고,
+ * 돌아온 답은 unmaskText 가 가명을 실명으로 되돌리므로 '공부하므로' 도 제자리로 돌아온다.
+ * forced 는 이렇게 억지로 가린 말 — 화면에서 "이름으로 보고 가린 말" 로 알린다.
+ */
+export function forceMask(text: string, pairs: AliasPair[]): { text: string; forced: string[] } {
+  const forced = leakCheck(text, pairs)
+  if (!forced.length) return { text, forced }
+  let out = text
+  const left = new Set(forced)
+  for (const p of [...pairs].sort((a, b) => b.real.length - a.real.length)) {
+    if (!p.real || !left.has(p.real)) continue
+    out = out.split(p.real).join(p.alias)
+  }
+  return { text: out, forced }
+}
+
+/** 가명으로 바꾸고, 그래도 남은 실명은 forceMask 로 마저 가린다. 억지로 가린 말은 forced 에 모은다. */
+export function maskStrict(text: string, pairs: AliasPair[], forced?: Set<string>): string {
+  const r = forceMask(maskText(text, pairs), pairs)
+  if (forced) r.forced.forEach((n) => forced.add(n))
+  return r.text
 }

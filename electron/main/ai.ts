@@ -13,7 +13,8 @@ import type {
   TaskDraft,
   Template
 } from '../../shared/types'
-import { findIdNumbers, findNameCandidates, leakCheck, maskText, scrubPersonal, unmaskText } from './anonymize'
+import { findIdNumbers, findNameCandidates, forceMask, maskStrict, maskText, scrubPersonal, unmaskText } from './anonymize'
+import type { WorkStep } from '../../shared/steps'
 import { actionGuide, docGuide } from '../../shared/agent'
 import type { ComposeResult, ComposeReview, DocItem } from '../../shared/hwpform'
 import { checkAgainstForm, findingLine, findingsText, parseInspection, type FormPara } from '../../shared/hwpfit'
@@ -922,7 +923,8 @@ ${valueBlock(form, values) || '(적어 넣은 것이 없습니다. 빈 서식으
 /**
  * 학교 문서 초안을 만든다.
  * 보내기 전에 실명을 가명으로 바꾸고, 받은 뒤 다시 실명으로 되돌린다.
- * 가리기에 실패한 이름이 하나라도 있으면 아예 보내지 않는다.
+ * 낱말 속에 남은 실명(이름으로 잘못 잡힌 '하므로' 가 '공부하므로' 속에 있는 것 따위)은
+ * 멈추지 않고 forceMask 로 마저 가린 뒤 보낸다(3.8.6~). 억지로 가린 말은 forced 로 알린다.
  */
 export async function generateDocDraft(
   settings: LocalSettings,
@@ -934,33 +936,40 @@ export async function generateDocDraft(
   aliases: AliasPair[],
   override?: ModelChoice,
   /** 나이스에서 받은 학교 주소 · 대표 전화 · 누리집 */
-  schoolInfo = ''
+  schoolInfo = '',
+  /** 지금 하는 일을 화면에 알린다 (과정 줄) */
+  onStep?: (s: WorkStep) => void
 ): Promise<DocDraftResult> {
+  const step = onStep ?? ((): void => undefined)
+  step({ id: 'mask', label: '보낼 글에서 실명을 가명으로 바꾸는 중', state: 'run' })
+  const forced = new Set<string>()
   const maskedValues: Record<string, string> = {}
-  for (const [k, v] of Object.entries(values)) maskedValues[k] = maskText(v, aliases)
+  for (const [k, v] of Object.entries(values)) maskedValues[k] = maskStrict(v, aliases, forced)
 
   // 예시는 형식을 보여 주려는 것이지만, 실명이 남아 있을 수 있어 함께 가린다.
   const maskedExamples: Template[] = examples.map((t) => ({
     ...t,
-    content: maskText(t.content, aliases)
+    content: maskStrict(t.content, aliases, forced)
   }))
 
-  const prompt = docDraftPrompt(schoolName, jobTitle, form, maskedValues, maskedExamples, schoolInfo)
-
-  // 마지막 방어선: 가렸는데도 실명이 남아 있으면 전송을 멈춘다.
-  const leaked = leakCheck(prompt, aliases)
-  if (leaked.length) {
-    return {
-      ok: false,
-      text: '',
-      sentToAi: '',
-      error: `가명처리가 끝나지 않아 보내지 않았습니다. 남아 있는 이름: ${leaked.join(', ')}`
-    }
-  }
+  // 마지막 방어선: 지시문을 다 짠 뒤에도 실명이 남아 있으면 낱말 속이라도 마저 가린다 (멈추지 않는다)
+  const last = forceMask(docDraftPrompt(schoolName, jobTitle, form, maskedValues, maskedExamples, schoolInfo), aliases)
+  last.forced.forEach((n) => forced.add(n))
+  const prompt = last.text
+  const forcedList = [...forced]
+  step({
+    id: 'mask',
+    label: '보낼 글에서 실명을 가명으로 바꿈',
+    state: forcedList.length ? 'warn' : 'done',
+    detail: forcedList.length ? `낱말 속에 든 ${forcedList.map((n) => `'${n}'`).join(', ')} 도 이름으로 보고 가렸습니다` : aliases.length ? `가명 ${aliases.length}개` : '가릴 이름 없음'
+  })
 
   try {
+    step({ id: 'write', label: 'AI 가 문서를 쓰는 중', state: 'run' })
     const raw = await callModel(settings, 'scenario', override, prompt, false)
-    return { ok: true, text: unmaskText(raw.trim(), aliases), sentToAi: prompt }
+    step({ id: 'write', label: 'AI 가 문서를 씀', state: 'done' })
+    step({ id: 'restore', label: '가명을 실명으로 되돌림', state: 'done' })
+    return { ok: true, text: unmaskText(raw.trim(), aliases), sentToAi: prompt, ...(forcedList.length ? { forced: forcedList } : {}) }
   } catch (e) {
     return {
       ok: false,
@@ -1121,13 +1130,20 @@ export async function composeFromForm(
     /** 나이스에서 받은 학교 주소 · 대표 전화 · 누리집 */
     schoolInfo?: string
     override?: ModelChoice
+    /** 지금 하는 일을 화면에 알린다 (과정 줄) */
+    onStep?: (s: WorkStep) => void
   }
 ): Promise<ComposeResult> {
   const { formName, content, aliases, schoolName, override } = args
+  const step = args.onStep ?? ((): void => undefined)
   const guide = (args.guide ?? '').trim()
   const fail = (error: string, sentToAi = ''): ComposeResult => ({ ok: false, items: [], note: '', sentToAi, error })
+  step({ id: 'mask', label: '양식 · 넣을 내용에서 실명을 가리는 중', state: 'run' })
   const layout = readFrame(args.data)
   if (!layout.ok) return fail(layout.error || '양식을 읽지 못했습니다.')
+  /** 낱말 속에 남아 억지로 가린 말 — 멈추지 않고 가려 보낸다(3.8.6~) */
+  const forced = new Set<string>()
+  const strict = (t: string): string => maskStrict(t, aliases, forced)
 
   // 양식에 남은 이름·학번은 칸 하나만 봐서는 알아보기 어렵다("3616" 이나 "홍길동" 이 칸에 홀로 든 경우).
   // 표는 이웃 칸을 "라벨: 글" 로 이어 붙여 양식 전체에서 먼저 찾고, 찾은 것은 어디에 있든 ○○○ 으로 지운다.
@@ -1138,11 +1154,11 @@ export async function composeFromForm(
   const known = new Set(aliases.map((a) => a.real))
   const found = [...findNameCandidates(whole), ...findIdNumbers(whole)].filter((n) => !known.has(n))
   const leftover = found.map((n) => ({ real: n, alias: '○○○' }))
-  const hide = (t: string): string => scrubPersonal(maskText(maskText(t, aliases), leftover)).text
+  const hide = (t: string): string => scrubPersonal(maskText(strict(t), leftover)).text
   const outline = frameOutline(args.data, hide)
-  const masked = maskText(content, aliases)
+  const masked = strict(content)
 
-  const prompt = `당신은 대한민국 학교에서 행정 문서를 오래 다뤄 온 교사입니다.${schoolName ? `
+  const draftPrompt = `당신은 대한민국 학교에서 행정 문서를 오래 다뤄 온 교사입니다.${schoolName ? `
 학교명은 '${schoolName}' 입니다.` : ''}${args.schoolInfo ? `
 ${args.schoolInfo}` : ''}
 
@@ -1198,31 +1214,44 @@ ${outline}
 --- 넣을 내용 ---
 ${masked.slice(0, 20000)}`
 
-  const leaked = leakCheck(prompt, aliases)
-  if (leaked.length) return fail(`가명처리가 끝나지 않아 보내지 않았습니다. 남아 있는 이름: ${leaked.join(', ')}`)
+  // 마지막 방어선: 다 짠 뒤에도 실명이 남아 있으면 낱말 속이라도 마저 가린다 (예전처럼 멈추지 않는다)
+  // (학교 대표 전화 같은 글은 그대로 두고 남은 실명만 바꾼다 — maskText 를 한 번 더 돌리지 않는다)
+  const last = forceMask(draftPrompt, aliases)
+  last.forced.forEach((n) => forced.add(n))
+  const prompt = last.text
+  const forcedNote = (): string => [...forced].map((n) => `'${n}'`).join(', ')
+  step({
+    id: 'mask',
+    label: '양식 · 넣을 내용에서 실명을 가림',
+    state: forced.size ? 'warn' : 'done',
+    detail: forced.size ? `낱말 속에 든 ${forcedNote()} 도 이름으로 보고 가렸습니다` : aliases.length ? `가명 ${aliases.length}개` : '가릴 이름 없음'
+  })
 
   // 프로그램이 하는 대조는 가린 글끼리 한다 — 검사관에게 그대로 보낼 수 있게
   const formParas: FormPara[] = layout.blocks.map((b) => ({ id: b.id, text: hide(b.text), kind: b.kind }))
 
   try {
+    step({ id: 'write', label: 'AI 가 양식대로 새 문서를 쓰는 중', state: 'run' })
     const raw = await callModel(settings, 'scenario', override, prompt, false)
     const parsed = parseComposed(raw)
     if (!parsed.items.some((it) => /^[PTB]\d+$/.test(it.sample))) {
+      step({ id: 'write', label: 'AI 가 양식에 맞춘 글을 보내지 않음', state: 'warn' })
       return fail('AI 가 양식에 맞춘 글을 보내지 않았습니다. 다시 해 보거나 넣을 내용을 더 자세히 적어 주세요.', prompt)
     }
+    step({ id: 'write', label: 'AI 가 양식대로 새 문서를 씀', state: 'done', detail: `문단 ${parsed.items.length}개` })
 
     // 검사관: 양식과 새 문서를 맞춰 보고 고친 문서를 다시 쓴다. 답하지 못하면 쓴 그대로 둔다.
     const first = checkAgainstForm(formParas, parsed.items)
     let final = parsed
     let review: ComposeReview = { fixed: [], ask: [], remain: [] }
     let sent = prompt
-    const docText = maskText(raw, aliases)
+    const docText = strict(raw)
       .replace(/\r\n?/g, '\n')
       .split('\n')
       .filter((l) => !/^\s*메모\s*[:：]/.test(l))
       .join('\n')
       .trim()
-    const inspect = `당신은 학교 문서를 결재 전에 검토하는 검사관입니다. 담당자가 실제로 쓰는 [양식]과,
+    const inspectDraft = `당신은 학교 문서를 결재 전에 검토하는 검사관입니다. 담당자가 실제로 쓰는 [양식]과,
 다른 교사가 그 양식으로 새로 쓴 [새 문서]를 한 문단씩 맞춰 보고 고쳐 주세요.
 담당자는 양식의 문장과 구성은 그대로 두고 이번 일에 맞춰야 할 곳만 바꾼 문서를 원합니다.
 
@@ -1259,21 +1288,25 @@ ${docText.slice(0, 20000)}
 
 --- 프로그램 대조 ---
 ${findingsText(first)}`
-    if (!leakCheck(inspect, aliases).length) {
-      sent = `${prompt}\n\n===== 검사관에게 보낸 글 =====\n\n${inspect}`
-      try {
-        const answer = parseInspection(await callModel(settings, 'scenario', override, inspect, false))
-        const fixedDoc = answer.doc ? parseComposed(answer.doc) : null
-        if (fixedDoc && fixedDoc.items.some((it) => /^[PTB]\d+$/.test(it.sample))) {
-          final = { items: fixedDoc.items, note: [parsed.note, fixedDoc.note].filter(Boolean).join(' ') }
-        }
-        review = { fixed: answer.fixed, ask: answer.ask, remain: [] }
-      } catch (e) {
-        review = { fixed: [], ask: [], remain: [], skipped: `검사관이 답하지 못해 쓴 그대로 보여 줍니다 (${e instanceof Error ? e.message : String(e)})` }
+    // 검사관에게 보낼 글도 남은 실명은 낱말 속이라도 가린다 — 예전처럼 검사를 건너뛰지 않는다
+    const inspectMasked = forceMask(inspectDraft, aliases)
+    inspectMasked.forced.forEach((n) => forced.add(n))
+    const inspect = inspectMasked.text
+    sent = `${prompt}\n\n===== 검사관에게 보낸 글 =====\n\n${inspect}`
+    step({ id: 'inspect', label: '검사관이 양식과 한 문단씩 맞춰 보는 중', state: 'run' })
+    try {
+      const answer = parseInspection(await callModel(settings, 'scenario', override, inspect, false))
+      const fixedDoc = answer.doc ? parseComposed(answer.doc) : null
+      if (fixedDoc && fixedDoc.items.some((it) => /^[PTB]\d+$/.test(it.sample))) {
+        final = { items: fixedDoc.items, note: [parsed.note, fixedDoc.note].filter(Boolean).join(' ') }
       }
-    } else {
-      review = { fixed: [], ask: [], remain: [], skipped: '검사관에게 보낼 글에 가리지 못한 이름이 있어 검사를 건너뛰었습니다.' }
+      review = { fixed: answer.fixed, ask: answer.ask, remain: [] }
+      step({ id: 'inspect', label: '검사관이 양식과 맞춰 봄', state: 'done', detail: answer.fixed.length ? `고친 곳 ${answer.fixed.length}` : '고칠 것 없음' })
+    } catch (e) {
+      review = { fixed: [], ask: [], remain: [], skipped: `검사관이 답하지 못해 쓴 그대로 보여 줍니다 (${e instanceof Error ? e.message : String(e)})` }
+      step({ id: 'inspect', label: '검사관이 답하지 못해 쓴 그대로 둠', state: 'warn' })
     }
+    step({ id: 'restore', label: '가명을 실명으로 되돌리고 양식과 다시 대조하는 중', state: 'run' })
     review.remain = checkAgainstForm(formParas, final.items).map(findingLine)
 
     // 가린 채로 돌려받은 양식 글(전화번호 등이 가려진 안내 문구)은 원래 글로 되돌린다.
@@ -1297,7 +1330,9 @@ ${findingsText(first)}`
       ask: review.ask.map((a) => ({ q: un(a.q), hint: un(a.hint) })),
       remain: review.remain.map(un)
     }
-    return { ok: true, items, note: unmaskText(final.note, aliases), sentToAi: sent, review }
+    step({ id: 'restore', label: '가명을 실명으로 되돌리고 양식과 다시 대조함', state: 'done', detail: review.remain.length ? `양식과 다른 곳 ${review.remain.length}` : '' })
+    const forcedList = [...forced]
+    return { ok: true, items, note: unmaskText(final.note, aliases), sentToAi: sent, review, ...(forcedList.length ? { forced: forcedList } : {}) }
   } catch (e) {
     return fail(e instanceof Error ? e.message : String(e), prompt)
   }
@@ -1793,10 +1828,21 @@ export async function chatStream(
   req: ChatStreamRequest,
   extra: { sources: SourceItem[]; today: string; forms: string[]; mine: string },
   onText: OnText,
-  signal: AbortSignal
+  signal: AbortSignal,
+  /** 지금 하는 일을 화면에 알린다 (과정 줄 — 3.8.6~) */
+  onStep?: (s: WorkStep) => void
 ): Promise<ChatStreamReply> {
+  const step = onStep ?? ((): void => undefined)
   let choice = resolveChoice(settings, 'chat', req.model ?? null, true)
+  // 올린 파일 — 글로 뽑은 것은 글로, 사진 · 스캔 PDF 는 이 PC 에서 다시 읽어 함께 싣는다
+  const lastTurn = [...(Array.isArray(req.history) ? req.history : [])].reverse().find((t) => t && t.role === 'user')
+  const atts = Array.isArray(lastTurn?.attachments) ? lastTurn!.attachments! : []
+  if (atts.length) step({ id: 'files', label: `올린 파일 ${atts.length}개를 싣는 중`, state: 'run' })
   const turns = richTurns(req.history, choice.provider)
+  if (atts.length) {
+    const bin = atts.filter((a) => a.kind !== 'text').length
+    step({ id: 'files', label: `올린 파일 ${atts.length}개를 실음`, state: 'done', detail: [atts.length - bin ? `글 ${atts.length - bin}개` : '', bin ? `사진 · PDF ${bin}개는 파일 그대로` : ''].filter(Boolean).join(' · ') })
+  }
   if (!turns.length || turns[turns.length - 1].role !== 'user') return { ok: false, answer: '', sources: [], error: '보낼 질문이 없습니다.' }
   // 자동 모델(GPT 자동 · Gemini 자동)이면 이번 질문에 쓸 실제 모델을 먼저 정한다
   let routed: { model: string; label: string } | undefined
@@ -1804,13 +1850,16 @@ export async function chatStream(
   if (isAutoModel(choice.model)) {
     const key = keyFor(settings, choice.provider)
     if (key && (choice.provider === 'openai' || choice.provider === 'gemini') && choice.model === AUTO_MODELS[choice.provider]) {
+      step({ id: 'route', label: '질문에 알맞은 모델을 고르는 중', state: 'run' })
       try {
         const r = await autoRoute(key, choice.provider, req.history, signal)
         choice = { provider: choice.provider, model: r.model }
         extras = r.extras
         routed = { model: r.model, label: r.label }
+        step({ id: 'route', label: '질문에 알맞은 모델을 고름', state: 'done', detail: r.label })
       } catch {
         choice = { provider: choice.provider, model: concreteDefault(settings, choice.provider) }
+        step({ id: 'route', label: '모델을 고르지 못해 기본 모델로', state: 'warn', detail: choice.model })
       }
     } else choice = { provider: choice.provider, model: concreteDefault(settings, choice.provider) }
   }
@@ -1823,7 +1872,19 @@ export async function chatStream(
 
 ${SETEUK_CHAT_KNOWLEDGE}` : base
   try {
-    const r = await streamChat(settings, 'chat', choice, system, turns, free ? null : 0.2, onText, signal, extras)
+    const who = `${PROVIDER_LABEL[choice.provider]} ${choice.model}`.trim()
+    step({ id: 'wait', label: `AI(${who}) 에게 보내고 답을 기다리는 중`, state: 'run', detail: work?.used.length ? `근거 ${work.used.length}건을 함께 보냄` : '' })
+    let receiving = false
+    const seen: OnText = (full) => {
+      if (!receiving) {
+        receiving = true
+        step({ id: 'wait', label: `AI(${who}) 가 답을 쓰기 시작함`, state: 'done' })
+        step({ id: 'recv', label: '답을 받는 중', state: 'run' })
+      }
+      onText(full)
+    }
+    const r = await streamChat(settings, 'chat', choice, system, turns, free ? null : 0.2, seen, signal, extras)
+    if (receiving) step({ id: 'recv', label: r.stopped ? '멈춘 곳까지 받음' : '답을 다 받음', state: r.stopped ? 'warn' : 'done', detail: `${r.text.trim().length.toLocaleString()}자` })
     if (!r.text.trim() && !r.stopped) return { ok: false, answer: '', sources: [], error: 'AI 가 빈 답을 보냈습니다. 다시 해 보거나 다른 모델을 골라 주세요.' }
     const cut = !r.stopped && /^(max_tokens|length|MAX_TOKENS)$/.test(r.finish)
     return {

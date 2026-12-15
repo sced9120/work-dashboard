@@ -2,29 +2,18 @@
  * 학교 문서 만들기 — 화면 상태와 동작 (Committee.tsx 에서 나눔, 3.8.0).
  * 화면 조각(committee/*.tsx)은 이 훅이 돌려주는 값(CommitteeState)만 받아 그린다.
  */
-import Mono from '../../components/Mono'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { DocField, DocForm } from '../../../shared/docforms'
 import { geminiReady } from '../../../shared/gemini'
-import {
-  CUSTOM_PREFIX,
-  DOC_FORMS,
-  DOC_GROUPS,
-  SLOT_KIND,
-  customId,
-  isCustom,
-  parseCustomForm
-} from '../../../shared/docforms'
+import { CUSTOM_PREFIX, DOC_FORMS, DOC_GROUPS, SLOT_KIND, customId, parseCustomForm } from '../../../shared/docforms'
+import { linkedFormId } from '../../../shared/docmerge'
 import type { HwpForm } from '../../../shared/hwpform'
-import type { AliasPair, ModelChoice, Template, TemplateInput } from '../../../shared/types'
-import { ROLES } from '../../../shared/types'
+import type { ModelChoice, Template, TemplateInput } from '../../../shared/types'
 import type { PageId } from '../../App'
 import { useConfirm } from '../../lib/confirm'
 import { useToast } from '../../lib/toast'
 import { todayStr } from '../../lib/util'
-import ModelPicker from '../../components/ModelPicker'
-import FormFillCard from '../../components/FormFillCard'
-import { HwpFormMaker, HwpFormShelf, PersonalNote, pickHwpForms } from '../../components/HwpForms'
+import { pickHwpForms } from '../../components/HwpForms'
 import type { Method, PersonalWarn } from '../../components/HwpForms'
 import { takeCommitteeTab } from '../../lib/chatBridge'
 
@@ -32,13 +21,18 @@ export interface Props {
   onGo: (p: PageId) => void
 }
 
-export interface NameRow {
-  name: string
-  role: string
+/** 작업 화면 — 어느 문서 종류(주제 자유면 '')로, 어느 양식을 골라 열었는지. key 가 바뀌면 화면을 새로 채운다 */
+export interface Work {
+  key: number
+  docId: string
+  formId: number | null
 }
 
+/** 다른 화면에 다녀와도 작업 화면이 열린 채로 (프로그램을 끄면 사라진다) */
+let keptWork: Work | null = null
+
 /**
- * 만들기: 문서를 고르고 → 모양(우리 학교 한글 양식 / 글 초안)을 고르고 → 내용을 채워 만든다.
+ * 만들기: 문서를 고르면 작업 화면(① 제목 ② 양식 등록 ③ 내용 ④ 설계도 ⑤ 미리보기)이 열린다.
  * 보관함: 한글 양식 파일과 글 예시를 넣어 두고 어느 문서의 것인지 묶는다.
  * 서식: {{칸}} 만 채우는 글 서식 (인터넷 안 씀).
  */
@@ -125,42 +119,21 @@ export function useCommittee({ onGo }: Props) {
   const [hasKey, setHasKey] = useState(true)
   const [model, setModel] = useState<ModelChoice | null>(null)
 
-  /* 만들기 */
+  /* 만들기 — 문서를 고르면 작업 화면(CommitteeWorkspace)이 열린다 (3.8.6~ AI 문서 작업실과 합침) */
+  const [work, setWorkState] = useState<Work | null>(keptWork)
+  const setWork = (w: Work | null): void => {
+    keptWork = w
+    setWorkState(w)
+  }
+  /** 직접 만든 서식을 저장한 뒤 그 서식을 고르는 데 쓴다(예전: 칸 채우기 화면) */
   const [formId, setFormId] = useState('')
-  const [values, setValues] = useState<Record<string, string>>({})
-  /**
-   * 예시는 넣어 둔 것을 모두 쓰는 것이 기본이다.
-   * 여기에는 사람이 일부러 **끈** 것만 담는다.
-   *
-   * 예전에는 켠 것을 담았는데, 그러면 예시를 새로 넣어도 목록에 들어가지
-   * 않아 그대로 만들기를 누르면 예시 없이 만들어졌다.
-   */
-  const [offIds, setOffIds] = useState<number[]>([])
-  const [result, setResult] = useState('')
-  const [busy, setBusy] = useState(false)
 
   /* 우리 학교 한글 양식 */
   const [hwpForms, setHwpForms] = useState<HwpForm[]>([])
-  /** 문서를 한글 양식의 모양으로 만들지(true), 글 초안으로 만들지(false) */
-  const [useHwp, setUseHwp] = useState(false)
-  const [hwpId, setHwpId] = useState<number | null>(null)
-  /** [만들기] 를 누를 때마다 늘려서 양식 카드를 새로 그린다 */
-  const [composeKey, setComposeKey] = useState(0)
-  const [composeContent, setComposeContent] = useState('')
-  /** 글 초안을 한글 양식에 옮겨 담기 */
-  const [pourId, setPourId] = useState<number | null>(null)
-  const [pourKey, setPourKey] = useState(0)
   const [personal, setPersonal] = useState<PersonalWarn[]>([])
-  /** 문서 종류 없이 양식 하나로 바로 만들기 */
+  /** 양식 하나를 AI 없이 빈칸만 채우기 (HwpFormMaker) */
   const [direct, setDirect] = useState<{ id: number; method: Method } | null>(null)
   const [directContent, setDirectContent] = useState('')
-
-  /* 가명처리 */
-  const [names, setNames] = useState<NameRow[]>([])
-  const [aliases, setAliases] = useState<AliasPair[]>([])
-  const [preview, setPreview] = useState('')
-  const [showPreview, setShowPreview] = useState(false)
-  const [showNames, setShowNames] = useState(true)
 
   /* 예시 넣기·고치기 */
   const [editing, setEditing] = useState<TemplateInput | null>(null)
@@ -178,7 +151,6 @@ export function useCommittee({ onGo }: Props) {
 
   /** 미리 넣어 둔 서식과 직접 만든 서식을 함께 다룬다 */
   const allForms = useMemo(() => [...DOC_FORMS, ...customForms], [customForms])
-  const form: DocForm | null = allForms.find((f) => f.id === formId) ?? null
 
   /** 화면에 보일 묶음. 직접 만든 서식이 새 묶음을 만들 수도 있다. */
   const groups = useMemo(() => {
@@ -194,9 +166,7 @@ export function useCommittee({ onGo }: Props) {
   }
 
   const loadTemplates = useCallback(async () => {
-    const list = await window.api.templates.list()
-    setTemplates(list)
-    setOffIds((prev) => prev.filter((id) => list.some((t) => t.id === id)))
+    setTemplates(await window.api.templates.list())
   }, [])
 
   const loadHwp = useCallback(async (): Promise<HwpForm[]> => {
@@ -225,230 +195,57 @@ export function useCommittee({ onGo }: Props) {
     })()
   }, [loadTemplates, loadCustomForms, loadHwp])
 
-  // 이름 목록이 바뀌면 가명을 다시 매긴다.
-  useEffect(() => {
-    void (async () => {
-      const valid = names.filter((n) => n.name.trim())
-      setAliases(valid.length ? await window.api.privacy.aliases(valid) : [])
-    })()
-  }, [names])
-
-  /** 이 문서 종류로 저장해 둔 예시 */
-  const myExamples = useMemo(
-    () => templates.filter((t) => t.kind === formId),
-    [templates, formId]
-  )
-
-  /** 이 문서 종류로 저장해 둔 예시 가운데, 끄지 않은 것 */
-  const exampleIds = useMemo(
-    () => myExamples.filter((t) => !offIds.includes(t.id)).map((t) => t.id),
-    [myExamples, offIds]
-  )
-
-  const allText = (): string => Object.values(values).join('\n')
-
-  /** 이 문서의 양식으로 묶어 둔 한글 양식을 앞에, 나머지를 뒤에 */
-  const linkedForms = useMemo(() => hwpForms.filter((f) => f.doc_kind === formId), [hwpForms, formId])
-  const otherForms = useMemo(() => hwpForms.filter((f) => f.doc_kind !== formId), [hwpForms, formId])
-  const hwpForm = hwpForms.find((f) => f.id === hwpId) ?? null
   const directForm = direct ? (hwpForms.find((f) => f.id === direct.id) ?? null) : null
   const docName = (id: string): string => allForms.find((f) => f.id === id)?.name ?? ''
+  /** 작업 화면에서 고른 문서 종류 (주제 자유면 null) */
+  const workDoc: DocForm | null = work ? (allForms.find((f) => f.id === work.docId) ?? null) : null
 
-  /* ---------- 문서 종류 고르기 ---------- */
+  /* ---------- 문서 고르기 → 작업 화면 ---------- */
 
-  const chooseForm = (f: DocForm): void => {
-    setFormId(f.id)
-    setValues({})
-    setResult('')
-    setShowPreview(false)
-    setShowNames(!!f.personal)
-    // 이 종류로 넣어 둔 예시는 모두 켠 채로 시작한다. 넣어 둔 이유가 쓰려는 것이기 때문이다.
-    setOffIds([])
-    // 이 문서의 한글 양식을 묶어 두었으면 그 모양으로 만드는 것이 먼저다
-    const linked = hwpForms.find((h) => h.doc_kind === f.id)
-    setUseHwp(!!linked)
-    setHwpId(linked?.id ?? hwpForms[0]?.id ?? null)
-    setComposeKey(0)
-    setPourId(null)
-    setPourKey(0)
-    setPersonal([])
+  /**
+   * 작업 화면을 연다. 문서 종류를 고르면 제목이 채워지고, 그 문서로 묶어 둔 한글 양식이 먼저 골라진다.
+   * formId 를 주면 그 양식을 고른 채로 연다(양식 카드 · 보관함의 [이 양식으로 만들기]).
+   */
+  const openWork = (f: DocForm | null, form?: number | null): void => {
+    setFormEditor(null)
     setDirect(null)
+    setFormId('')
+    setWork({ key: Date.now(), docId: f?.id ?? '', formId: form !== undefined ? form : f ? linkedFormId(f.id, hwpForms) : null })
+    setMode('만들기')
   }
+
+  const chooseForm = (f: DocForm): void => openWork(f)
 
   const backToList = (): void => {
+    setWork(null)
     setFormId('')
-    setResult('')
     setFormEditor(null)
     setDirect(null)
-    setComposeKey(0)
-    setPourKey(0)
   }
 
-  /** 문서 종류 없이 양식 하나로 바로 만든다 */
+  /**
+   * 양식 하나로 만든다. '직접'(AI 안 씀)은 빈칸 채우기 화면으로,
+   * 'AI' 는 그 양식을 고른 작업 화면으로 — 양식이 묶인 문서 종류가 있으면 그 문서로 연다.
+   */
   const openDirect = (f: HwpForm, method: Method = 'AI'): void => {
+    if (method === 'AI') {
+      openWork(allForms.find((d) => d.id === f.doc_kind) ?? null, f.id)
+      return
+    }
+    setWork(null)
     setFormId('')
     setFormEditor(null)
-    setResult('')
     setDirect({ id: f.id, method })
     setMode('만들기')
   }
 
-  /** 한글 양식을 넣는다. 문서를 고른 채면 그 문서의 양식으로 묶고 곧바로 고른다. */
-  const addHwp = async (docKind?: string): Promise<void> => {
+  /** 한글 양식을 넣는다. 문서를 고른 채면 그 문서의 양식으로 묶는다. 넣은 첫 양식 id 를 돌려준다. */
+  const addHwp = async (docKind?: string): Promise<number | null> => {
     const res = await pickHwpForms(toast, docKind)
-    if (!res.ids.length) return
+    if (!res.ids.length) return null
     setPersonal(res.personal)
     await loadHwp()
-    if (docKind) {
-      setHwpId(res.ids[0])
-      setUseHwp(true)
-    }
-  }
-
-  /* ---------- 가명처리 ---------- */
-
-  const findNames = async (): Promise<void> => {
-    const text = allText()
-    // 학번도 함께 가린다. 이름만 가려도 학번이 남으면 누구인지 알 수 있다.
-    const [found, ids] = await Promise.all([
-      window.api.privacy.candidates(text),
-      window.api.privacy.ids(text)
-    ])
-    const rows: NameRow[] = [
-      ...found.map((n) => ({ name: n, role: '학생' })),
-      ...ids.map((n) => ({ name: n, role: '학번' }))
-    ]
-    if (!rows.length) {
-      toast('이름으로 보이는 것을 찾지 못했습니다. 직접 넣어 주세요.', 'err')
-      return
-    }
-    setNames((prev) => {
-      const have = new Set(prev.map((n) => n.name))
-      return [...prev, ...rows.filter((r) => !have.has(r.name))]
-    })
-    toast(`${rows.length}개를 찾았습니다. 역할을 확인해 주세요.`, 'ok')
-  }
-
-  const buildPreview = async (): Promise<void> => {
-    setPreview(await window.api.privacy.mask(allText(), aliases))
-    setShowPreview(true)
-  }
-
-  /* ---------- 만들기 ---------- */
-
-  const missing = form
-    ? form.fields.filter((f) => f.required && !(values[f.key] ?? '').trim()).map((f) => f.label)
-    : []
-
-  const generate = async (): Promise<void> => {
-    if (!form) return
-    if (missing.length) {
-      toast(`${missing.join(', ')} 을(를) 적어 주세요.`, 'err')
-      return
-    }
-    setBusy(true)
-    setResult('')
-    try {
-      const res = await window.api.docdraft.generate({
-        form,
-        values,
-        exampleIds,
-        aliases,
-        model: model ?? undefined
-      })
-      if (!res.ok) {
-        toast(res.error ?? '만들지 못했습니다.', 'err')
-        return
-      }
-      setResult(res.text)
-      toast('초안을 만들었습니다. 반드시 검토 후 사용하세요.', 'ok')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  /** 채운 칸을 "이름: 내용" 으로 이어 붙인다. 양식으로 만들 때 AI 에게 넘길 글이다. */
-  const valuesText = (): string => {
-    if (!form) return ''
-    return form.fields
-      .map((f) => {
-        const v = (values[f.key] ?? '').trim()
-        if (!v) return ''
-        return v.includes('\n') ? `${f.label}:\n${v}` : `${f.label}: ${v}`
-      })
-      .filter(Boolean)
-      .join('\n')
-  }
-
-  /** 양식으로 만들 때 AI 에게 알려 줄 문서 종류와 쓰는 법 */
-  const guideText = (): string => {
-    if (!form) return ''
-    return [
-      `문서: ${form.name}${form.summary ? ` — ${form.summary}` : ''}`,
-      `들어가는 항목(참고): ${form.outline.join(' / ')}`,
-      form.guide ? `쓰는 법: ${form.guide}` : ''
-    ]
-      .filter(Boolean)
-      .join('\n')
-  }
-
-  /** 고른 한글 양식의 모양으로 만든다. 묶지 않은 양식이면 이 문서의 양식으로 묶어 둔다. */
-  const composeHwp = async (): Promise<void> => {
-    if (!form || !hwpForm) return
-    if (missing.length) {
-      toast(`${missing.join(', ')} 을(를) 적어 주세요.`, 'err')
-      return
-    }
-    if (!hwpForm.doc_kind) {
-      await window.api.hwp.link(hwpForm.id, form.id)
-      await loadHwp()
-      toast(`'${hwpForm.name}' 을(를) ${form.name} 양식으로 묶어 두었습니다. 다음부터 먼저 골라집니다.`, 'ok')
-    }
-    setComposeContent(valuesText())
-    setComposeKey((k) => k + 1)
-  }
-
-  /** 결과에 이름을 붙일 때 쓸 대표 값 — 제목·사안명 같은 첫 한 줄짜리 칸 */
-  const resultName = (): string => {
-    if (!form) return '문서'
-    const head = form.fields.find((f) => !f.lines && (values[f.key] ?? '').trim())
-    const label = head ? values[head.key].trim().slice(0, 40) : ''
-    return label ? `${form.name}_${label}` : form.name
-  }
-
-  const saveResult = async (): Promise<void> => {
-    const res = await window.api.docdraft.save({ name: resultName(), text: result })
-    toast(res.message, res.ok ? 'ok' : 'err')
-  }
-
-  /** 양식 없이 한글 문서(.hwpx)로 저장한다. 한글 기본 모양으로 나온다. */
-  const saveAsHwp = async (): Promise<void> => {
-    const res = await window.api.hwp.newDoc({ name: resultName(), text: result })
-    toast(res.message, res.ok ? 'ok' : 'err')
-    if (res.ok && res.path) await window.api.hwp.open(res.path)
-  }
-
-  /** 만든 초안을 학교 한글 양식에 옮겨 담는다. 이 문서의 양식이 있으면 그것부터 고른다. */
-  const toHwpForm = (): void => {
-    if (!hwpForms.length) {
-      toast('넣어 둔 한글 양식이 없습니다. 위 [1. 어떤 모양으로 만들까요?] 의 [＋ 한글 양식 넣기] 로 넣어 주세요.', 'err')
-      return
-    }
-    setPourId(linkedForms[0]?.id ?? hwpForms[0]?.id ?? null)
-    setPourKey(0)
-  }
-
-  /** 만든 것을 다음에 쓸 예시로 남긴다. 쓸수록 다음 문서가 이 학교 형식에 가까워진다. */
-  const keepAsExample = async (): Promise<void> => {
-    if (!form) return
-    await window.api.templates.add({
-      name: `${form.name} ${todayStr()}`,
-      kind: form.id,
-      content: result,
-      added_at: todayStr()
-    })
-    await loadTemplates()
-    toast('예시로 넣었습니다. 실명이 들어 있으면 지워 주세요.', 'ok')
+    return res.ids[0]
   }
 
   /* ---------- 예시 ---------- */
@@ -620,10 +417,6 @@ export function useCommittee({ onGo }: Props) {
       toast('들어갈 항목을 한 줄에 하나씩 적어 주세요.', 'err')
       return
     }
-    if (!fields.length) {
-      toast('물어볼 칸을 한 줄에 하나씩 적어 주세요.', 'err')
-      return
-    }
 
     const id = customId(name)
     if (DOC_FORMS.some((f) => f.id === id)) {
@@ -652,9 +445,7 @@ export function useCommittee({ onGo }: Props) {
     setFormEditor(null)
     await loadCustomForms()
     setFormId(id)
-    setValues({})
-    setResult('')
-    toast('서식을 만들었습니다.', 'ok')
+    toast('서식을 만들었습니다. 위 목록에서 골라 바로 쓰세요.', 'ok')
   }
 
   const removeCustomForm = async (f: DocForm): Promise<void> => {
@@ -667,6 +458,7 @@ export function useCommittee({ onGo }: Props) {
     if (!ok) return
     await window.api.setting.set(`${CUSTOM_PREFIX}${f.id}`, '')
     if (formId === f.id) setFormId('')
+    if (work?.docId === f.id) setWork(null)
     await loadCustomForms()
     toast(`'${f.name}' 서식을 지웠습니다.`)
   }
@@ -767,7 +559,7 @@ export function useCommittee({ onGo }: Props) {
 
   /* ---------- 화면 ---------- */
 
-  return { onGo, toast, ask, mode, setMode, templates, setTemplates, hasKey, setHasKey, model, setModel, formId, setFormId, values, setValues, offIds, setOffIds, result, setResult, busy, setBusy, hwpForms, setHwpForms, useHwp, setUseHwp, hwpId, setHwpId, composeKey, setComposeKey, composeContent, setComposeContent, pourId, setPourId, pourKey, setPourKey, personal, setPersonal, direct, setDirect, directContent, setDirectContent, names, setNames, aliases, setAliases, preview, setPreview, showPreview, setShowPreview, showNames, setShowNames, editing, setEditing, editingId, setEditingId, reading, setReading, slotTemplateId, setSlotTemplateId, slots, setSlots, customForms, setCustomForms, formEditor, setFormEditor, sketching, setSketching, allForms, form, groups, kindLabel, loadTemplates, loadHwp, loadCustomForms, myExamples, exampleIds, allText, linkedForms, otherForms, hwpForm, directForm, docName, chooseForm, backToList, openDirect, addHwp, findNames, buildPreview, missing, generate, valuesText, guideText, composeHwp, resultName, saveResult, saveAsHwp, toHwpForm, keepAsExample, openExampleEditor, pickExampleFile, saveExample, removeExample, scrubExample, openFormEditor, sketchFromSample, pickSampleFile, saveCustomForm, removeCustomForm, slotTemplate, slotNames, filledForm, exampleEditor }
+  return { onGo, toast, ask, mode, setMode, templates, hasKey, model, setModel, work, workDoc, openWork, formId, hwpForms, loadHwp, personal, setPersonal, direct, directContent, setDirectContent, directForm, editing, setEditing, setEditingId, reading, slotTemplateId, setSlotTemplateId, slots, setSlots, formEditor, setFormEditor, sketching, allForms, groups, kindLabel, loadTemplates, docName, chooseForm, backToList, openDirect, addHwp, openExampleEditor, pickExampleFile, saveExample, removeExample, scrubExample, openFormEditor, sketchFromSample, pickSampleFile, saveCustomForm, removeCustomForm, slotTemplate, slotNames, filledForm, exampleEditor }
 }
 
 export type CommitteeState = ReturnType<typeof useCommittee>

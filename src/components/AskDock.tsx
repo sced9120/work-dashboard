@@ -6,6 +6,7 @@ import { docsOf, initChats, liveText, newChat, openChat, planSummary, runPlan, s
 import { useToast } from '../lib/toast'
 import Icon from './Icon'
 import Markdown from './Markdown'
+import StepList from './StepList'
 
 /**
  * 새 화면 아래의 업무 도우미 말상자 + 옆 대화창.
@@ -89,7 +90,7 @@ export default function AskDock({ page, onGo, jobTitle }: Props): JSX.Element | 
   useEffect(() => {
     const el = bodyRef.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [rec?.messages.length, live?.text, open])
+  }, [rec?.messages.length, live?.text, live?.steps.length, open])
 
   // 도우미 화면으로 옮기면 옆창은 닫는다(같은 대화가 그 화면에 열린다)
   useEffect(() => {
@@ -175,6 +176,7 @@ export default function AskDock({ page, onGo, jobTitle }: Props): JSX.Element | 
                 </div>
               ) : (
                 <div key={i} className={`ask-msg ask-ai ${m.error ? 'ask-err' : ''}`}>
+                  {m.steps && m.steps.length > 0 && <StepList steps={m.steps} done compact />}
                   {m.content.trim() ? <Markdown text={m.content} /> : m.error ? '답을 받지 못했습니다.' : null}
                   {m.plan && m.plan.length > 0 && (
                     <div className="ask-plan">
@@ -221,7 +223,8 @@ export default function AskDock({ page, onGo, jobTitle }: Props): JSX.Element | 
             )}
             {live && (
               <div className="ask-msg ask-ai ask-live">
-                {liveText(rec, live.text).trim() ? <Markdown text={liveText(rec, live.text)} /> : <span className="muted small">생각하는 중…</span>}
+                <StepList steps={live.steps} compact />
+                {liveText(rec, live.text).trim() ? <Markdown text={liveText(rec, live.text)} /> : !live.steps.length && <span className="muted small">생각하는 중…</span>}
               </div>
             )}
           </div>

@@ -27,8 +27,7 @@ import type { CommitteeState } from './core'
 import { BLANK_FORM_EDITOR, BLANK_TEMPLATE, fieldLines, parseFieldLines } from './core'
 
 export default function CommitteeTemplates({ c }: { c: CommitteeState }): JSX.Element {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { onGo, toast, ask, mode, setMode, templates, setTemplates, hasKey, setHasKey, model, setModel, formId, setFormId, values, setValues, offIds, setOffIds, result, setResult, busy, setBusy, hwpForms, setHwpForms, useHwp, setUseHwp, hwpId, setHwpId, composeKey, setComposeKey, composeContent, setComposeContent, pourId, setPourId, pourKey, setPourKey, personal, setPersonal, direct, setDirect, directContent, setDirectContent, names, setNames, aliases, setAliases, preview, setPreview, showPreview, setShowPreview, showNames, setShowNames, editing, setEditing, editingId, setEditingId, reading, setReading, slotTemplateId, setSlotTemplateId, slots, setSlots, customForms, setCustomForms, formEditor, setFormEditor, sketching, setSketching, allForms, form, groups, kindLabel, loadTemplates, loadHwp, loadCustomForms, myExamples, exampleIds, allText, linkedForms, otherForms, hwpForm, directForm, docName, chooseForm, backToList, openDirect, addHwp, findNames, buildPreview, missing, generate, valuesText, guideText, composeHwp, resultName, saveResult, saveAsHwp, toHwpForm, keepAsExample, openExampleEditor, pickExampleFile, saveExample, removeExample, scrubExample, openFormEditor, sketchFromSample, pickSampleFile, saveCustomForm, removeCustomForm, slotTemplate, slotNames, filledForm, exampleEditor } = c
+  const { toast, mode, templates, setEditing, setEditingId, slotTemplateId, setSlotTemplateId, slots, setSlots, openExampleEditor, slotTemplate, slotNames, filledForm, exampleEditor } = c
   return (
     <>
         {mode === '서식' && (
@@ -38,9 +37,8 @@ export default function CommitteeTemplates({ c }: { c: CommitteeState }): JSX.El
               두면 그 자리를 채워 넣기만 합니다. 입력한 내용이 이 PC 밖으로 나가지 않으므로 실명을
               그대로 쓰셔도 됩니다.
               <div style={{ marginTop: 6 }}>
-                한글 양식 파일의 빈칸을 인터넷 없이 채우려면 <b>[문서 만들기]</b> 아래쪽{' '}
-                <b>[우리 학교 한글 양식으로 바로 만들기]</b> 에서 양식을 고른 뒤 <b>[빈칸만 직접 채우기]</b> 를
-                쓰세요.
+                한글 양식 파일의 빈칸을 인터넷 없이 채우려면 <b>[문서 만들기]</b> 에서 문서를 고른 뒤{' '}
+                <b>② 양식 등록</b> 의 <b>[AI 없이 빈칸만 채우기]</b> 를 쓰세요.
               </div>
             </div>
 

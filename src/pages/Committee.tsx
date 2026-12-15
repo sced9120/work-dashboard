@@ -1,32 +1,11 @@
-/* 학교 문서 만들기 — 화면 틀. 상태 · 동작은 committee/core.tsx 의 useCommittee, 화면 조각은 committee/*.tsx */
-import Mono from '../components/Mono'
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { DocField, DocForm } from '../../shared/docforms'
-import {
-  CUSTOM_PREFIX,
-  DOC_FORMS,
-  DOC_GROUPS,
-  SLOT_KIND,
-  customId,
-  isCustom,
-  parseCustomForm
-} from '../../shared/docforms'
-import type { HwpForm } from '../../shared/hwpform'
-import type { AliasPair, ModelChoice, Template, TemplateInput } from '../../shared/types'
-import { ROLES } from '../../shared/types'
-import type { PageId } from '../App'
-import { useConfirm } from '../lib/confirm'
-import { useToast } from '../lib/toast'
-import { todayStr } from '../lib/util'
-import ModelPicker from '../components/ModelPicker'
-import FormFillCard from '../components/FormFillCard'
-import { HwpFormMaker, HwpFormShelf, PersonalNote, pickHwpForms } from '../components/HwpForms'
-import type { Method, PersonalWarn } from '../components/HwpForms'
-import { takeCommitteeTab } from '../lib/chatBridge'
+/*
+ * 학교 문서 만들기 — 화면 틀. 상태 · 동작은 committee/core.tsx 의 useCommittee, 화면 조각은 committee/*.tsx
+ * 3.8.6~ AI 문서 작업실과 합쳤다: 문서를 고르면 작업 화면(committee/CommitteeWorkspace.tsx)이 열린다.
+ */
 import { useCommittee } from './committee/core'
 import CommitteePick from './committee/CommitteePick'
 import CommitteeFormEditor from './committee/CommitteeFormEditor'
-import CommitteeFill from './committee/CommitteeFill'
+import CommitteeWorkspace from './committee/CommitteeWorkspace'
 import CommitteeDirect from './committee/CommitteeDirect'
 import CommitteeTemplates from './committee/CommitteeTemplates'
 import CommitteeArchiveHead from './committee/CommitteeArchiveHead'
@@ -36,14 +15,14 @@ type Props = Parameters<typeof useCommittee>[0]
 
 export default function Committee(props: Props): JSX.Element {
   const c = useCommittee(props)
-  const { onGo, toast, ask, mode, setMode, templates, setTemplates, hasKey, setHasKey, model, setModel, formId, setFormId, values, setValues, offIds, setOffIds, result, setResult, busy, setBusy, hwpForms, setHwpForms, useHwp, setUseHwp, hwpId, setHwpId, composeKey, setComposeKey, composeContent, setComposeContent, pourId, setPourId, pourKey, setPourKey, personal, setPersonal, direct, setDirect, directContent, setDirectContent, names, setNames, aliases, setAliases, preview, setPreview, showPreview, setShowPreview, showNames, setShowNames, editing, setEditing, editingId, setEditingId, reading, setReading, slotTemplateId, setSlotTemplateId, slots, setSlots, customForms, setCustomForms, formEditor, setFormEditor, sketching, setSketching, allForms, form, groups, kindLabel, loadTemplates, loadHwp, loadCustomForms, myExamples, exampleIds, allText, linkedForms, otherForms, hwpForm, directForm, docName, chooseForm, backToList, openDirect, addHwp, findNames, buildPreview, missing, generate, valuesText, guideText, composeHwp, resultName, saveResult, saveAsHwp, toHwpForm, keepAsExample, openExampleEditor, pickExampleFile, saveExample, removeExample, scrubExample, openFormEditor, sketchFromSample, pickSampleFile, saveCustomForm, removeCustomForm, slotTemplate, slotNames, filledForm, exampleEditor } = c
+  const { onGo, mode, setMode, templates, hwpForms, work } = c
   return (
     <>
       <div className="page-head">
         <h1>학교 문서 만들기</h1>
         <p>
-          만들 문서를 고르고 내용을 채우면 됩니다. 우리 학교 한글 양식을 넣어 두면 그 양식의 글꼴·문단 모양·구성
-          그대로 한글 파일이 나오고, 양식이 없으면 글로 초안을 만듭니다.
+          만들 문서를 고르고 제목 · 내용을 적으면 AI가 설계도를 짜고, 미리 본 뒤 한글 파일(.hwpx)로 저장합니다. 우리 학교 한글
+          양식을 등록하면 그 양식의 구성 · 표 · 글꼴 그대로 내용만 바꿔 만들고, 근거 자료 · 붙임 서식도 넣을 수 있습니다.
         </p>
       </div>
 
@@ -71,15 +50,16 @@ export default function Committee(props: Props): JSX.Element {
         </button>
       </div>
 
-      {/* ══════════ 문서 만들기 ══════════ */}
+      {/* ══════════ 문서 만들기 — 고르기 ══════════ */}
       <CommitteePick c={c} />
 
       {/* ── 문서 종류 만들기 · 고치기 ── */}
       <CommitteeFormEditor c={c} />
 
-      <CommitteeFill c={c} />
+      {/* ══════════ 작업 화면 — ① 제목 ② 양식 ③ 내용 ④ 설계도 ⑤ 미리보기 ══════════ */}
+      {mode === '만들기' && work && <CommitteeWorkspace key={work.key} c={c} />}
 
-      {/* ══════════ 양식 하나로 바로 만들기 ══════════ */}
+      {/* ══════════ 양식 하나로 AI 없이 빈칸만 채우기 ══════════ */}
       <CommitteeDirect c={c} />
 
       {/* ══════════ 빈칸 채우기 ══════════ */}

@@ -27,11 +27,10 @@ import type { CommitteeState } from './core'
 import { BLANK_FORM_EDITOR, BLANK_TEMPLATE, fieldLines, parseFieldLines } from './core'
 
 export default function CommitteeDirect({ c }: { c: CommitteeState }): JSX.Element {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { onGo, toast, ask, mode, setMode, templates, setTemplates, hasKey, setHasKey, model, setModel, formId, setFormId, values, setValues, offIds, setOffIds, result, setResult, busy, setBusy, hwpForms, setHwpForms, useHwp, setUseHwp, hwpId, setHwpId, composeKey, setComposeKey, composeContent, setComposeContent, pourId, setPourId, pourKey, setPourKey, personal, setPersonal, direct, setDirect, directContent, setDirectContent, names, setNames, aliases, setAliases, preview, setPreview, showPreview, setShowPreview, showNames, setShowNames, editing, setEditing, editingId, setEditingId, reading, setReading, slotTemplateId, setSlotTemplateId, slots, setSlots, customForms, setCustomForms, formEditor, setFormEditor, sketching, setSketching, allForms, form, groups, kindLabel, loadTemplates, loadHwp, loadCustomForms, myExamples, exampleIds, allText, linkedForms, otherForms, hwpForm, directForm, docName, chooseForm, backToList, openDirect, addHwp, findNames, buildPreview, missing, generate, valuesText, guideText, composeHwp, resultName, saveResult, saveAsHwp, toHwpForm, keepAsExample, openExampleEditor, pickExampleFile, saveExample, removeExample, scrubExample, openFormEditor, sketchFromSample, pickSampleFile, saveCustomForm, removeCustomForm, slotTemplate, slotNames, filledForm, exampleEditor } = c
+  const { onGo, mode, hasKey, direct, directContent, setDirectContent, directForm, docName, backToList } = c
   return (
     <>
-        {mode === '만들기' && !form && directForm && (
+        {mode === '만들기' && directForm && (
           <>
             <div className="card">
               <div className="card-title">
@@ -56,7 +55,7 @@ export default function CommitteeDirect({ c }: { c: CommitteeState }): JSX.Eleme
               form={directForm}
               content={directContent}
               onContent={setDirectContent}
-              aliases={aliases}
+              aliases={[]}
               hasKey={hasKey}
               onGo={onGo}
               method={direct?.method}

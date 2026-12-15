@@ -343,6 +343,8 @@ export interface DocDraftResult {
   /** 실제로 AI에 보낸 글. 무엇이 나갔는지 확인용 */
   sentToAi: string
   error?: string
+  /** 낱말 속에 남아 억지로 가린 말 (3.8.6~ — 멈추지 않고 가려 보낸다) */
+  forced?: string[]
 }
 
 export const ROLES = ['학생', '보호자', '교사', '위원', '관계자', '학번'] as const

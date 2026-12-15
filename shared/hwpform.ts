@@ -153,6 +153,8 @@ export interface ComposeResult {
   sentToAi: string
   error?: string
   review?: ComposeReview
+  /** 낱말 속에 남아 억지로 가린 말 (3.8.6~ — 멈추지 않고 가려 보낸다) */
+  forced?: string[]
 }
 
 /** 표 한 줄을 칸으로 나눈다. `\|` 는 글자 | 로 둔다. */

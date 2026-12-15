@@ -7,6 +7,8 @@ import { ATT_RECORDS_KEY, defaultProof, readRecords, upsertRecords } from '../..
 import type { AttRecord } from '../../shared/attendance'
 import type { FormRef, HwpForm, HwpKind } from '../../shared/hwpform'
 import type { ModelChoice } from '../../shared/types'
+import type { WorkStep } from '../../shared/steps'
+import { applyStep, failSteps, finishSteps } from '../../shared/steps'
 
 /**
  * 업무 도우미 대화 — 화면 밖에 둔다. 다른 화면으로 가도 받던 답은 계속 받고, 다 받으면 그 대화에 저장된다.
@@ -42,6 +44,15 @@ export interface Msg extends ChatMsgBase {
   doc?: ChatDoc
   /** 도우미가 내민 한글 파일들 — 한 답에 여러 개 */
   docs?: ChatDoc[]
+  /** 이 답을 만든 과정 (3.8.6~) — 답 위에 "과정 n단계" 로 접혀 있다 */
+  steps?: WorkStep[]
+}
+
+/** 받는 중인 답 — 받은 글과 지금 하는 일(과정 줄) */
+export interface Live {
+  reqId: string
+  text: string
+  steps: WorkStep[]
 }
 
 /** 이 답의 한글 파일 카드들 (예전 대화의 doc 하나도) */
@@ -56,7 +67,7 @@ interface State {
   /** 연 대화 (새 대화는 첫 마디를 보내기 전까지 여기에만 있다) */
   recs: Record<string, Rec>
   /** 받는 중인 답 — 대화 번호별 */
-  live: Record<string, { reqId: string; text: string }>
+  live: Record<string, Live>
   /** 이 대화에서는 묻지 않고 바로 넣기 (끄거나 새 대화면 다시 묻는다) */
   trust: Record<string, boolean>
   presets: ChatPreset[]
@@ -129,10 +140,22 @@ export async function initChats(): Promise<void> {
     if (!entry) return
     set({ live: { ...state.live, [entry[0]]: { ...entry[1], text: d.text } } })
   })
+  // 과정 줄 — 메인이 일을 하면서 알린다 (자료 찾기 · 파일 싣기 · 모델 고르기 · AI 기다리기 · 받기)
+  window.api.ai.onChatStep((s) => {
+    const entry = Object.entries(state.live).find(([, v]) => v.reqId === s.reqId)
+    if (entry) stepLive(entry[0], s)
+  })
   const [metas, presets] = await Promise.all([window.api.chats.list(), window.api.chats.presets().catch(() => [])])
   set({ loaded: true, metas, presets })
   const last = store.get(CURRENT_KEY)
   if (last && metas.some((m) => m.id === last)) await openChat(last)
+}
+
+/** 받는 중인 답에 과정 줄 하나를 더하거나 바꾼다 */
+function stepLive(id: string, s: WorkStep): void {
+  const cur = state.live[id]
+  if (!cur) return
+  set({ live: { ...state.live, [id]: { ...cur, steps: applyStep(cur.steps, s) } } })
 }
 
 function putRec(rec: Rec): void {
@@ -314,7 +337,7 @@ export interface SendResult {
 
 async function ask(id: string, rec: Rec, ctx: { jobTitle: string; model: ModelChoice | null }): Promise<SendResult> {
   const reqId = uid()
-  set({ live: { ...state.live, [id]: { reqId, text: '' } } })
+  set({ live: { ...state.live, [id]: { reqId, text: '', steps: [] } } })
   const files = formFilesOf(rec)
   let res
   try {
@@ -330,14 +353,16 @@ async function ask(id: string, rec: Rec, ctx: { jobTitle: string; model: ModelCh
   } catch (e) {
     res = { ok: false, answer: '', sources: [], error: e instanceof Error ? e.message : String(e) }
   }
-  const live = { ...state.live }
-  delete live[id]
   // 받는 사이에 대화를 지웠으면 버린다
   const cur = state.recs[id]
   if (!cur) {
+    const live = { ...state.live }
+    delete live[id]
     set({ live })
     return { ok: false }
   }
+  /** 이 답의 과정 줄 — 끝나면 답에 붙여 접어 둔다 */
+  const stepsNow = (): WorkStep[] => state.live[id]?.steps ?? []
   let reply: Msg
   if (!res.ok) {
     reply = { role: 'assistant', content: res.error ?? '답변을 만들지 못했습니다.', error: true }
@@ -349,8 +374,11 @@ async function ask(id: string, rec: Rec, ctx: { jobTitle: string; model: ModelCh
     const lastUser = [...cur.messages].reverse().find((m) => m.role === 'user')?.content ?? ''
     const askedDoc = WANTS_DOC.test(lastUser) && MAKE_VERB.test(lastUser)
     if (!res.stopped && !split.docs.length && !split.actions.length && (askedDoc || CLAIMS_DOC.test(split.text))) {
+      // 다시 받는 요청의 과정 줄은 따로 보이지 않고, 이 한 줄로 갈음한다
+      stepLive(id, { id: 'retry', label: '한글 파일 묶음이 빠져 한 번 더 받는 중', state: 'run' })
+      let gotDocs = false
       try {
-        set({ live: { ...state.live, [id]: { reqId, text: split.text } } })
+        set({ live: { ...state.live, [id]: { ...(state.live[id] ?? { reqId, steps: [] }), text: split.text } } })
         const again = await window.api.ai.chatStream({
           reqId: uid(),
           mode: rec.mode,
@@ -362,23 +390,36 @@ async function ask(id: string, rec: Rec, ctx: { jobTitle: string; model: ModelCh
         })
         if (again.ok) {
           const s2 = splitAnswer(again.answer)
-          if (s2.docs.length) split = { ...s2, text: split.text || s2.text }
+          if (s2.docs.length) {
+            split = { ...s2, text: split.text || s2.text }
+            gotDocs = true
+          }
         }
       } catch {
         // 다시 받기에 실패하면 첫 답대로 둔다
       }
-      delete live[id]
+      stepLive(id, { id: 'retry', label: gotDocs ? '한글 파일 묶음을 다시 받음' : '다시 받아도 한글 파일 묶음이 없어 첫 답대로 둠', state: gotDocs ? 'done' : 'warn' })
     }
     const { text: answer, actions, docs: reqs } = split
     const plan = res.stopped ? [] : buildPlan(actions)
+    if (plan.length) stepLive(id, { id: 'plan', label: '넣을 일감을 정리함', state: 'done', detail: `${plan.length}건 — 누르기 전에는 넣지 않습니다` })
     const docs: ChatDoc[] = []
     if (reqs.length && !res.stopped) {
+      stepLive(id, { id: 'forms', label: '넣어 둔 한글 양식에서 찾는 중', state: 'run' })
       // 방금 넣은 양식도 찾을 수 있게 목록을 새로 읽는다
       const list = await window.api.hwp.list()
       for (const req of reqs) {
         const found = req.form ? findForm(req.form, list, files) : null
         docs.push({ req, ref: found?.ref ?? null, kind: found?.kind ?? null, formName: found?.formName ?? req.form, round: 0 })
       }
+      const asked = docs.filter((d) => d.req.form).length
+      const hit = docs.filter((d) => d.ref).length
+      stepLive(id, {
+        id: 'forms',
+        label: asked ? '넣어 둔 한글 양식에서 찾음' : '양식 없이 만들 한글 파일 준비함',
+        state: asked && hit < asked ? 'warn' : 'done',
+        detail: asked ? `양식 ${asked}개 중 ${hit}개 찾음` : `${docs.length}개 · .hwpx`
+      })
     }
     const empty = !answer && !plan.length && !docs.length && !res.stopped
     reply = {
@@ -395,7 +436,11 @@ async function ask(id: string, rec: Rec, ctx: { jobTitle: string; model: ModelCh
       ...(empty ? { error: true } : {})
     }
   }
+  const steps = reply.error ? failSteps(stepsNow()) : finishSteps(stepsNow())
+  if (steps.length) reply = { ...reply, steps }
   const next: Rec = { ...cur, messages: [...cur.messages, reply], updated: new Date().toISOString() }
+  const live = { ...state.live }
+  delete live[id]
   state = { ...state, live }
   putRec(next)
   const saveErr = await persist(next)

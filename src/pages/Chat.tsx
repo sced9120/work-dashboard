@@ -39,6 +39,7 @@ import { todayStr } from '../lib/util'
 import FormFillCard from '../components/FormFillCard'
 import Markdown from '../components/Markdown'
 import ModelPicker from '../components/ModelPicker'
+import StepList from '../components/StepList'
 import { requestSettingsSection } from '../lib/settingsNav'
 
 interface Props {
@@ -453,7 +454,7 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [rec?.messages.length, live?.text, id])
+  }, [rec?.messages.length, live?.text, live?.steps.length, id])
 
   const toggleWide = (): void => {
     setWide(!wide)
@@ -641,6 +642,7 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
       {m.role === 'assistant' && avatar}
       <div className={`chat-bubble ${m.role} ${m.error ? 'err' : ''}`}>
         {m.role === 'assistant' && who}
+        {m.role === 'assistant' && m.steps && m.steps.length > 0 && <StepList steps={m.steps} done />}
         {m.role === 'assistant' && m.routed && (
           <div className="muted small" style={{ margin: '-2px 0 6px' }} title="자동 모델이 이 답에 고른 모델입니다">
             {m.routed}
@@ -873,6 +875,7 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
                       {avatar}
                       <div className="chat-bubble assistant">
                         {who}
+                        <StepList steps={live.steps} />
                         {liveText(rec, live.text).trim() ? (
                           <div className="chat-md">
                             <Markdown text={liveText(rec, live.text)} />
