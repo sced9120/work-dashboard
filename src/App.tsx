@@ -1,6 +1,6 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { UpdateInfo } from '../shared/types'
-import { ConfirmProvider } from './lib/confirm'
+import { ConfirmProvider, useConfirm } from './lib/confirm'
 import { ToastProvider } from './lib/toast'
 import Onboarding from './pages/Onboarding'
 import Home from './pages/Home'
@@ -26,6 +26,11 @@ import { setBatchNotifier, useBatch } from './lib/batchStore'
 import { setConvertNotifier, useConvert } from './lib/convertStore'
 import { newChat, useChats } from './lib/chatStore'
 import { useToast } from './lib/toast'
+import { PaneActive } from './lib/pane'
+import { parentOf } from './lib/navTree'
+import { closeWorkTab, isTaskPage, openWorkTab, useWorkTabs, TASKS } from './lib/workTabs'
+import UpBar from './components/UpBar'
+import WorkTabBar from './components/WorkTabBar'
 
 /*
  * 자주 쓰지 않는 화면은 열 때 불러온다(3.8.0~) — 켜지는 시간을 줄이려고.
@@ -54,6 +59,7 @@ const PdfEdit = lazy(() => import('./pages/PdfEdit'))
 const Messenger = lazy(() => import('./pages/Messenger'))
 const Homeroom = lazy(() => import('./pages/Homeroom'))
 const Standards = lazy(() => import('./pages/Standards'))
+const MakeHub = lazy(() => import('./pages/MakeHub'))
 const CoursePlan = lazy(() => import('./pages/CoursePlan'))
 const WARM = [() => import('./pages/Seteuk'), () => import('./pages/Chat'), () => import('./pages/Settings'), () => import('./pages/Homeroom'), () => import('./pages/Messenger')]
 function warmPages(): void {
@@ -103,6 +109,8 @@ export type PageId =
   | '세특'
   | '성취기준'
   | '진도계획'
+  /** 3.9.0~ 자료 만들기 · 기록 화면들의 윗자리 (pages/MakeHub) */
+  | '만들기'
 
 function Shell(): JSX.Element {
   const ui = useUiPrefs()
@@ -152,8 +160,48 @@ function Shell(): JSX.Element {
   const [jobTitle, setJobTitle] = useState('')
   const [schoolName, setSchoolName] = useState('')
   const [page, setPageRaw] = useState<PageId>('홈')
+  const ask = useConfirm()
+  const tasks = useWorkTabs()
+  const toastRef = useRef(toast)
+  toastRef.current = toast
+  /** 지금 하는 중인 작업 화면 — 닫거나 밀어내면 안 된다 */
+  const busyRef = useRef<(p: PageId) => boolean>(() => false)
+  busyRef.current = (p) => (p === 'OCR' ? ocrBusy : p === '변환' ? convertBusy : p === '도우미' ? chatBusy : false)
   // 합친 화면(AI 문서 작업실 → 학교 문서 만들기)으로 옛 이름이 와도 새 화면을 연다 (3.8.6~)
-  const setPage = useCallback((p: PageId): void => setPageRaw(pageOf(p)), [])
+  // 작업 화면이면 아래에 작업 탭이 생긴다 (3.9.0~)
+  const setPage = useCallback((p: PageId): void => {
+    const to = pageOf(p)
+    const r = openWorkTab(to, (x) => busyRef.current(x))
+    // 탭이 여덟을 넘으면 오래 안 쓴 것부터 닫는데, 조용히 사라지면 작업을 잃은 줄 알므로 알린다
+    if (r.dropped.length) toastRef.current(`열어 둔 작업이 많아 오래 안 쓴 「${r.dropped.map((d) => TASKS[d]?.label ?? d).join('」 「')}」 탭을 닫았습니다.`, 'ok')
+    else if (r.first && !window.localStorage.getItem('wd_wt_hint')) {
+      try {
+        window.localStorage.setItem('wd_wt_hint', '1')
+      } catch {
+        // 이번 실행 동안만
+      }
+      toastRef.current('작업 화면은 아래 탭에 남습니다. 다른 화면에 다녀와도 하던 것이 그대로예요.', 'ok')
+    }
+    setPageRaw(to)
+  }, [])
+  /** 한 칸 위(윗자리)로 — 방금 있던 곳이 아니라 화면 구조의 위 (lib/navTree.ts) */
+  const goUp = useCallback((): void => {
+    setPageRaw((cur) => parentOf(cur) ?? cur)
+  }, [])
+  /** 작업 탭 닫기 — 뒤에 살려 둔 화면이 사라지니 한 번 묻는다. 지금 보는 탭이면 윗자리로 */
+  const closeTask = useCallback(
+    async (p: PageId): Promise<void> => {
+      const ok = await ask({
+        title: `「${TASKS[p]?.label ?? p}」 작업을 닫을까요?`,
+        body: busyRef.current(p) ? '지금 하는 중입니다. 닫아도 하던 일은 끝까지 진행되지만, 화면에 적어 둔 것은 사라집니다.' : '화면에 적어 두거나 만들던 것이 사라집니다. 저장해 둔 자료는 그대로 있습니다.',
+        okText: '닫기'
+      })
+      if (!ok) return
+      closeWorkTab(p)
+      setPageRaw((cur) => (cur === p ? (parentOf(p) ?? '홈') : cur))
+    },
+    [ask]
+  )
   const [version, setVersion] = useState('')
   const [update, setUpdate] = useState<UpdateInfo | null>(null)
   const [updateHidden, setUpdateHidden] = useState(false)
@@ -242,6 +290,28 @@ function Shell(): JSX.Element {
       setDlProgress(null)
     }
   }, [])
+
+  // 뒤로 가기: Alt+← · 마우스 뒤로 단추 → 방금 있던 곳이 아니라 한 칸 위로 (3.9.0~)
+  useEffect(() => {
+    const typing = (t: EventTarget | null): boolean => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
+    const onKey = (e: KeyboardEvent): void => {
+      const back = (e.altKey && !e.ctrlKey && !e.metaKey && e.key === 'ArrowLeft') || e.key === 'BrowserBack'
+      if (!back || (typing(e.target) && e.key === 'ArrowLeft')) return
+      e.preventDefault()
+      goUp()
+    }
+    const onMouse = (e: MouseEvent): void => {
+      if (e.button !== 3) return
+      e.preventDefault()
+      goUp()
+    }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('mouseup', onMouse)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('mouseup', onMouse)
+    }
+  }, [goUp])
 
   // Ctrl+K 는 어디서든 통합 검색, F1 은 지금 화면 따라 배우기
   useEffect(() => {
@@ -358,40 +428,72 @@ function Shell(): JSX.Element {
     </>
   )
 
-  const pages = (
-    <PageGuard page={page} onHome={() => setPage('홈')}>
-      <Suspense fallback={<PageLoading />}>
-      {page === '홈' && (ui.shell === 'new' ? <TodayBoard jobTitle={jobTitle} onGo={setPage} /> : <Home jobTitle={jobTitle} onGo={setPage} />)}
-      {page === '달력' && <CalendarPage onGo={setPage} />}
-      {page === '시간표' && <Timetable onGo={setPage} />}
-      {page === '로드맵' && <Roadmap />}
-      {page === '워크플로우' && <Workflows onGo={setPage} />}
-      {page === '가이드' && <Guide />}
-      {page === '도움자료' && <HelpDocs onGo={setPage} />}
-      {page === '검색' && <Search jobTitle={jobTitle} onGo={setPage} />}
-      {page === '도우미' && <Chat jobTitle={jobTitle} onGo={setPage} />}
-      {page === '학습' && <Learn jobTitle={jobTitle} onGo={setPage} />}
-      {page === '위원회' && <Committee onGo={setPage} />}
-      {page === '발표' && <Slides onGo={setPage} />}
-      {page === '기한' && <Deadlines />}
-      {page === '일지' && <Journal />}
-      {page === '데이터' && <Data onChanged={reloadProfile} />}
-      {page === '설정' && <Settings onProfileChanged={reloadProfile} />}
-      {page === '도구' && <Tools />}
-      {page === '메모장' && <Memos />}
-      {page === 'OCR' && <Ocr onGo={setPage} />}
-      {page === '변환' && <Convert />}
-      {page === 'PDF편집' && <PdfEdit />}
-      {page === '메신저' && <Messenger onGo={setPage} />}
+  /** 화면 하나를 그린다 — 지금 보는 화면과, 작업 탭으로 뒤에 살려 둔 화면이 같이 쓴다 */
+  const renderPage = (id: PageId): JSX.Element => (
+    <>
+      {id === '홈' && (ui.shell === 'new' ? <TodayBoard jobTitle={jobTitle} onGo={setPage} /> : <Home jobTitle={jobTitle} onGo={setPage} />)}
+      {id === '달력' && <CalendarPage onGo={setPage} />}
+      {id === '시간표' && <Timetable onGo={setPage} />}
+      {id === '로드맵' && <Roadmap />}
+      {id === '워크플로우' && <Workflows onGo={setPage} />}
+      {id === '가이드' && <Guide />}
+      {id === '도움자료' && <HelpDocs onGo={setPage} />}
+      {id === '검색' && <Search jobTitle={jobTitle} onGo={setPage} />}
+      {id === '도우미' && <Chat jobTitle={jobTitle} onGo={setPage} />}
+      {id === '학습' && <Learn jobTitle={jobTitle} onGo={setPage} />}
+      {id === '위원회' && <Committee onGo={setPage} />}
+      {id === '발표' && <Slides onGo={setPage} />}
+      {id === '기한' && <Deadlines />}
+      {id === '일지' && <Journal />}
+      {id === '데이터' && <Data onChanged={reloadProfile} />}
+      {id === '설정' && <Settings onProfileChanged={reloadProfile} />}
+      {id === '도구' && <Tools />}
+      {id === '메모장' && <Memos />}
+      {id === 'OCR' && <Ocr onGo={setPage} />}
+      {id === '변환' && <Convert />}
+      {id === 'PDF편집' && <PdfEdit />}
+      {id === '메신저' && <Messenger onGo={setPage} />}
       {/* 출결 은 담임 안의 칸으로 옮겼다 — 옛 링크 · 위젯이 '출결' 로 와도 출결 칸이 열린다 */}
-      {page === '담임' && <Homeroom onGo={setPage} />}
-      {page === '출결' && <Homeroom onGo={setPage} initial="출결" />}
-      {page === '이번주' && <Week onGo={setPage} />}
-      {page === '세특' && <Seteuk onGo={setPage} />}
-      {page === '성취기준' && <Standards onGo={setPage} />}
-      {page === '진도계획' && <CoursePlan onGo={setPage} />}
-      </Suspense>
-    </PageGuard>
+      {id === '담임' && <Homeroom onGo={setPage} />}
+      {id === '출결' && <Homeroom onGo={setPage} initial="출결" />}
+      {id === '이번주' && <Week onGo={setPage} />}
+      {id === '세특' && <Seteuk onGo={setPage} />}
+      {id === '성취기준' && <Standards onGo={setPage} />}
+      {id === '진도계획' && <CoursePlan onGo={setPage} />}
+      
+      {id === '만들기' && <MakeHub onGo={setPage} />}
+    </>
+  )
+
+  /*
+   * 작업 탭(아래)이 된 화면은 뒤에서 살려 둔다 — 다른 화면에 다녀와도 쓰던 것이 그대로. 안 보이는 것은 숨기고(inert) 글쇠를 받지 않게 한다.
+   * 탭이 아닌 화면은 예전처럼 볼 때만 그린다.
+   */
+  const pages = (
+    <>
+      {!isTaskPage(page) && (
+        <PageGuard page={page} onHome={() => setPage('홈')}>
+          <Suspense fallback={<PageLoading />}>{renderPage(page)}</Suspense>
+        </PageGuard>
+      )}
+      {tasks.map((t) => (
+        <Fragment key={t}>
+          <div className="wt-pane" hidden={t !== page} {...(t !== page ? { inert: '' as unknown as boolean } : {})}>
+            <PaneActive.Provider value={t === page}>
+              <PageGuard page={t} onHome={() => setPage('홈')}>
+                <Suspense fallback={t === page ? <PageLoading /> : null}>{renderPage(t)}</Suspense>
+              </PageGuard>
+            </PaneActive.Provider>
+          </div>
+        </Fragment>
+      ))}
+      {/* 탭에서 닫은 작업 화면을 아직 보고 있는 틈(닫는 순간)에는 그냥 그린다 */}
+      {isTaskPage(page) && !tasks.includes(page) && (
+        <PageGuard page={page} onHome={() => setPage('홈')}>
+          <Suspense fallback={<PageLoading />}>{renderPage(page)}</Suspense>
+        </PageGuard>
+      )}
+    </>
   )
 
   const overlays = (
@@ -444,6 +546,8 @@ function Shell(): JSX.Element {
           feedback={cat.catalog.feedback ?? ''}
           onLearn={() => setLearnHub(true)}
           onFeedback={() => void openFeedback(cat.catalog.feedback)}
+          onCloseTask={(p) => void closeTask(p)}
+          taskBusy={(p) => busyRef.current(p)}
         >
           {banners}
           {pages}
@@ -605,7 +709,10 @@ function Shell(): JSX.Element {
 
       <main className={`main ${page === AI_ITEM.id ? 'main-chat' : ''}`}>
         {banners}
+        {/* 예전 화면에도 한 칸 위로 가는 단추와 아래 작업 탭을 붙인다 (3.9.0~) */}
+        {page !== '홈' && <UpBar page={page} onGo={setPage} />}
         {pages}
+        <WorkTabBar page={page} onGo={setPage} onClose={(p) => void closeTask(p)} busy={(p) => busyRef.current(p)} />
       </main>
     </div>
   )

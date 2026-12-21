@@ -1,0 +1,105 @@
+import { useCallback, useEffect, useState } from 'react'
+import type { LocalSettings } from '../../shared/types'
+import type { SubProvider, SubStatus } from '../../shared/subscription'
+import { SUB_INFO, SUB_PROVIDERS, subOn } from '../../shared/subscription'
+import { useToast } from '../lib/toast'
+
+/**
+ * 설정 → AI 연결의 [구독 로그인] 카드 (3.9.0~).
+ * ChatGPT · Claude · Google 구독을 이미 쓰는 사람이 API 키 없이, 그 서비스의 공식 프로그램에 로그인해 둔 것으로 AI 를 쓴다.
+ * 로그인 정보는 공식 프로그램이 따로 보관한다 — 이 프로그램은 질문과 답만 주고받고 토큰은 보지 않는다.
+ */
+
+const NAME: Record<SubProvider, string> = { openai: 'ChatGPT (OpenAI)', claude: 'Claude', gemini: 'Google Gemini' }
+
+interface Props {
+  local: LocalSettings
+  onChange: (next: LocalSettings) => void
+}
+
+export default function SubLoginCard({ local, onChange }: Props): JSX.Element {
+  const toast = useToast()
+  const [status, setStatus] = useState<Partial<Record<SubProvider, SubStatus | 'loading'>>>({})
+
+  const check = useCallback(async (p: SubProvider): Promise<void> => {
+    setStatus((s) => ({ ...s, [p]: 'loading' }))
+    const st = await window.api.sub.status(p)
+    setStatus((s) => ({ ...s, [p]: st ?? undefined }))
+  }, [])
+
+  // 처음 열 때 세 가지 모두 한 번 본다 (프로그램이 없으면 곧바로 끝난다)
+  useEffect(() => {
+    SUB_PROVIDERS.forEach((p) => void check(p))
+  }, [check])
+
+  const toggle = (p: SubProvider, on: boolean): void => onChange({ ...local, sub_login: { ...(local.sub_login ?? {}), [p]: on } })
+
+  const login = async (p: SubProvider): Promise<void> => {
+    const r = await window.api.sub.login(p)
+    if (!r.ok) toast(r.error ?? '로그인 창을 열지 못했습니다.', 'err')
+    else toast('열린 창에서 로그인을 마친 뒤 [상태 다시 보기] 를 눌러 주세요.', 'ok')
+  }
+
+  return (
+    <div className="field sub-login">
+      <label>구독 로그인 (API 키 없이)</label>
+      <div className="hint" style={{ marginBottom: 8 }}>
+        ChatGPT · Claude · Google AI 구독이 있으면 API 키 없이 그 구독으로 쓸 수 있습니다. 각 회사의 <b>공식 프로그램</b>이 이 컴퓨터에 설치되어 있고 로그인되어 있어야 합니다.
+        로그인 정보는 그 프로그램이 따로 보관하며, 이 프로그램은 질문과 답만 주고받습니다. 글로 묻는 기능에서 쓸 수 있고, 사진 · 스캔 PDF 를 읽는 기능은 API 키가 필요합니다.
+      </div>
+
+      {SUB_PROVIDERS.map((p) => {
+        const info = SUB_INFO[p]
+        const st = status[p]
+        const loading = st === 'loading'
+        const s = st && st !== 'loading' ? st : null
+        const on = subOn(local, p)
+        return (
+          <div key={p} className="sub-row" style={{ border: '1px solid var(--line, #d8dde6)', borderRadius: 10, padding: '10px 12px', marginBottom: 8 }}>
+            <div className="row" style={{ alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0, fontWeight: 600 }}>
+                <input type="checkbox" checked={on} onChange={(e) => toggle(p, e.target.checked)} />
+                {NAME[p]} — {info.plan}으로 쓰기
+              </label>
+              {loading && <span className="badge">확인 중…</span>}
+              {s && !s.installed && <span className="badge">{info.cli} 없음</span>}
+              {s?.installed && s.loggedIn === true && <span className="badge badge-accent">로그인됨</span>}
+              {s?.installed && s.loggedIn === false && <span className="badge">로그인 필요</span>}
+              {s?.installed && s.loggedIn === null && <span className="badge">상태 모름</span>}
+            </div>
+            <div className="hint" style={{ marginTop: 6 }}>
+              {s ? s.detail : loading ? '' : `${info.cli} 상태를 보지 못했습니다.`}
+              {s && !s.installed && (
+                <>
+                  {' '}설치: <code>{info.install}</code>{' '}
+                  <button className="link" onClick={() => void window.api.shell.open(info.installUrl)}>
+                    안내 페이지 ↗
+                  </button>
+                </>
+              )}
+            </div>
+            <div className="row" style={{ marginTop: 6, gap: 6 }}>
+              {s?.installed && (
+                <button className="btn btn-sm" onClick={() => void login(p)}>
+                  {s.loggedIn ? '다른 계정으로 로그인' : '로그인'}
+                </button>
+              )}
+              <button className="btn btn-sm btn-ghost" onClick={() => void check(p)} disabled={loading}>
+                상태 다시 보기
+              </button>
+            </div>
+          </div>
+        )
+      })}
+
+      <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
+        <input type="checkbox" checked={local.sub_use_model === true} onChange={(e) => onChange({ ...local, sub_use_model: e.target.checked })} />
+        아래 [기본 모델] 이름을 그대로 넘기기
+      </label>
+      <div className="hint">
+        끄면(권장) 각 공식 프로그램이 구독에 맞는 모델을 알아서 고릅니다. 켜면 모델 이름이 그 프로그램에 없을 때 오류가 날 수 있습니다.
+        <b> 바꾼 값은 아래 [저장] 을 눌러야 적용됩니다.</b>
+      </div>
+    </div>
+  )
+}

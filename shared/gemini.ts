@@ -27,13 +27,22 @@ export function geminiModeOf(l: { gemini_mode?: string } | null | undefined): Ge
 }
 
 /** 화면에서 쓸 수 있는 Gemini 가 있는가 — 연결 방식마다 보는 칸이 다르다 (화면에는 비밀 값 대신 *_set 표시만 온다) */
-export function geminiReady(l: {
+type GeminiCreds = {
   gemini_mode?: string
   gemini_key?: string
   vertex_project?: string
   vertex_sa_set?: boolean
   vertex_express_key_set?: boolean
-}): boolean {
+  sub_login?: { gemini?: boolean }
+}
+
+/** 글로 묻는 기능에서 쓸 수 있는 Gemini — 구독 로그인(agy)도 된다 */
+export function geminiReady(l: GeminiCreds): boolean {
+  return l.sub_login?.gemini === true || geminiApiReady(l)
+}
+
+/** API 로 부르는 Gemini(키 · Vertex · Express)가 있는가 — 사진 · 스캔을 읽는 기능은 구독 로그인으로 못 하므로 이쪽을 본다 */
+export function geminiApiReady(l: GeminiCreds): boolean {
   const mode = geminiModeOf(l)
   if (mode === 'vertex') return !!l.vertex_sa_set && !!(l.vertex_project ?? '').trim()
   if (mode === 'express') return !!l.vertex_express_key_set

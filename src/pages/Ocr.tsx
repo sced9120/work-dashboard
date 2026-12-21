@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { MdTable } from '../../shared/mdtable'
-import { geminiReady } from '../../shared/gemini'
+import { geminiApiReady as geminiReady } from '../../shared/gemini'
 import { answersToTables, plainCell, proseOf, toTsv } from '../../shared/mdtable'
 import type { OcrProvider } from '../../shared/ocr'
 import { OCR_DEFAULT_MODEL, OCR_MAX_TABS, OCR_OPENAI_MODEL, fmtBytes, ocrProviderOf } from '../../shared/ocr'

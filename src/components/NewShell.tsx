@@ -8,7 +8,10 @@ import type { TabId } from '../lib/nav'
 import AskDock from './AskDock'
 import Icon from './Icon'
 import { OrbitMark } from './Brand'
-import type { IconName } from './Icon'
+import UpBar from './UpBar'
+import WorkTabBar from './WorkTabBar'
+import { MAKE } from '../lib/makeMenu'
+import { isTaskPage, useWorkTabs } from '../lib/workTabs'
 
 /**
  * 새 화면 (설정 → 화면 구성 → 새 화면). 예전 화면과 같은 자료 · 같은 안쪽 화면을 쓰고, 바깥 틀만 다르다.
@@ -18,46 +21,6 @@ import type { IconName } from './Icon'
  *  - 아래 떠 있는 물어보기 바: Enter 는 업무 도우미, 돋보기는 통합 검색 (Ctrl+K 로 커서가 온다)
  * 탭 밖의 화면(만들기 · 도우미 · 검색 · 설정)은 위에 [‹ 돌아가기] 를 달아 어디서 왔는지 돌아갈 수 있게 한다.
  */
-
-interface MakeItem {
-  page: PageId
-  icon: IconName
-  label: string
-  desc: string
-}
-
-const MAKE: { title: string; items: MakeItem[]; always?: boolean }[] = [
-  // 담임 탭을 꺼 둔 사람도 여기서는 늘 열 수 있다
-  {
-    title: '담임',
-    always: true,
-    items: [{ page: '담임', icon: 'class', label: '담임', desc: '학생 명단 · 상담 기록 · 출결 · 학생부 분석' }]
-  },
-  {
-    title: '자료 만들기',
-    items: [
-      { page: '학습', icon: 'inbox', label: '문서로 업무 만들기', desc: '공문 · 계획서를 넣으면 업무로 정리' },
-      { page: '위원회', icon: 'doc', label: '학교 문서 만들기', desc: '제목 · 양식 · 내용만 적으면 AI가 한글 문서로 · 서식 붙임까지' },
-      { page: '발표', icon: 'screen', label: '발표자료 만들기', desc: '연수 · 협의회 슬라이드' },
-      { page: '진도계획', icon: 'bars', label: '교과진도 계획', desc: '학사일정으로 주별 진도표 · 평가 계획' },
-      { page: '성취기준', icon: 'book', label: '성취기준 찾기', desc: '2022 개정 초 · 중 · 고 성취기준' },
-      { page: 'OCR', icon: 'scan', label: '문서 스캔 · 정리', desc: '스캔 · 사진 속 표를 엑셀로' },
-      { page: '변환', icon: 'file', label: 'PDF 변환', desc: '한글 · 오피스 · 사진을 한꺼번에 PDF 로' },
-      { page: 'PDF편집', icon: 'edit', label: 'PDF 편집', desc: '합치기 · 쪽 정리 · 글 · 서명 · 가리기' },
-      { page: '도구', icon: 'grid', label: '도구 모음', desc: '학교에서 자주 쓰는 사이트 · 도구' }
-    ]
-  },
-  {
-    title: '기록',
-    items: [
-      { page: '메신저', icon: 'chat', label: '메신저 정리', desc: '메신저 · 카톡 글에서 할 일 · 출결 뽑기' },
-      { page: '메모장', icon: 'note', label: '자유 메모장', desc: '아무 메모나 적어 두기' },
-      { page: '일지', icon: 'pen', label: '업무 일지', desc: '한 일 · 한 줄 기록' }
-    ]
-  }
-]
-
-const OTHER_LABEL: Partial<Record<PageId, string>> = { 도우미: '업무 도우미', 검색: '통합 검색', 설정: '설정' }
 
 export function tabOf(page: PageId): TabId | null {
   return tabIdOf(page)
@@ -81,6 +44,9 @@ interface Props {
   feedback: string
   onLearn: () => void
   onFeedback: () => void
+  /** 아래 작업 탭 — 닫기 · 하는 중인 탭 표시 */
+  onCloseTask: (p: PageId) => void
+  taskBusy: (p: PageId) => boolean
   children: ReactNode
 }
 
@@ -133,13 +99,10 @@ export default function NewShell(props: Props): JSX.Element {
   useSurface(mainRef, page)
   const makeRef = useRef<HTMLDivElement>(null)
   const makeBtn = useRef<HTMLButtonElement>(null)
-  /** 탭마다 마지막에 본 칸 · 탭 밖 화면에서 돌아갈 곳 */
+  /** 탭마다 마지막에 본 칸 */
   const lastSub = useRef<Partial<Record<TabId, PageId>>>({})
-  const back = useRef<PageId>('홈')
-  if (tab) {
-    lastSub.current[tab] = page
-    back.current = page
-  }
+  if (tab) lastSub.current[tab] = page
+  const hasTasks = useWorkTabs().length > 0
 
   // 만들기 팝업: 바깥을 누르거나 Esc 면 닫고, 열면 첫 항목에 커서
   useEffect(() => {
@@ -170,12 +133,10 @@ export default function NewShell(props: Props): JSX.Element {
 
   const curTab = TABS.find((t) => t.id === tab)
   const subs = curTab ? curTab.subs.filter((s) => s.page === '홈' || isShown(navp, s.page)) : []
-  const makeItem = MAKE.flatMap((g) => g.items).find((m) => m.page === page)
-  const crumb = !tab ? (makeItem ? `만들기 › ${makeItem.label}` : OTHER_LABEL[page] ?? page) : ''
   const showAsk = page !== '도우미' && page !== '검색'
 
   return (
-    <div className="nshell">
+    <div className={`nshell ${hasTasks ? 'has-wt' : ''}`}>
       <header className="ns-top">
         <div className="ns-brand">
           <span className="ns-logo" aria-hidden="true">
@@ -235,6 +196,9 @@ export default function NewShell(props: Props): JSX.Element {
 
         {makeOpen && (
           <div ref={makeRef} className="ns-pop" role="dialog" aria-label="만들기">
+            <button className="link" style={{ margin: '0 0 6px auto', display: 'block' }} onClick={() => go('만들기')}>
+              만들기 화면에서 모두 보기 ›
+            </button>
             {MAKE.map((g) => {
               const items = g.always ? g.items : g.items.filter((m) => isShown(navp, m.page))
               if (!items.length) return null
@@ -273,22 +237,17 @@ export default function NewShell(props: Props): JSX.Element {
           ))}
         </div>
       )}
-      {!tab && (
-        <div className="ns-crumb">
-          <button className="ns-back" onClick={() => go(back.current)}>
-            <Icon name="chevron" size={14} />
-            돌아가기
-          </button>
-          <span>{crumb}</span>
-        </div>
-      )}
+      {/* 탭 밖 화면 — 한 칸 위(윗자리)로 가는 단추와 길 표시줄. 위 탭 화면은 탭과 칸이 그 일을 한다 */}
+      {!tab && <UpBar page={page} onGo={go} />}
 
       <main ref={mainRef} className={`main ns-main ${page === '도우미' ? 'main-chat' : ''} ${showAsk ? 'has-ask' : ''}`}>
         {/* 화면이 바뀔 때마다 새로 그려 들어오는 움직임을 다시 튼다 (오늘 판은 위젯이 제 자리로 펼쳐지는 움직임이 따로 있다) */}
-        <div key={page} className={`ns-page ${page === '홈' || page === '도우미' ? '' : 'ns-enter'}`}>
+        {/* 작업 탭 화면은 뒤에 살려 두므로 화면이 바뀌어도 다시 만들지 않는다(움직임은 포기) */}
+        <div key={isTaskPage(page) ? 'task' : page} className={`ns-page ${page === '홈' || isTaskPage(page) ? '' : 'ns-enter'}`}>
           {props.children}
         </div>
       </main>
+      <WorkTabBar page={page} onGo={go} onClose={props.onCloseTask} busy={props.taskBusy} />
 
       <AskDock page={page} onGo={onGo} jobTitle={props.jobTitle} />
     </div>

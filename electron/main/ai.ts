@@ -29,6 +29,9 @@ import type { Effort, OpenaiRoute, ScoreMeta, ThinkingLevel } from '../../shared
 import { geminiModeOf, isModernGemini } from '../../shared/gemini'
 import { EXAONE_NO_LIST, VERTEX_NO_LIST, listRequestFor, parseModelList } from '../../shared/modelList'
 import { geminiCredential, geminiFetch, geminiMissingText, vertexErrorText } from './vertex'
+import { runSub } from './subscription'
+import type { SubTurn } from './subscription'
+import { subOn, isSubProvider } from '../../shared/subscription'
 import { SETEUK_CHAT_KNOWLEDGE, wantsSeteukKnowledge } from '../../shared/seteukKnowledge'
 import { readSse } from './sse'
 import type { ChatSendTurn, ChatStreamReply, ChatStreamRequest } from '../../shared/chat'
@@ -642,7 +645,16 @@ function concreteDefault(settings: LocalSettings, p: Provider): string {
   return p === 'openai' ? 'gpt-6.1-sol' : p === 'gemini' ? 'gemini-3.8-flash' : d
 }
 
+/** 구독 로그인(공식 프로그램)으로 쓰는 서비스는 키 대신 이 값이 '키' 자리를 채운다 */
+const SUB_KEY = 'cli'
+
+/** 구독 로그인에서 프로그램에 넘길 모델 — 기본은 프로그램이 알아서(구독마다 쓸 수 있는 모델이 달라서) */
+function subModel(settings: LocalSettings, model: string): string {
+  return settings.sub_use_model ? model : ''
+}
+
 function keyFor(settings: LocalSettings, p: Provider): string {
+  if (subOn(settings, p)) return SUB_KEY
   if (p === 'openai') return settings.openai_key
   if (p === 'claude') return settings.claude_key
   if (p === 'exaone') return settings.exaone_key ?? ''
@@ -674,6 +686,10 @@ async function chatModel(
   const choice = resolveChoice(settings, feature, override)
   const key = keyFor(settings, choice.provider)
   if (!key) throw new Error(choice.provider === 'gemini' ? geminiMissingText(settings) : `${PROVIDER_LABEL[choice.provider]} API 키가 설정되지 않았습니다.`)
+  if (key === SUB_KEY && isSubProvider(choice.provider)) {
+    const r = await runSub({ provider: choice.provider, model: subModel(settings, choice.model), system, turns: turns.map((t) => ({ role: t.role, text: t.content })), json, ...(signal ? { signal } : {}) })
+    return r.text
+  }
   if (choice.provider === 'openai') return openaiChat(key, choice.model, system, turns, json, signal ? { signal } : undefined)
   if (choice.provider === 'claude') return claudeChat(key, choice.model, system, turns, json, signal)
   if (choice.provider === 'exaone') return exaoneChat(key, choice.model, system, turns, json, { signal, ...(feature === 'seteuk' ? { effort: 'medium', maxTokens: 12000 } : {}) })
@@ -1766,6 +1782,11 @@ export async function streamChat(
     onText(full)
   }
   try {
+    if (key === SUB_KEY && isSubProvider(choice.provider)) {
+      const sub: SubTurn[] = turns.map((t) => ({ role: t.role, text: t.text, ...(t.files.length ? { dropped: t.files.length } : {}) }))
+      const r = await runSub({ provider: choice.provider, model: subModel(settings, choice.model), system, turns: sub, json: false, signal, onText: seen })
+      return { text: r.text, finish: r.stopped ? 'stopped' : 'stop', stopped: r.stopped }
+    }
     const finish =
       choice.provider === 'openai'
         ? await streamOpenai(key, choice.model, system, turns, temperature, seen, signal, extras)
@@ -1849,7 +1870,7 @@ export async function chatStream(
   let extras: StreamExtras | undefined
   if (isAutoModel(choice.model)) {
     const key = keyFor(settings, choice.provider)
-    if (key && (choice.provider === 'openai' || choice.provider === 'gemini') && choice.model === AUTO_MODELS[choice.provider]) {
+    if (key && key !== SUB_KEY && (choice.provider === 'openai' || choice.provider === 'gemini') && choice.model === AUTO_MODELS[choice.provider]) {
       step({ id: 'route', label: '질문에 알맞은 모델을 고르는 중', state: 'run' })
       try {
         const r = await autoRoute(key, choice.provider, req.history, signal)
@@ -1872,7 +1893,9 @@ export async function chatStream(
 
 ${SETEUK_CHAT_KNOWLEDGE}` : base
   try {
-    const who = `${PROVIDER_LABEL[choice.provider]} ${choice.model}`.trim()
+    // 구독 로그인은 모델을 공식 프로그램이 고르므로(기본), 쓰지도 않는 모델 이름을 적어 오해하게 하지 않는다
+    const viaSub = keyFor(settings, choice.provider) === SUB_KEY
+    const who = viaSub ? `${PROVIDER_LABEL[choice.provider]} 구독 로그인${settings.sub_use_model ? ` ${choice.model}` : ''}` : `${PROVIDER_LABEL[choice.provider]} ${choice.model}`.trim()
     step({ id: 'wait', label: `AI(${who}) 에게 보내고 답을 기다리는 중`, state: 'run', detail: work?.used.length ? `근거 ${work.used.length}건을 함께 보냄` : '' })
     let receiving = false
     const seen: OnText = (full) => {
@@ -1932,6 +1955,10 @@ export async function askStudio(
   const choice = resolveChoice(settings, 'scenario', override)
   const key = keyFor(settings, choice.provider)
   if (!key) throw new Error(choice.provider === 'gemini' ? geminiMissingText(settings) : `${PROVIDER_LABEL[choice.provider]} API 키가 설정되지 않았습니다.`)
+  if (key === SUB_KEY) {
+    if (images.length) throw new Error('구독 로그인으로는 그림을 함께 보내는 기능을 아직 쓸 수 없습니다. 설정 → AI 연결에서 API 키를 넣거나 다른 서비스를 골라 주세요.')
+    return chatModel(settings, 'scenario', override, system, [{ role: 'user', content: user }], false, signal)
+  }
   if (choice.provider === 'exaone' || !images.length) {
     if (choice.provider === 'claude') {
       // 기본 출력 한도(8192)로는 긴 설계도가 잘린다
@@ -2019,6 +2046,7 @@ export async function testConnection(
  * 주소 · 머리글은 shared/modelList.ts 의 listRequestFor (실제 키로 확인하지 못했다 — 미확인). 키는 화면으로 보내지 않는다.
  */
 export async function listModels(settings: LocalSettings, provider: Provider): Promise<{ ok: boolean; models?: string[]; error?: string }> {
+  if (subOn(settings, provider)) return { ok: false, error: '구독 로그인은 모델 목록을 따로 받지 않습니다. 쓸 수 있는 모델은 각 공식 프로그램이 정합니다.' }
   if (provider === 'gemini' && geminiModeOf(settings) !== 'key') return { ok: false, error: VERTEX_NO_LIST }
   const key = (provider === 'gemini' ? settings.gemini_key ?? '' : keyFor(settings, provider)).trim()
   const who = PROVIDER_LABEL[provider]

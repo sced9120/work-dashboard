@@ -1,7 +1,7 @@
 import Icon from './Icon'
 import { useEffect, useMemo, useState } from 'react'
 import type { BatchStudent } from '../../shared/batch'
-import { geminiReady } from '../../shared/gemini'
+import { geminiApiReady as geminiReady } from '../../shared/gemini'
 import { BATCH_DEFAULT_ITEMS, batchTable, lengthOk, seteukLength } from '../../shared/batch'
 import type { BatchOptions, BatchRow } from '../../shared/batch'
 import { planBatchSend, planNewActFromBatch } from '../../shared/batchSend'

@@ -13,6 +13,8 @@ import { diffModels } from '../../shared/modelList'
 import NeisSettings from '../components/NeisSettings'
 import ThemeSettings from '../components/ThemeSettings'
 import ShellSettings from '../components/ShellSettings'
+import SubLoginCard from '../components/SubLoginCard'
+import { subOn } from '../../shared/subscription'
 import MenuSettings from '../components/MenuSettings'
 import FeedbackCard from '../components/FeedbackCard'
 import Icon, { type IconName } from '../components/Icon'
@@ -109,7 +111,7 @@ const SECTIONS: { id: SettingsSection; icon: IconName; label: string; desc: stri
 ]
 
 const keyOf = (l: LocalSettings, p: Provider): string =>
-  p === 'openai' ? l.openai_key : p === 'claude' ? l.claude_key : p === 'exaone' ? l.exaone_key ?? '' : geminiReady(l) ? 'ok' : ''
+  subOn(l, p) ? 'sub' : p === 'openai' ? l.openai_key : p === 'claude' ? l.claude_key : p === 'exaone' ? l.exaone_key ?? '' : geminiReady(l) ? 'ok' : ''
 
 export default function Settings({ onProfileChanged }: Props): JSX.Element {
   const toast = useToast()
@@ -518,6 +520,8 @@ export default function Settings({ onProfileChanged }: Props): JSX.Element {
                   )}
                 </div>
 
+                <SubLoginCard local={local} onChange={setLocal} />
+
                 <div className="field">
                   <label>사용할 서비스</label>
                   <div className="row">
@@ -526,7 +530,7 @@ export default function Settings({ onProfileChanged }: Props): JSX.Element {
                         key={p}
                         className={`btn ${local.provider === p ? 'btn-primary' : ''}`}
                         onClick={() => setLocal({ ...local, provider: p })}
-                        title={keyOf(local, p)?.trim() ? '키를 넣었습니다' : '키를 아직 넣지 않았습니다'}
+                        title={subOn(local, p) ? '구독 로그인으로 씁니다' : keyOf(local, p)?.trim() ? '키를 넣었습니다' : '키를 아직 넣지 않았습니다'}
                       >
                         {PROVIDERS[p].label}
                         {keyOf(local, p)?.trim() ? ' ✓' : ''}

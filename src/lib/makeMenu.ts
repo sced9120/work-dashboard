@@ -1,0 +1,46 @@
+import type { PageId } from '../App'
+import type { IconName } from '../components/Icon'
+
+/**
+ * [만들기] 묶음 — 새 화면의 팝업과 [만들기] 화면(pages/MakeHub)이 함께 쓴다.
+ * 여기 있는 화면의 '상위' 는 [만들기] 화면이다(lib/navTree.ts).
+ */
+export interface MakeItem {
+  page: PageId
+  icon: IconName
+  label: string
+  desc: string
+}
+
+export const MAKE: { title: string; items: MakeItem[]; always?: boolean }[] = [
+  // 담임 탭을 꺼 둔 사람도 여기서는 늘 열 수 있다
+  {
+    title: '담임',
+    always: true,
+    items: [{ page: '담임', icon: 'class', label: '담임', desc: '학생 명단 · 상담 기록 · 출결 · 학생부 분석' }]
+  },
+  {
+    title: '자료 만들기',
+    items: [
+      { page: '학습', icon: 'inbox', label: '문서로 업무 만들기', desc: '공문 · 계획서를 넣으면 업무로 정리' },
+      { page: '위원회', icon: 'doc', label: '학교 문서 만들기', desc: '제목 · 양식 · 내용만 적으면 AI가 한글 문서로 · 서식 붙임까지' },
+      { page: '발표', icon: 'screen', label: '발표자료 만들기', desc: '연수 · 협의회 슬라이드' },
+      { page: '진도계획', icon: 'bars', label: '교과진도 계획', desc: '학사일정으로 주별 진도표 · 평가 계획' },
+      { page: '성취기준', icon: 'book', label: '성취기준 찾기', desc: '2022 개정 초 · 중 · 고 성취기준' },
+      { page: 'OCR', icon: 'scan', label: '문서 스캔 · 정리', desc: '스캔 · 사진 속 표를 엑셀로' },
+      { page: '변환', icon: 'file', label: 'PDF 변환', desc: '한글 · 오피스 · 사진을 한꺼번에 PDF 로' },
+      { page: 'PDF편집', icon: 'edit', label: 'PDF 편집', desc: '합치기 · 쪽 정리 · 글 · 서명 · 가리기' },
+      { page: '도구', icon: 'grid', label: '도구 모음', desc: '학교에서 자주 쓰는 사이트 · 도구' }
+    ]
+  },
+  {
+    title: '기록',
+    items: [
+      { page: '메신저', icon: 'chat', label: '메신저 정리', desc: '메신저 · 카톡 글에서 할 일 · 출결 뽑기' },
+      { page: '메모장', icon: 'note', label: '자유 메모장', desc: '아무 메모나 적어 두기' },
+      { page: '일지', icon: 'pen', label: '업무 일지', desc: '한 일 · 한 줄 기록' }
+    ]
+  }
+]
+
+export const makeItemOf = (page: PageId): MakeItem | undefined => MAKE.flatMap((g) => g.items).find((m) => m.page === page)
