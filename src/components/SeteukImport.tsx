@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { answersToTables } from '../../shared/mdtable'
-import { geminiReady } from '../../shared/gemini'
+import { geminiApiReady as geminiReady } from '../../shared/gemini'
 import { fmtBytes } from '../../shared/ocr'
 import type { OcrAnswer, OcrFile } from '../../shared/ocr'
 import { SETEUK_OCR_NOTE, formToSheet, matchNoteFields, matchNotes, sheetFromPaste, studentLabel } from '../../shared/seteuk'

@@ -33,6 +33,8 @@ import {
   listModels,
   type SlideDraftInput
 } from './ai'
+import { subLogin, subStatus } from './subscription'
+import { isSubProvider } from '../../shared/subscription'
 import { answerToHwpx, fillSlots, gianmunToHwpx, kindOf, readLayout, textToHwpx } from './hwpdoc'
 import { extractRef, formatGianmun, type GianmunDraftRequest } from '../../shared/gianmun'
 import { exportFileName } from '../../shared/answerdoc'
@@ -1112,6 +1114,9 @@ function registerIpc(): void {
       answerFromSources(loadLocalSettings(), args.jobTitle, args.query, args.sources, args.model)
   )
   ipcMain.handle('ai:test', () => testConnection(loadLocalSettings()))
+  /* 구독 로그인 — 공식 프로그램(codex · claude · agy) 상태 보기 · 로그인 창 열기 */
+  ipcMain.handle('sub:status', (_e, p: string) => (isSubProvider(p) ? subStatus(p) : null))
+  ipcMain.handle('sub:login', (_e, p: string) => (isSubProvider(p) ? subLogin(p) : { ok: false, error: '알 수 없는 서비스입니다.' }))
   ipcMain.handle('ai:listModels', (_e, provider: import('../../shared/types').Provider) => listModels(loadLocalSettings(), provider === 'openai' || provider === 'claude' || provider === 'exaone' ? provider : 'gemini'))
   /* ---------- 업무 도우미 · 일반 대화 ---------- */
   /** 받는 중인 답 — 멈추기에 쓴다 */

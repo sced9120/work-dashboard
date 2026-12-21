@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ModelChoice } from '../../../shared/types'
 import { geminiReady } from '../../../shared/gemini'
+import { keyReady } from '../../../shared/subscription'
 import SeteukJobBars from '../../components/SeteukJobBars'
 import {
   COLUMN_SETS,
@@ -102,7 +103,7 @@ export default function SeteukActsView({ c, rosterPanel }: { c: SeteukState; ros
   /* 키가 있는지 — 없으면 [초안 받기] 등은 잠그고 대신 길을 안내한다 (3.7.6~). null 은 아직 읽는 중 */
   const [hasKey, setHasKey] = useState<boolean | null>(null)
   useEffect(() => {
-    void window.api.local.load().then((s) => setHasKey(!!(geminiReady(s) || s.openai_key?.trim() || s.claude_key?.trim() || s.exaone_key?.trim())))
+    void window.api.local.load().then((s) => setHasKey(!!(geminiReady(s) || keyReady(s, 'openai') || keyReady(s, 'claude') || s.exaone_key?.trim())))
   }, [])
   const noKey = hasKey === false
   /** '설문지로 만들기' 를 연 갈래 (다른 갈래로 옮기면 닫힌 것처럼 보인다) */

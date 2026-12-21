@@ -98,6 +98,10 @@ export interface LocalSettings {
   vertex_express_key?: string
   vertex_express_key_set?: boolean
   claude_key: string
+  /** 구독 로그인(3.9.0~) — 서비스별로 API 키 대신 이 PC 의 공식 프로그램(codex · claude · agy)에 로그인해 둔 구독으로 쓴다. 규칙은 shared/subscription.ts */
+  sub_login?: Partial<Record<'openai' | 'claude' | 'gemini', boolean>>
+  /** 구독 로그인에서 설정의 모델 이름을 프로그램에 그대로 넘길지(켜면) — 끄면 프로그램이 알아서 고른다(기본) */
+  sub_use_model?: boolean
   /** LG AI연구원 K-EXAONE (docs.exaone.ai, 무료 · 글만) */
   exaone_key: string
   /** 서비스별 기본 모델. 기능별로 따로 고르지 않았을 때 이 값을 쓴다. */

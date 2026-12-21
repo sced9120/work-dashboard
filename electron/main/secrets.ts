@@ -73,6 +73,8 @@ interface StoredShape {
   claude_model?: string
   exaone_model?: string
   feature_models?: Record<string, { provider?: string; model?: string }>
+  sub_login?: Record<string, unknown>
+  sub_use_model?: boolean
   custom_models?: Record<string, unknown>
   hidden_models?: Record<string, unknown>
   notify_deadlines?: boolean
@@ -84,6 +86,13 @@ interface StoredShape {
   enc?: { openai_key?: string; gemini_key?: string; claude_key?: string; exaone_key?: string; neis_key?: string; gcal_url?: string; relay_url?: string; relay_key?: string; relay_nkey?: string; vertex_sa?: string; vertex_express_key?: string }
   /** 암호화를 못 쓰는 환경일 때만 사용 */
   plain?: { openai_key?: string; gemini_key?: string; claude_key?: string; exaone_key?: string; neis_key?: string; gcal_url?: string; relay_url?: string; relay_key?: string; relay_nkey?: string; vertex_sa?: string; vertex_express_key?: string }
+}
+
+/** 구독 로그인 표시 — 알려진 서비스의 true 만 남긴다 */
+function coerceSubLogin(raw: Record<string, unknown> | undefined): NonNullable<LocalSettings['sub_login']> {
+  const out: NonNullable<LocalSettings['sub_login']> = {}
+  if (raw && typeof raw === 'object') for (const p of ['openai', 'claude', 'gemini'] as const) if (raw[p] === true) out[p] = true
+  return out
 }
 
 function coerceProvider(p: string | undefined): Provider {
@@ -219,6 +228,8 @@ function readLocalSettings(): LocalSettings {
     claude_model: raw.claude_model || DEFAULTS.claude_model,
     exaone_model: raw.exaone_model || DEFAULTS.exaone_model,
     feature_models: coerceFeatureModels(raw.feature_models),
+    sub_login: coerceSubLogin(raw.sub_login),
+    sub_use_model: raw.sub_use_model === true,
     custom_models: coerceModelList(raw.custom_models),
     hidden_models: coerceModelList(raw.hidden_models),
     notify_deadlines: raw.notify_deadlines ?? DEFAULTS.notify_deadlines,
@@ -261,6 +272,8 @@ export function saveLocalSettings(next: LocalSettings): void {
     claude_model: next.claude_model || DEFAULTS.claude_model,
     exaone_model: next.exaone_model || DEFAULTS.exaone_model,
     feature_models: next.feature_models ?? {},
+    sub_login: coerceSubLogin(next.sub_login),
+    sub_use_model: next.sub_use_model === true,
     custom_models: next.custom_models ?? {},
     hidden_models: next.hidden_models ?? {},
     notify_deadlines: next.notify_deadlines,

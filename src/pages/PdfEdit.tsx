@@ -1,3 +1,4 @@
+import { usePaneActive } from '../lib/pane'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PeKind, PeObj, PeOpen, Rot } from '../../shared/pdfedit'
 import { PE_KIND_LABEL, PE_MAX_FILES, PE_MAX_PAGES, moveObj, objToView, resizeObj, viewSize, viewToObj, type Rect } from '../../shared/pdfedit'
@@ -81,7 +82,9 @@ export default function PdfEdit(): JSX.Element {
   const pick = (): void => void window.api.pdfedit.pick().then(take)
 
   // 되돌리기 · 다시 하기 글쇠 (글을 쓰는 칸에서는 그 칸의 되돌리기)
+  const paneActive = usePaneActive()
   useEffect(() => {
+    if (!paneActive) return
     const key = (e: KeyboardEvent): void => {
       if (isTyping(e.target) || !(e.ctrlKey || e.metaKey)) return
       const k = e.key.toLowerCase()
@@ -95,7 +98,7 @@ export default function PdfEdit(): JSX.Element {
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [])
+  }, [paneActive])
 
   const onDrop = (e: React.DragEvent): void => {
     if (!hasFiles(e)) return

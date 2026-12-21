@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DocFull, ModelChoice, SearchHit } from '../../shared/types'
 import { geminiReady } from '../../shared/gemini'
+import { keyReady } from '../../shared/subscription'
 import type { HelpHit } from '../../shared/helpdocs'
 import type { PageId } from '../App'
 import { useToast } from '../lib/toast'
@@ -75,7 +76,7 @@ export default function Search({ jobTitle, onGo }: Props): JSX.Element {
     void (async () => {
       await refreshCount()
       const s = await window.api.local.load()
-      setHasKey(!!(s.openai_key || geminiReady(s) || s.claude_key || s.exaone_key))
+      setHasKey(!!(keyReady(s, 'openai') || geminiReady(s) || keyReady(s, 'claude') || s.exaone_key))
     })()
   }, [refreshCount])
 

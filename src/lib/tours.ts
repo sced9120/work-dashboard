@@ -201,6 +201,15 @@ export const TOURS: Record<PageId, Tour> = {
       { sel: '.main button', text: '기록', exact: true, title: '기록', body: '누르면 아래 목록에 쌓입니다. 지금은 눌러 보지 않아도 됩니다.', optional: true }
     ]
   },
+  만들기: {
+    page: '만들기',
+    intro: '자료 만들기 · 기록 화면을 한곳에서 고르기',
+    steps: [
+      { sel: H1, title: '만들기', body: '문서 · 발표 · 스캔 · PDF 처럼 무언가를 만드는 화면의 윗자리입니다. 안쪽 화면에서 [뒤로] 를 누르면 여기로 돌아옵니다.' },
+      { sel: '.main .make-hub-group', title: '묶음', body: '하는 일에 따라 묶어 두었습니다. 열어 둔 작업에는 ● 표시가 붙습니다.' },
+      { sel: '.wt-bar', title: '아래 작업 탭', body: '작업 화면을 열면 아래에 탭이 생깁니다. 다른 화면에 다녀와도 하던 것이 그대로이고, ×로 닫을 수 있습니다.', optional: true }
+    ]
+  },
   메모장: {
     page: '메모장',
     intro: '아무 글이나 적는 메모 · 주제 없이 그리는 워크플로우',

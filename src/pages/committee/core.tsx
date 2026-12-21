@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { DocField, DocForm } from '../../../shared/docforms'
 import { geminiReady } from '../../../shared/gemini'
+import { keyReady } from '../../../shared/subscription'
 import { CUSTOM_PREFIX, DOC_FORMS, DOC_GROUPS, SLOT_KIND, customId, parseCustomForm } from '../../../shared/docforms'
 import { linkedFormId } from '../../../shared/docmerge'
 import type { HwpForm } from '../../../shared/hwpform'
@@ -191,7 +192,7 @@ export function useCommittee({ onGo }: Props) {
       await loadCustomForms()
       await loadHwp()
       const s = await window.api.local.load()
-      setHasKey(!!(s.openai_key || geminiReady(s) || s.claude_key || s.exaone_key))
+      setHasKey(!!(keyReady(s, 'openai') || geminiReady(s) || keyReady(s, 'claude') || s.exaone_key))
     })()
   }, [loadTemplates, loadCustomForms, loadHwp])
 

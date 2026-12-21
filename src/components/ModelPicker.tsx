@@ -7,6 +7,7 @@ import type {
 } from '../../shared/types'
 import { AUTO_MODELS, addModel, isAutoModel, modelsFor } from '../../shared/types'
 import { geminiReady } from '../../shared/gemini'
+import { keyReady } from '../../shared/subscription'
 
 interface Props {
   feature: AiFeature
@@ -27,8 +28,8 @@ const PROVIDER_LABEL: Record<Provider, string> = {
 
 /** 서비스에 키가 있는지 */
 function hasKey(s: LocalSettings, p: Provider): boolean {
-  if (p === 'openai') return !!s.openai_key
-  if (p === 'claude') return !!s.claude_key
+  if (p === 'openai') return keyReady(s, 'openai')
+  if (p === 'claude') return keyReady(s, 'claude')
   if (p === 'exaone') return !!s.exaone_key
   return geminiReady(s)
 }
