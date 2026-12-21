@@ -27,11 +27,21 @@ global.fetch = async (url) => { throw new Error('바깥으로 나가면 안 됨 
   ok(r.ok && fs.existsSync(out), '엑셀 파일로 저장')
   const wb = new ExcelJS.Workbook()
   await wb.xlsx.readFile(out)
-  ok(wb.worksheets.map((w) => w.name).join(' | ') === '👤 학생명단 ▸교과 | 🗂 활동목록 | 함수 탐구 ▸입력 | 📦 취합 ▸과세특', `시트: ${wb.worksheets.map((w) => w.name).join(' | ')}`)
+  ok(wb.worksheets.map((w) => w.name).join(' | ') === '👤 학생명단 ▸교과 | 🗂 활동목록 | 👁 한명씩 보기 | 함수 탐구 ▸입력 | 📦 취합 ▸과세특', `시트: ${wb.worksheets.map((w) => w.name).join(' | ')}`)
   const rs = wb.getWorksheet('👤 학생명단 ▸교과')
   ok(rs.getRow(2).values.slice(1).join('|') === '반|번호|이름|수업반|학번|학년' && rs.getRow(3).getCell(4).value === '미적분A반' && String(rs.getRow(3).getCell(5).value) === '10101' && !rs.getRow(4).getCell(4).value, '명단 시트 — 수업반 · 학번 칸')
   const ws = wb.getWorksheet('함수 탐구 ▸입력')
   ok(ws.getRow(3).getCell(4).value === '관찰 메모' && ws.getRow(4).getCell(3).value === '가나다' && ws.getRow(4).getCell(4).value === '기울기를 비교함\n발표함' && ws.getRow(4).getCell(6).value === '다듬은 글.', '3행 머리글 · 4행부터 학생 · 줄바꿈 그대로')
+
+  // 최종본 · 바이트는 수식 — 수정본이 있으면 수정본, 없으면 AI 결과 / 바이트는 앱과 같은 셈법
+  const f7 = ws.getRow(4).getCell(7).value
+  const f8 = ws.getRow(4).getCell(8).value
+  ok(ws.getRow(3).getCell(6).value === '수정본' && f7 && /^IF\(F4<>""/.test(f7.formula) && f7.result === '다듬은 글.', '최종본 = 수정본 우선 수식')
+  ok(f8 && /UNICODE/.test(f8.formula) && f8.result === 14 && ws.getCell('B2').value === 600, `바이트 수식 · 한도 칸 (14, 한도 ${ws.getCell('B2').value})`)
+  ok(!ws.getRow(5).getCell(6).value && !ws.getRow(5).getCell(7).value.result && !ws.getRow(5).getCell(8).value.result, '글이 없는 학생은 빈 칸')
+  const vw = wb.getWorksheet('👁 한명씩 보기')
+  ok(vw.getCell('B3').value === '함수 탐구' && vw.getCell('B5').value === '1' && vw.getCell('B3').dataValidation?.type === 'list' && vw.getCell('B9').value.result === '다듬은 글.' && vw.getCell('B7').value.result === '기울기를 비교함\n발표함', '한 명씩 보기 — 활동 · 번호 → 글')
+  if (process.env.KEEP_XLSX) fs.copyFileSync(out, process.env.KEEP_XLSX)
 
   console.log('\n2. 내보낸 파일을 다시 가져오기')
   next.open.push([out])

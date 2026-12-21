@@ -21,40 +21,103 @@ function current(): SeteukData {
 
 /* ---------- 내보내기 ---------- */
 
-const WIDE = new Set(['관찰 메모', 'AI 결과', '최종본', '합본', 'AI 압축결과', '활동 개요'])
+const WIDE = new Set(['관찰 메모', 'AI 결과', '수정본', '최종본', '합본', 'AI 압축결과', '활동 개요'])
+
+/** 한 명씩 보기 시트 — 노란 칸만 입력, 나머지는 수식 */
+function styleViewer(ws: ExcelJS.Worksheet): void {
+  const font = { name: '맑은 고딕', size: 11 }
+  ws.getColumn(1).width = 20
+  ws.getColumn(2).width = 90
+  ws.getColumn(3).width = 4
+  ws.getColumn(4).hidden = true // 계산용 (시트 이름 · 줄 번호 · 한도)
+  ws.getCell('A1').font = { bold: true, name: '맑은 고딕', size: 14 }
+  ws.getCell('A2').font = { name: '맑은 고딕', size: 10, color: { argb: 'FF6B7280' } }
+  const line = { style: 'thin' as const, color: { argb: 'FFD1D5DB' } }
+  for (let r = 3; r <= 12; r++) {
+    const a = ws.getCell(r, 1)
+    const b = ws.getCell(r, 2)
+    a.font = { ...font, bold: true, color: { argb: 'FF111827' } }
+    a.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF3F4F6' } }
+    a.alignment = { vertical: 'top', wrapText: true }
+    b.font = font
+    b.alignment = { vertical: 'top', wrapText: true }
+    a.border = b.border = { top: line, left: line, bottom: line, right: line }
+  }
+  for (const c of ['B3', 'B4', 'B5', 'B11']) ws.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF9C3' } }
+  ws.getCell('B9').font = { ...font, size: 12, bold: true }
+  ws.getCell('B9').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFECFDF5' } }
+  ws.getRow(7).height = 80
+  ws.getRow(8).height = 110
+  ws.getRow(9).height = 150
+  ws.getRow(11).height = 150
+  ws.views = [{ state: 'normal', showGridLines: false }]
+}
 
 export async function gridsToXlsx(grids: Grid[]): Promise<Buffer> {
   const wb = new ExcelJS.Workbook()
   wb.creator = '업무데스크 오르빗'
+  // 수식은 엑셀이 열 때 한 번 다시 계산한다 (내보낸 값은 미리 채워 둠)
+  wb.calcProperties = { fullCalcOnLoad: true }
   const line = { style: 'thin' as const, color: { argb: 'FFE5E7EB' } }
   const border = { top: line, left: line, bottom: line, right: line }
   for (const g of grids) {
     const ws = wb.addWorksheet(g.name)
+    if (g.kind === 'viewer') {
+      g.rows.forEach((values) => ws.addRow(values))
+    }
     // 명단 · 활동목록은 2행, 나머지는 3행이 머리글 (세특 시트와 같은 자리)
     const headAt = g.name.startsWith(XLSX_ROSTER) || g.name === XLSX_ACTS ? 2 : 3
-    g.rows.forEach((values, i) => {
-      const row = ws.addRow(values)
-      const n = i + 1
-      if (n === 1) row.font = { bold: true, name: '맑은 고딕', size: 12 }
-      else if (n === headAt) {
-        row.height = 26
-        row.eachCell((c) => {
-          c.font = { bold: true, color: { argb: 'FFFFFFFF' }, name: '맑은 고딕', size: 10 }
-          c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F2937' } }
-          c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
-          c.border = border
-        })
-      } else if (n > headAt) {
-        row.eachCell({ includeEmpty: true }, (c) => {
-          c.font = { name: '맑은 고딕', size: 10 }
-          c.alignment = { vertical: 'top', wrapText: true }
-          c.border = border
-        })
+    if (g.kind !== 'viewer')
+      g.rows.forEach((values, i) => {
+        const row = ws.addRow(values)
+        const n = i + 1
+        if (n === 1) row.font = { bold: true, name: '맑은 고딕', size: 12 }
+        else if (n === headAt) {
+          row.height = 26
+          row.eachCell((c) => {
+            c.font = { bold: true, color: { argb: 'FFFFFFFF' }, name: '맑은 고딕', size: 10 }
+            c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F2937' } }
+            c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
+            c.border = border
+          })
+        } else if (n > headAt) {
+          row.eachCell({ includeEmpty: true }, (c) => {
+            c.font = { name: '맑은 고딕', size: 10 }
+            c.alignment = { vertical: 'top', wrapText: true }
+            c.border = border
+          })
+        }
+      })
+    // 수식 · 숫자 칸
+    for (const x of g.fx ?? []) {
+      const c = ws.getCell(x.r, x.c)
+      c.value = x.f ? { formula: x.f, result: x.v } : x.v
+    }
+    if (g.kind === 'viewer') {
+      styleViewer(ws)
+    } else {
+      const head = g.rows[headAt - 1] ?? []
+      ws.columns.forEach((c, j) => (c.width = WIDE.has(head[j] ?? '') ? 48 : j < 3 && headAt === 3 ? 8 : j >= 3 && headAt === 3 && !/바이트/.test(head[j] ?? '') ? 40 : 14))
+      ws.views = [{ state: 'frozen', ySplit: headAt, xSplit: headAt === 3 ? 3 : 0 }]
+      if (headAt === 3) {
+        // 2행: 한도 — 숫자 칸
+        ws.getCell('A2').font = { name: '맑은 고딕', size: 9, color: { argb: 'FF6B7280' } }
+        ws.getCell('B2').font = { name: '맑은 고딕', size: 10, bold: true }
+        ws.getCell('B2').alignment = { horizontal: 'left' }
+        // 수정본 칸은 노란 바탕 — 여기에 고쳐 쓴다
+        const at = head.indexOf('수정본')
+        if (at >= 0) {
+          for (let r = headAt + 1; r <= ws.rowCount; r++) ws.getCell(r, at + 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF9C3' } }
+        }
       }
-    })
-    const head = g.rows[headAt - 1] ?? []
-    ws.columns.forEach((c, j) => (c.width = WIDE.has(head[j] ?? '') ? 48 : j < 3 && headAt === 3 ? 8 : j >= 3 && headAt === 3 && !/바이트/.test(head[j] ?? '') ? 40 : 14))
-    ws.views = [{ state: 'frozen', ySplit: headAt, xSplit: headAt === 3 ? 3 : 0 }]
+    }
+    for (const l of g.lists ?? []) ws.getCell(l.cell).dataValidation = { type: 'list', allowBlank: false, formulae: [l.formula] }
+    for (const o of g.over ?? []) {
+      ws.addConditionalFormatting({
+        ref: o.ref,
+        rules: [{ type: 'expression', formulae: [o.formula], priority: 1, style: { font: { bold: true, color: { argb: 'FFB91C1C' } }, fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: 'FFFEE2E2' } } } }]
+      })
+    }
   }
   return Buffer.from(await wb.xlsx.writeBuffer())
 }

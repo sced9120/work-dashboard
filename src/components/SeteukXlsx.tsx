@@ -67,6 +67,10 @@ export default function SeteukXlsx({ onImported, onClose }: Props): JSX.Element 
             <b>내보내기</b> — 명단 · 활동 · 관찰 기록 · AI 초안 · 최종본 · 취합을 엑셀 한 파일로 저장합니다. 다른 PC 의 작성실에서 다시
             읽거나, 열을 복사해 세특 시트의 같은 칸에 붙여 넣을 수 있습니다.
           </p>
+          <p className="small">
+            활동 시트에는 <b>수정본</b>(노란 칸)에 고쳐 쓰면 <b>최종본</b>과 <b>바이트</b> 수식이 바로 따라 바뀌고, 한도를 넘으면 빨갛게 보입니다.
+            <b>👁 한명씩 보기</b> 시트에서는 활동 · 번호만 넣으면 그 학생의 글이 나와 한 명씩 보여 주며 고칠 수 있습니다.
+          </p>
           <p className="note note-warn small">파일에 학생 이름과 글이 그대로 들어갑니다. 개인 PC · 공유 폴더에 둘 때 조심하세요.</p>
           <button className="btn btn-sm" onClick={() => void exportNow()} disabled={busy}>
             엑셀로 내보내기

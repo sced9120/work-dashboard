@@ -12,10 +12,26 @@ import type { SeteukActivity, SeteukAmount, SeteukMode, SeteukRosters, SeteukRow
 import { areasOf, mergedOf, partsOf, sumFinal } from './seteukSum'
 import type { SeteukSum, SeteukSums } from './seteukSum'
 
-/** 시트 한 장 — 이름과 글자 표 */
+/** 수식(또는 숫자) 칸 — r · c 는 1부터. f 가 없으면 숫자 v 를 그대로 넣는다. v 는 엑셀이 다시 계산하기 전에 보이는 값 */
+export interface FxCell {
+  r: number
+  c: number
+  f?: string
+  v: string | number
+}
+
+/** 시트 한 장 — 이름과 글자 표 (+ 내보낼 때만 쓰는 수식 · 목록 · 빨간 표시) */
 export interface Grid {
   name: string
   rows: string[][]
+  /** 수식 칸 — 다시 읽을 때는 rows 의 글자(수식 결과)만 쓴다 */
+  fx?: FxCell[]
+  /** 드롭다운 칸 — cell('B3') 에 formula(목록 범위) */
+  lists?: { cell: string; formula: string }[]
+  /** 조건부 서식 — ref 범위에서 formula 가 참이면 빨갛게 */
+  over?: { ref: string; formula: string }[]
+  /** 'viewer' = 한 명씩 보기 시트 (머리글 줄이 없는 양식 모양) */
+  kind?: 'viewer'
 }
 
 /** 시트 이름 (세특 시트와 같다) */
@@ -23,11 +39,12 @@ export const XLSX_ROSTER = '👤 학생명단'
 export const XLSX_ACTS = '🗂 활동목록'
 export const XLSX_IN = ' ▸입력'
 export const XLSX_SUM = '📦 취합 ▸'
+export const XLSX_VIEW = '👁 한명씩 보기'
 /** 모드별 명단 시트 — '👤 학생명단 ▸교과' */
 export const rosterSheet = (mode: SeteukMode): string => `${XLSX_ROSTER} ▸${SETEUK_MODES.find((m) => m.key === mode)?.name ?? '교과'}`
 
 /** 활동 입력 시트에서 관찰 기록이 아닌 칸 */
-const RESERVED = new Set(['반', '학년-반', '학년', '번호', '이름', '수업반', '학번', '성취수준', '생성', '모델', 'AI결과', '최종본', '바이트', '검증', '합본', '합본바이트', '압축', 'AI압축결과', '예시번호'])
+const RESERVED = new Set(['반', '학년-반', '학년', '번호', '이름', '수업반', '학번', '성취수준', '생성', '모델', 'AI결과', '수정본', '최종본', '바이트', '검증', '합본', '합본바이트', '압축', 'AI압축결과', '예시번호'])
 
 export interface BookAct {
   name: string
@@ -355,13 +372,36 @@ function sheetTitle(raw: string, tail: string, used: Set<string>): string {
   return name
 }
 
+/** 엑셀 열 번호(1부터) → 글자 (1=A) */
+const colName = (n: number): string => {
+  let s = ''
+  for (; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s
+  return s
+}
+
+/**
+ * 칸의 바이트 수식 — 앱의 byteLen 과 같은 셈법(한글 등 128 이상은 3, 나머지 1, 줄바꿈 1).
+ * LENB 는 엑셀의 언어 설정에 따라 값이 달라서 쓰지 않고, 글자 수(LEN) + 128 이상 글자 수 × 2 로 센다.
+ * (SUMPRODUCT 안이라 Ctrl+Shift+Enter 없이 된다. UNICODE 는 엑셀 2013 이상.)
+ */
+export const bytesFx = (ref: string): string =>
+  `IF(LEN(${ref})=0,"",LEN(${ref})+2*SUMPRODUCT(--(UNICODE(MID(${ref},ROW(INDIRECT("1:"&LEN(${ref}))),1))>127)))`
+
+/** 활동 입력 시트 — 머리글(3행) 열 번호 */
+const COL = { note: 4, ai: 5, edit: 6, fin: 7, bytes: 8 }
+/** 활동 입력 시트의 최종본 — 손으로 고친 글(수정본)이 있으면 그것, 없으면 AI 결과 (실패 표시 ⚠ 는 글이 아니다) */
+const finalFx = (n: number): string => `IF(${colName(COL.edit)}${n}<>"",${colName(COL.edit)}${n},IF(LEFT(${colName(COL.ai)}${n},1)="⚠","",${colName(COL.ai)}${n}))`
+
 /**
  * 작성실 자료 → 엑셀 시트들. 세특 시트와 같은 모양이라(3행이 머리글, 4행부터 학생) 다시 읽을 수 있고,
  * 관찰 메모 · AI 결과 · 최종본 열을 세특 시트의 같은 칸에 붙여 넣을 수도 있다.
+ *   · 활동 시트: 'AI 결과'(받은 초안) · '수정본'(손으로 고쳐 쓰는 칸) → '최종본'(수식: 수정본이 있으면 수정본, 없으면 AI 결과)
+ *     · '바이트'(수식)가 최종본을 세고, 2행의 한도를 넘으면 빨갛게 보인다.
+ *   · '👁 한명씩 보기': 활동 · 번호를 고르면 그 학생의 글(최종본)과 고쳐 쓰는 칸 · 바이트가 한 화면에 나온다.
  */
 export function buildBook(data: SeteukData): Grid[] {
   const out: Grid[] = []
-  const used = new Set<string>([XLSX_ACTS])
+  const used = new Set<string>([XLSX_ACTS, XLSX_VIEW])
   for (const m of SETEUK_MODES) {
     if (!data.rosters[m.key].length) continue
     const name = rosterSheet(m.key)
@@ -380,37 +420,103 @@ export function buildBook(data: SeteukData): Grid[] {
       ...data.acts.map((a, i) => [a.name, a.rec, a.subject, String(limitOf(a)), a.amount, a.desc, actSheets[i]])
     ]
   })
+  if (data.acts.length) out.push(viewSheet(data, actSheets))
   data.acts.forEach((a, i) => {
     const rows = data.rows[a.id] ?? {}
+    const limit = limitOf(a)
+    const roster = data.rosters[modeOfRec(a.rec)]
+    const fx: FxCell[] = [{ r: 2, c: 1, v: '한도' }, { r: 2, c: 2, v: limit }]
+    const body = roster.map((s, k) => {
+      const r = rows[s.id] ?? emptyRow()
+      const n = k + 4
+      // 앱의 최종본이 AI 결과와 다르면 손으로 고친 글 — 수정본 칸에 넣어 두어야 최종본 수식이 같은 글을 낸다
+      const edit = r.final.trim() && r.final !== r.ai ? r.final : ''
+      const fin = edit || (/^⚠/.test(r.ai) ? '' : r.ai)
+      fx.push({ r: n, c: COL.fin, f: finalFx(n), v: fin })
+      fx.push({ r: n, c: COL.bytes, f: bytesFx(`${colName(COL.fin)}${n}`), v: fin.trim() ? byteLen(fin) : '' })
+      return [s.cls, s.no, s.name, r.note, r.ai, edit, fin, '']
+    })
+    const last = Math.max(4, body.length + 3)
     out.push({
       name: actSheets[i],
-      rows: [
-        [`${a.name} — ${a.rec} · 한도 ${limitOf(a)}바이트`],
-        [],
-        ['반', '번호', '이름', '관찰 메모', 'AI 결과', '최종본', '바이트'],
-        ...data.rosters[modeOfRec(a.rec)].map((s) => {
-          const r = rows[s.id] ?? emptyRow()
-          return [s.cls, s.no, s.name, r.note, r.ai, r.final, r.final.trim() ? String(byteLen(r.final)) : '']
-        })
-      ]
+      rows: [[`${a.name} — ${a.rec} · 한도 ${limit}바이트`], ['한도', String(limit)], ['반', '번호', '이름', '관찰 메모', 'AI 결과', '수정본', '최종본', '바이트'], ...body],
+      fx,
+      over: [{ ref: `${colName(COL.bytes)}4:${colName(COL.bytes)}${last}`, formula: `AND(ISNUMBER(${colName(COL.bytes)}4),${colName(COL.bytes)}4>$B$2)` }]
     })
   })
   for (const area of areasOf(data.acts)) {
     const sums = data.sums[area.rec.key] ?? {}
+    const n = area.acts.length
+    const cMerged = 4 + n
+    const cFin = 7 + n
+    const fx: FxCell[] = [{ r: 2, c: 1, v: '한도' }, { r: 2, c: 2, v: area.limit }]
+    const body = data.rosters[modeOfRec(area.rec.key)].map((s, k) => {
+      const parts = partsOf(area, data.rows, s.id)
+      const merged = mergedOf(parts)
+      const fin = sumFinal(sums[s.id], merged, area.limit)
+      const r = k + 4
+      fx.push({ r, c: cMerged + 1, f: bytesFx(`${colName(cMerged)}${r}`), v: merged.trim() ? byteLen(merged) : '' })
+      fx.push({ r, c: cFin + 1, f: bytesFx(`${colName(cFin)}${r}`), v: fin.trim() ? byteLen(fin) : '' })
+      return [s.cls, s.no, s.name, ...parts, merged, '', sums[s.id]?.ai ?? '', fin, '']
+    })
+    const last = Math.max(4, body.length + 3)
     out.push({
       name: XLSX_SUM + area.rec.key,
-      rows: [
-        [`${area.rec.name} — 한도 ${area.limit}바이트`],
-        [],
-        ['반', '번호', '이름', ...area.acts.map((a) => a.name), '합본', '합본 바이트', 'AI 압축결과', '최종본', '바이트'],
-        ...data.rosters[modeOfRec(area.rec.key)].map((s) => {
-          const parts = partsOf(area, data.rows, s.id)
-          const merged = mergedOf(parts)
-          const fin = sumFinal(sums[s.id], merged, area.limit)
-          return [s.cls, s.no, s.name, ...parts, merged, merged ? String(byteLen(merged)) : '', sums[s.id]?.ai ?? '', fin, fin.trim() ? String(byteLen(fin)) : '']
-        })
-      ]
+      rows: [[`${area.rec.name} — 한도 ${area.limit}바이트`], ['한도', String(area.limit)], ['반', '번호', '이름', ...area.acts.map((a) => a.name), '합본', '합본 바이트', 'AI 압축결과', '최종본', '바이트'], ...body],
+      fx,
+      over: [cMerged + 1, cFin + 1].map((c) => ({ ref: `${colName(c)}4:${colName(c)}${last}`, formula: `AND(ISNUMBER(${colName(c)}4),${colName(c)}4>$B$2)` }))
     })
   }
   return out
+}
+
+/** '👁 한명씩 보기' — 활동(드롭다운) · 번호(입력)를 바꾸면 그 학생의 글이 나온다. 학생 한 명씩 보여 주며 고칠 때 쓴다. */
+function viewSheet(data: SeteukData, actSheets: string[]): Grid {
+  const first = data.acts[0]
+  const roster = data.rosters[modeOfRec(first.rec)]
+  const st = roster[0]
+  const row = st ? (data.rows[first.id] ?? {})[st.id] ?? emptyRow() : emptyRow()
+  const edit = row.final.trim() && row.final !== row.ai ? row.final : ''
+  const fin = edit || (/^⚠/.test(row.ai) ? '' : row.ai)
+  const limit = limitOf(first)
+  const listLast = Math.max(3, data.acts.length + 2)
+  const Q = '$D$3'
+  const IDX = '$D$4'
+  const miss = '(학생을 찾지 못했어요 — 활동 · 번호를 확인하세요)'
+  const field = (col: string): string => `IF(${IDX}="","${miss}",INDEX(INDIRECT(${Q}&"${col}4:${col}2000"),${IDX})&"")`
+  const lim = '$D$5'
+  const over = (ref: string): string => `${bytesFx(ref)}&" / "&${lim}&"바이트"&IF(${bytesFx(ref)}>${lim},"  ⚠ "&(${bytesFx(ref)}-${lim})&"바이트 넘음","  (남음 "&(${lim}-${bytesFx(ref)})&")")`
+  const fb = fin.trim() ? byteLen(fin) : 0
+  const fx: FxCell[] = [
+    { r: 3, c: 4, f: `"'"&SUBSTITUTE(IFERROR(VLOOKUP(B3,'${XLSX_ACTS}'!$A$3:$G$500,7,FALSE),""),"'","''")&"'!"`, v: `'${actSheets[0]}'!` },
+    { r: 4, c: 4, f: `IFERROR(MATCH(1,INDEX((((INDIRECT(${Q}&"A4:A2000")&""=B4&"")+(B4&""=""))>0)*(INDIRECT(${Q}&"B4:B2000")&""=B5&""),0),0),"")`, v: st ? 1 : '' },
+    { r: 5, c: 4, f: `IFERROR(VALUE(VLOOKUP(B3,'${XLSX_ACTS}'!$A$3:$G$500,4,FALSE)),0)`, v: limit },
+    { r: 6, c: 2, f: field('C'), v: st?.name ?? miss },
+    { r: 7, c: 2, f: field('D'), v: row.note },
+    { r: 8, c: 2, f: field('E'), v: row.ai },
+    { r: 9, c: 2, f: field('G'), v: fin },
+    { r: 10, c: 2, f: `IF(B9="","",${over('B9')})`, v: fin.trim() ? `${fb} / ${limit}바이트  (남음 ${limit - fb})` : '' },
+    { r: 12, c: 2, f: `IF(B11="","",${over('B11')})`, v: '' }
+  ]
+  return {
+    name: XLSX_VIEW,
+    kind: 'viewer',
+    rows: [
+      ['👁 한명씩 보기 — 활동과 번호를 고르면 그 학생의 글이 나옵니다'],
+      ['노란 칸만 입력하세요. 글을 고쳤으면 그 활동 시트의 "수정본" 칸에 붙여 넣으면 최종본 · 바이트에 바로 반영됩니다.'],
+      ['활동', first.name],
+      ['반 (여러 반일 때만)', ''],
+      ['번호', st?.no ?? ''],
+      ['이름', ''],
+      ['관찰 메모', ''],
+      ['AI 결과', ''],
+      ['최종본', ''],
+      ['최종본 바이트', ''],
+      ['✏ 고쳐 쓰기', ''],
+      ['고친 글 바이트', '']
+    ],
+    fx,
+    lists: [{ cell: 'B3', formula: `'${XLSX_ACTS}'!$A$3:$A$${listLast}` }],
+    over: [{ ref: 'B10', formula: 'ISNUMBER(SEARCH("넘음",B10))' }, { ref: 'B12', formula: 'ISNUMBER(SEARCH("넘음",B12))' }]
+  }
 }
