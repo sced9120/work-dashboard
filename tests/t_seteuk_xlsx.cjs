@@ -77,7 +77,8 @@ const data = {
 }
 const grids = X.buildBook(data)
 ok(grids[0].name === '👤 학생명단 ▸교과' && grids[1].name === '👤 학생명단 ▸담임' && grids[2].name === '🗂 활동목록' && grids.every((g) => g.name.length <= 31 && !/[\\/?*[\]:]/.test(g.name)), `시트 이름 — 31자 안 · 못 쓰는 글자 없음: ${grids.map((g) => g.name).join(' | ')}`)
-ok(grids[3].name.endsWith(' ▸입력') && grids[3].rows[2].join('|') === '반|번호|이름|관찰 메모|AI 결과|최종본|바이트' && grids[3].rows[3].join('|') === '1|1|가나다|메모\n둘째 줄|초안.|최종.|7', '활동 시트 — 3행이 머리글, 4행부터 학생')
+const act0 = grids.find((g) => g.name.endsWith(' ▸입력'))
+ok(grids[3].kind === 'viewer' && act0.rows[2].join('|') === '반|번호|이름|관찰 메모|AI 결과|수정본|최종본|바이트' && act0.rows[3].join('|') === '1|1|가나다|메모\n둘째 줄|초안.|최종.|최종.|' && act0.fx.find((x) => x.r === 4 && x.c === 8).v === 7, '활동 시트 — 3행이 머리글, 4행부터 학생 (바이트는 수식)')
 const sumG = grids.find((g) => g.name === '📦 취합 ▸행발')
 ok(sumG && sumG.rows[4][3] === '회의를 진행함.' && sumG.rows[4].includes('회의를 진행함.') && grids.some((g) => g.name === '📦 취합 ▸과세특'), '취합 시트 — 영역마다')
 const back = X.readBook(grids)
@@ -134,6 +135,30 @@ ok(gradeSame.report.newStudents === 0 && gradeSame.data.rosters.subject.length =
 const noGrade = { ...cur, rosters: { subject: [{ id: '3-15', cls: '3', no: '15', name: '서민채' }], club: [], homeroom: [] }, acts: [], rows: {}, sums: {} }
 const gradeFill = X.mergeBook(noGrade, X.readBook([{ name: '👤 학생명단 ▸교과', rows: [['반', '번호', '이름', '수업반', '학번', '학년'], ['3', '15', '서민채', '', '', '1']] }]), {}, newId)
 ok(gradeFill.report.newStudents === 0 && gradeFill.data.rosters.subject.length === 1 && gradeFill.data.rosters.subject[0].grade === '1', '학년 없이 입력해 둔 같은 학생이면 학년만 채움')
+
+console.log('\n바이트 수식 · 한 명씩 보기')
+// 수식의 셈법(글자 수 + 128 이상 글자 수 × 2)이 앱의 byteLen 과 같은 값인지 — 엑셀 없이 같은 식을 자바스크립트로 돌려 본다
+const fxBytes = (t) => t.length + 2 * Array.from({ length: t.length }).reduce((n, _, i) => n + (t.charCodeAt(i) > 127 ? 1 : 0), 0)
+for (const t of ['가나다 abc', '줄\n바꿈 123', '탐구 활동(수학) ·, “따옴표”', '😀 이모지', 'a']) ok(fxBytes(t) === S.byteLen(t), `수식 셈법 = byteLen — ${JSON.stringify(t)} ${S.byteLen(t)}`)
+const bdata = {
+  rosters: { subject: [{ id: '1-1', cls: '1', no: '1', name: '가나다' }, { id: '1-2', cls: '1', no: '2', name: '라마바' }, { id: '1-3', cls: '1', no: '3', name: '사아자' }], club: [], homeroom: [] },
+  acts: [S.newActivity('a1', { name: '탐구', rec: '과세특', subject: '', desc: '', bytes: 300, amount: '보통' })],
+  rows: { a1: { '1-1': { note: 'n', ai: '초안', final: '고친 글' }, '1-2': { note: '', ai: '⚠ 실패', final: '' }, '1-3': { note: '', ai: '그대로', final: '그대로' } } },
+  sums: {}
+}
+const bg = X.buildBook(bdata)
+const sh = bg.find((g) => g.name === '탐구 ▸입력')
+ok(sh.rows[2].join('|') === '반|번호|이름|관찰 메모|AI 결과|수정본|최종본|바이트', '머리글: 수정본 · 최종본 · 바이트')
+ok(sh.rows[3][5] === '고친 글' && sh.rows[3][6] === '고친 글', '앱에서 고친 글은 수정본 칸으로')
+ok(sh.rows[4][5] === '' && sh.rows[4][6] === '', 'AI 실패 표시(⚠)는 최종본이 아님')
+ok(sh.rows[5][5] === '' && sh.rows[5][6] === '그대로', 'AI 결과 그대로면 수정본은 비우고 최종본만')
+const f = (r, c) => sh.fx.find((x) => x.r === r && x.c === c)
+ok(f(4, 7).f.startsWith('IF(F4<>"",F4,') && f(4, 8).f.includes('G4') && f(4, 8).v === S.byteLen('고친 글') && f(6, 8).v === S.byteLen('그대로') && f(5, 8).v === '', '최종본 · 바이트 수식 · 미리 채운 값')
+ok(f(2, 2).v === 300 && sh.over[0].formula.includes('>$B$2'), '한도 숫자 칸 · 넘으면 빨갛게')
+const vw = bg.find((g) => g.kind === 'viewer')
+ok(vw && vw.lists[0].formula.includes('활동목록') && vw.rows[2][1] === '탐구' && vw.rows[4][1] === '1' && vw.fx.find((x) => x.r === 9 && x.c === 2).v === '고친 글', '한 명씩 보기 — 첫 활동 · 첫 학생')
+const rb = X.readBook(bg)
+ok(rb.acts[0].rows['1-1'].final === '고친 글' && rb.acts[0].rows['1-1'].ai === '초안' && !rb.acts[0].rows['1-2'] && rb.acts[0].rows['1-1'].note === 'n', '다시 읽기: 수정본 칸이 관찰 메모로 새지 않음')
 
 console.log(fails ? `\n실패 ${fails}` : '\n모두 통과')
 process.exit(fails ? 1 : 0)
