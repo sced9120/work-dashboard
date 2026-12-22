@@ -467,6 +467,26 @@ export function useSeteuk({ onGo }: { onGo: (p: PageId) => void }) {
     resetView()
   }
 
+  /** 활동 순서 — from 을 to 가 있던 자리로 옮긴다 (이 모드의 활동끼리만. 다른 모드 활동의 자리는 그대로) */
+  const reorderAct = (fromId: string, toId: string): void => {
+    if (fromId === toId) return
+    const list = [...modeActs]
+    const from = list.findIndex((a) => a.id === fromId)
+    const to = list.findIndex((a) => a.id === toId)
+    if (from < 0 || to < 0) return
+    list.splice(to, 0, list.splice(from, 1)[0])
+    const ids = new Set(list.map((a) => a.id))
+    let k = 0
+    changeActs(acts.map((a) => (ids.has(a.id) ? list[k++] : a)), true)
+  }
+  /** 지금 고른 활동을 한 칸 앞(-1) · 뒤(+1)로 */
+  const moveAct = (d: -1 | 1): void => {
+    if (!act) return
+    const i = modeActs.findIndex((a) => a.id === act.id)
+    const to = modeActs[i + d]
+    if (to) reorderAct(act.id, to.id)
+  }
+
   const addAct = async (): Promise<void> => {
     await flush()
     const base = act ?? modeActs[modeActs.length - 1]
@@ -786,7 +806,7 @@ export function useSeteuk({ onGo }: { onGo: (p: PageId) => void }) {
 
   // 체험 안내를 감출지 — 체험 자료를 지웠거나, 체험이 아닌 실제 학생이 명단에 있으면 체험 안내는 필요 없다
   const demoOffNow = demoOff || (loaded && !demo.filled && Object.values(rosters).some((l) => l.length > 0))
-  return { onGo, toast, ask, loaded, setLoaded, rosters, setRosters, acts, setActs, rows, setRows, demo, setDemo, style, setStyle, options, setOptions, config, setConfig, grounding, setGrounding, advising, advice, setAdvice, adviseOne, spelling, spellAll, spell, setSpell, checkSpell, checkSpellAll, spellStop, applySpell, ignoreSpell, mode, setMode, actIds, setActIds, cls, setCls, sel, setSel, focus, setFocus, save, setSave, model, setModel, panel, setPanel, rosterText, setRosterText, rosterGroup, setRosterGroup, cfgOpen, setCfgOpen, makerOpen, setMakerOpen, importOpen, setImportOpen, view, setView, finalOnly, setFinalOnly, rev, setRev, intro, setIntro, demoOff: demoOffNow, job, prog, errors, pending, timer, actsTimer, actsRef, info, students, modeActs, act, limit, cur, reload, flush, setCell, changeActs, patchAct, resetView, switchMode, switchView, togglePanel, parsed, applyRoster, removeGroup, removeStudent, clearRoster, classes, shown, prevRosterText, closeIntro, fillDemo, clearDemo, switchAct, addAct, addFormAct, removeAct, addExample, importNotes, targets, ready, write, saveOptions, checkGround, copyRequest, adoptEmpty, copyFinals, actKey, checks, allOn, toggleAll, toggle, filled, rec, rules, equity, setEquity, compareStudents }
+  return { onGo, toast, ask, loaded, setLoaded, rosters, setRosters, acts, setActs, rows, setRows, demo, setDemo, style, setStyle, options, setOptions, config, setConfig, grounding, setGrounding, advising, advice, setAdvice, adviseOne, spelling, spellAll, spell, setSpell, checkSpell, checkSpellAll, spellStop, applySpell, ignoreSpell, mode, setMode, actIds, setActIds, cls, setCls, sel, setSel, focus, setFocus, save, setSave, model, setModel, panel, setPanel, rosterText, setRosterText, rosterGroup, setRosterGroup, cfgOpen, setCfgOpen, makerOpen, setMakerOpen, importOpen, setImportOpen, view, setView, finalOnly, setFinalOnly, rev, setRev, intro, setIntro, demoOff: demoOffNow, job, prog, errors, pending, timer, actsTimer, actsRef, info, students, modeActs, act, limit, cur, reload, flush, setCell, changeActs, patchAct, resetView, switchMode, switchView, togglePanel, parsed, applyRoster, removeGroup, removeStudent, clearRoster, classes, shown, prevRosterText, closeIntro, fillDemo, clearDemo, switchAct, addAct, addFormAct, removeAct, reorderAct, moveAct, addExample, importNotes, targets, ready, write, saveOptions, checkGround, copyRequest, adoptEmpty, copyFinals, actKey, checks, allOn, toggleAll, toggle, filled, rec, rules, equity, setEquity, compareStudents }
 }
 
 export type SeteukState = ReturnType<typeof useSeteuk>

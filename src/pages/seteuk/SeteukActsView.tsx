@@ -98,7 +98,7 @@ function ColumnsInput({ columns, onChange }: { columns: string[]; onChange: (col
 }
 
 export default function SeteukActsView({ c, rosterPanel }: { c: SeteukState; rosterPanel: ReactNode }): JSX.Element {
-  const { onGo, toast, ask, loaded, setLoaded, rosters, setRosters, acts, setActs, rows, setRows, demo, setDemo, style, setStyle, options, setOptions, config, setConfig, grounding, setGrounding, advising, advice, setAdvice, adviseOne, spelling, spellAll, spell, setSpell, checkSpell, checkSpellAll, spellStop, applySpell, ignoreSpell, mode, setMode, actIds, setActIds, cls, setCls, sel, setSel, focus, setFocus, save, setSave, model, setModel, panel, setPanel, rosterText, setRosterText, rosterGroup, setRosterGroup, cfgOpen, setCfgOpen, makerOpen, setMakerOpen, importOpen, setImportOpen, view, setView, finalOnly, setFinalOnly, rev, setRev, intro, setIntro, job, prog, errors, pending, timer, actsTimer, actsRef, info, students, modeActs, act, limit, cur, reload, flush, setCell, changeActs, patchAct, resetView, switchMode, switchView, togglePanel, parsed, applyRoster, removeGroup, removeStudent, clearRoster, classes, shown, prevRosterText, closeIntro, fillDemo, clearDemo, switchAct, addAct, removeAct, addExample, importNotes, targets, ready, write, saveOptions, checkGround, copyRequest, adoptEmpty, copyFinals, actKey, checks, allOn, toggleAll, toggle, filled, rec, rules, equity, setEquity, compareStudents } = c
+  const { onGo, toast, ask, loaded, setLoaded, rosters, setRosters, acts, setActs, rows, setRows, demo, setDemo, style, setStyle, options, setOptions, config, setConfig, grounding, setGrounding, advising, advice, setAdvice, adviseOne, spelling, spellAll, spell, setSpell, checkSpell, checkSpellAll, spellStop, applySpell, ignoreSpell, mode, setMode, actIds, setActIds, cls, setCls, sel, setSel, focus, setFocus, save, setSave, model, setModel, panel, setPanel, rosterText, setRosterText, rosterGroup, setRosterGroup, cfgOpen, setCfgOpen, makerOpen, setMakerOpen, importOpen, setImportOpen, view, setView, finalOnly, setFinalOnly, rev, setRev, intro, setIntro, job, prog, errors, pending, timer, actsTimer, actsRef, info, students, modeActs, act, limit, cur, reload, flush, setCell, changeActs, patchAct, resetView, switchMode, switchView, togglePanel, parsed, applyRoster, removeGroup, removeStudent, clearRoster, classes, shown, prevRosterText, closeIntro, fillDemo, clearDemo, switchAct, addAct, removeAct, reorderAct, moveAct, addExample, importNotes, targets, ready, write, saveOptions, checkGround, copyRequest, adoptEmpty, copyFinals, actKey, checks, allOn, toggleAll, toggle, filled, rec, rules, equity, setEquity, compareStudents } = c
 
   /* 키가 있는지 — 없으면 [초안 받기] 등은 잠그고 대신 길을 안내한다 (3.7.6~). null 은 아직 읽는 중 */
   const [hasKey, setHasKey] = useState<boolean | null>(null)
@@ -108,6 +108,8 @@ export default function SeteukActsView({ c, rosterPanel }: { c: SeteukState; ros
   const noKey = hasKey === false
   /** '설문지로 만들기' 를 연 갈래 (다른 갈래로 옮기면 닫힌 것처럼 보인다) */
   const [formMaker, setFormMaker] = useState('')
+  const [dragAct, setDragAct] = useState('')
+  const [overAct, setOverAct] = useState('')
   const [stdPick, setStdPick] = useState(false)
   const openDlg = (): void => (setMakerOpen(true), setCfgOpen(false))
   const closeDlg = (): void => (setMakerOpen(false), setCfgOpen(false))
@@ -186,10 +188,48 @@ export default function SeteukActsView({ c, rosterPanel }: { c: SeteukState; ros
             <section className="card stk-top">
               <div className="stk-acts" role="tablist" aria-label="활동">
                 {modeActs.map((a) => (
-                  <button key={a.id} role="tab" aria-selected={a.id === act?.id} className={`tab${a.id === act?.id ? ' active' : ''}`} onClick={() => void switchAct(a.id)}>
+                  <button
+                    key={a.id}
+                    role="tab"
+                    aria-selected={a.id === act?.id}
+                    className={`tab${a.id === act?.id ? ' active' : ''}${dragAct === a.id ? ' dragging' : ''}${overAct === a.id && dragAct !== a.id ? ' drop' : ''}`}
+                    draggable={!job && modeActs.length > 1}
+                    title={modeActs.length > 1 ? '끌어서 순서를 바꿀 수 있습니다' : undefined}
+                    onDragStart={(e) => {
+                      setDragAct(a.id)
+                      e.dataTransfer.effectAllowed = 'move'
+                      e.dataTransfer.setData('text/plain', a.id)
+                    }}
+                    onDragOver={(e) => {
+                      if (!dragAct) return
+                      e.preventDefault()
+                      setOverAct(a.id)
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault()
+                      if (dragAct) reorderAct(dragAct, a.id)
+                      setDragAct('')
+                      setOverAct('')
+                    }}
+                    onDragEnd={() => {
+                      setDragAct('')
+                      setOverAct('')
+                    }}
+                    onClick={() => void switchAct(a.id)}
+                  >
                     {a.name}
                   </button>
                 ))}
+                {act && modeActs.length > 1 && (
+                  <span className="stk-order" role="group" aria-label="활동 순서">
+                    <button className="btn btn-sm btn-ghost" onClick={() => moveAct(-1)} disabled={!!job || modeActs[0]?.id === act.id} title={`「${act.name}」을 앞으로 한 칸 (탭을 끌어서 옮길 수도 있습니다)`} aria-label="앞으로">
+                      ◀
+                    </button>
+                    <button className="btn btn-sm btn-ghost" onClick={() => moveAct(1)} disabled={!!job || modeActs[modeActs.length - 1]?.id === act.id} title={`「${act.name}」을 뒤로 한 칸`} aria-label="뒤로">
+                      ▶
+                    </button>
+                  </span>
+                )}
                 <button className="btn btn-sm" onClick={() => void addAct()} disabled={!!job}>
                   <Icon name="plus" size={14} /> 활동
                 </button>
