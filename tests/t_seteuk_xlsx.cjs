@@ -160,5 +160,21 @@ ok(vw && vw.lists[0].formula.includes('활동목록') && vw.rows[2][1] === '탐�
 const rb = X.readBook(bg)
 ok(rb.acts[0].rows['1-1'].final === '고친 글' && rb.acts[0].rows['1-1'].ai === '초안' && !rb.acts[0].rows['1-2'] && rb.acts[0].rows['1-1'].note === 'n', '다시 읽기: 수정본 칸이 관찰 메모로 새지 않음')
 
+console.log('\n수정본 우선 · 한 명씩 보기에서 고친 글 되가져오기')
+{
+  const g2 = X.buildBook(bdata).map((g) => ({ ...g, rows: g.rows.map((r) => [...r]) }))
+  const a = g2.find((x) => x.name === '탐구 ▸입력')
+  // 다른 프로그램에서 수정본만 고치고 저장(최종본 수식은 다시 계산되지 않아 옛 값 그대로)
+  a.rows[5][5] = '새로 고친 글'
+  const v = g2.find((x) => x.kind === 'viewer')
+  v.rows[4][1] = '3' // 번호 3 → 사아자
+  v.rows[10][1] = '한명씩 보기에서 쓴 글'
+  const b = X.readBook(g2)
+  ok(b.acts[0].rows['1-3'].final === '한명씩 보기에서 쓴 글', '한 명씩 보기의 고쳐 쓰기 → 그 학생 최종본')
+  ok(b.acts[0].rows['1-1'].final === '고친 글', '다른 학생은 그대로')
+  const c = X.readBook(g2.map((x) => (x.kind === 'viewer' ? { ...x, rows: x.rows.map((r, i) => (i === 10 ? ['✏ 고쳐 쓰기', ''] : r)) } : x)))
+  ok(c.acts[0].rows['1-3'].final === '새로 고친 글', '수정본이 최종본(옛 값)보다 우선')
+}
+
 console.log(fails ? `\n실패 ${fails}` : '\n모두 통과')
 process.exit(fails ? 1 : 0)

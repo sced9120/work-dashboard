@@ -48,6 +48,7 @@ import RelayCard from '../components/RelayCard'
 import SeteukStylePanel from '../components/SeteukStyle'
 import SeteukSumView from '../components/SeteukSum'
 import SeteukStudentCheck from '../components/SeteukStudentCheck'
+import SeteukProgress from '../components/SeteukProgress'
 import SeteukXlsx from '../components/SeteukXlsx'
 import { useConfirm } from '../lib/confirm'
 import type { PageId } from '../App'
@@ -160,6 +161,9 @@ export default function Seteuk(props: Props): JSX.Element {
           <button role="radio" aria-checked={view === 'sum'} className={view === 'sum' ? 'on' : ''} onClick={() => void switchView('sum')}>
             취합 · 나이스
           </button>
+          <button role="radio" aria-checked={view === 'progress'} className={view === 'progress' ? 'on' : ''} onClick={() => void switchView('progress')} title="학생 × 활동 표로 관찰 · 초안 · 최종본이 어디까지 됐는지 봅니다">
+            진행 현황
+          </button>
           <button role="radio" aria-checked={view === 'student'} className={view === 'student' ? 'on' : ''} onClick={() => void switchView('student')} title="학생을 한 명씩 골라 최종본을 확인하고 고칩니다">
             학생 개별 확인
           </button>
@@ -250,6 +254,20 @@ export default function Seteuk(props: Props): JSX.Element {
       )}
 
       {view === 'sum' && <SeteukSumView key={`${rev}-${mode}`} students={students} acts={modeActs} rows={rows} />}
+      {view === 'progress' && (
+        <SeteukProgress
+          students={students}
+          acts={modeActs}
+          rows={rows}
+          onOpen={(actId, sid) => {
+            void (async () => {
+              await switchView('acts')
+              await switchAct(actId)
+              setFocus(sid)
+            })()
+          }}
+        />
+      )}
       {view === 'student' && <SeteukStudentCheck key={`${rev}-${mode}`} students={students} acts={modeActs} rows={rows} />}
       {view === 'scan' && (
         <div className="stk-scan">

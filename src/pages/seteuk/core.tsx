@@ -133,7 +133,7 @@ export function useSeteuk({ onGo }: { onGo: (p: PageId) => void }) {
   const [cfgOpen, setCfgOpen] = useState(false)
   const [makerOpen, setMakerOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
-  const [view, setView] = useState<'acts' | 'sum' | 'student' | 'scan'>('acts')
+  const [view, setView] = useState<'acts' | 'sum' | 'student' | 'progress' | 'scan'>('acts')
   /** 표에서 학생 · 최종본만 — 다 쓴 뒤 훑어볼 때 */
   const [finalOnly, setFinalOnly] = useState(false)
   const [rev, setRev] = useState(0)
@@ -277,7 +277,7 @@ export function useSeteuk({ onGo }: { onGo: (p: PageId) => void }) {
     resetView()
   }
 
-  const switchView = async (v: 'acts' | 'sum' | 'student' | 'scan'): Promise<void> => {
+  const switchView = async (v: 'acts' | 'sum' | 'student' | 'progress' | 'scan'): Promise<void> => {
     if (v === view) return
     await flush()
     setImportOpen(false)

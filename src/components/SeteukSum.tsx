@@ -46,6 +46,8 @@ export default function SeteukSumView({ students, acts, rows }: Props): JSX.Elem
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [equity, setEquity] = useState<EquityReport | null>(null)
   const [neis, setNeis] = useState<NeisPreviewReply | null>(null)
+  const [onlyOver, setOnlyOver] = useState(false)
+  const [report, setReport] = useState(false)
   const [neisOpt, setNeisOpt] = useState({ overwrite: false, includeFlagged: false })
 
   const pending = useRef<{ rec: string; patch: SeteukSumPatch } | null>(null)
@@ -136,6 +138,29 @@ export default function SeteukSumView({ students, acts, rows }: Props): JSX.Elem
 
   // 아직 줄여야 하는 학생 — 합본이 한도를 넘는데 한도 안의 최종본이 없다 (이미 줄였거나 다듬은 학생은 빼고)
   const over = lines.filter((l) => l.state === 'over')
+  // 점검 — 최종본의 한도 · 검사 결과를 학생마다 센다
+  const tally = useMemo(() => {
+    const t = { ok: 0, over: [] as typeof lines, short: [] as typeof lines, block: [] as typeof lines, empty: [] as typeof lines }
+    for (const l of lines) {
+      // 합본이 한도를 넘는데 아직 줄이지 못한 학생(최종본 없음)도 '초과'로 센다
+      if (!l.final.trim()) (l.state === 'over' ? t.over : t.empty).push(l)
+      else if (byteLen(l.final) > (area?.limit ?? 0)) t.over.push(l)
+      else if (l.check?.issues.some((x) => x.label === '분량 부족')) t.short.push(l)
+      else if (l.check?.issues.some((x) => x.level === 'block')) t.block.push(l)
+      else t.ok++
+    }
+    return t
+  }, [lines, area])
+  /** 한도를 넘거나 아직 줄이지 못한 학생만 보기 */
+  const visibleLines = onlyOver ? lines.filter((l) => l.state === 'over' || (l.final.trim() && byteLen(l.final) > (area?.limit ?? 0))) : lines
+  const reportText = (): string =>
+    [
+      `${area?.rec.name ?? ''} 바이트 점검 (한도 ${area?.limit ?? 0}바이트) — 통과 ${tally.ok}명 · 한도 초과 ${tally.over.length}명 · 분량 부족 ${tally.short.length}명 · 고칠 곳 ${tally.block.length}명 · 최종본 없음 ${tally.empty.length}명`,
+      ...tally.over.map((l) => `초과: ${studentLabel(l.s)} ${l.s.name} ${byteLen(l.final || l.merged)}바이트 (+${byteLen(l.final || l.merged) - (area?.limit ?? 0)})`),
+      ...tally.short.map((l) => `부족: ${studentLabel(l.s)} ${l.s.name} ${byteLen(l.final)}바이트`),
+      ...tally.block.map((l) => `고칠 곳: ${studentLabel(l.s)} ${l.s.name}`),
+      ...tally.empty.map((l) => `없음: ${studentLabel(l.s)} ${l.s.name}`)
+    ].join('\n')
   const targets = (sel.size ? lines.filter((l) => sel.has(l.s.id) && l.merged) : over).filter((l) => !busyIds.has(l.s.id))
 
   const compress = async (): Promise<void> => {
@@ -267,6 +292,12 @@ export default function SeteukSumView({ students, acts, rows }: Props): JSX.Elem
         <button className="btn btn-primary btn-sm" onClick={() => void compress()} disabled={!targets.length} title="합본을 한도 안으로 줄입니다. 학생을 체크하면 그 학생만, 아니면 한도를 넘는 학생 모두">
           <Icon name="spark" size={14} /> {sel.size ? `고른 ${targets.length}명` : `한도 넘는 ${targets.length}명`} 압축
         </button>
+        <label className="small stk-onlyover" title="한도를 넘는 학생만 표에 남깁니다">
+          <input type="checkbox" checked={onlyOver} onChange={(e) => setOnlyOver(e.target.checked)} /> 한도 넘는 학생만
+        </label>
+        <button className="btn btn-sm" onClick={() => setReport((v) => !v)} aria-expanded={report} title="통과 · 초과 · 부족 · 빈 칸을 한 번에 세어 보여 줍니다">
+          바이트 점검
+        </button>
         <button className="btn btn-sm" onClick={runEquity} title="같은 문장 · 분량 차이 · 빈 학생을 이 화면 안에서 견줍니다(AI 로 보내지 않음)">
           학생 간 점검
         </button>
@@ -279,6 +310,61 @@ export default function SeteukSumView({ students, acts, rows }: Props): JSX.Elem
       </div>
 
       <SeteukJobBars kind="compress" />
+
+      {report && (
+        <div className="stk-panel">
+          <div className="stk-import-head">
+            <b>바이트 점검</b>
+            <span className="small muted">
+              {area.rec.name} · 한도 {area.limit}바이트 · 학생 {lines.length}명
+            </span>
+            <span className="spacer" />
+            <button
+              className="btn btn-sm"
+              onClick={() => {
+                void navigator.clipboard.writeText(reportText())
+                toast('점검 결과를 복사했습니다')
+              }}
+            >
+              결과 복사
+            </button>
+            <button className="btn btn-sm btn-ghost" onClick={() => setReport(false)}>
+              닫기
+            </button>
+          </div>
+          <p className="small">
+            <span className="stk-badge ok">통과 {tally.ok}</span> <span className={`stk-badge ${tally.over.length ? 'block' : 'ok'}`}>한도 초과 {tally.over.length}</span>{' '}
+            <span className={`stk-badge ${tally.short.length ? 'check' : 'ok'}`}>분량 부족 {tally.short.length}</span> <span className={`stk-badge ${tally.block.length ? 'block' : 'ok'}`}>고칠 곳 {tally.block.length}</span>{' '}
+            <span className={`stk-badge ${tally.empty.length ? 'check' : 'ok'}`}>최종본 없음 {tally.empty.length}</span>
+          </p>
+          {tally.over.length + tally.short.length + tally.block.length + tally.empty.length === 0 ? (
+            <p className="note note-ok small">모든 학생이 한도 안이고 검사를 통과했습니다.</p>
+          ) : (
+            <ul className="stk-found-list small">
+              {tally.over.map((l) => (
+                <li key={`o${l.s.id}`}>
+                  <b>초과</b> {l.s.name} <span className="muted">{studentLabel(l.s)}</span> — {byteLen(l.final || l.merged)}바이트 {!l.final.trim() && <span className="muted">(합본 · 아직 줄이지 않음)</span>} <span className="stk-over">(+{byteLen(l.final || l.merged) - area.limit})</span>
+                </li>
+              ))}
+              {tally.short.map((l) => (
+                <li key={`s${l.s.id}`}>
+                  <b>부족</b> {l.s.name} <span className="muted">{studentLabel(l.s)}</span> — {byteLen(l.final)}바이트
+                </li>
+              ))}
+              {tally.block.map((l) => (
+                <li key={`b${l.s.id}`}>
+                  <b>고칠 곳</b> {l.s.name} <span className="muted">{studentLabel(l.s)}</span> — {l.check?.issues.filter((x) => x.level === 'block').map((x) => x.label).join(', ')}
+                </li>
+              ))}
+              {tally.empty.map((l) => (
+                <li key={`e${l.s.id}`}>
+                  <b>없음</b> {l.s.name} <span className="muted">{studentLabel(l.s)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {equity && (
         <div className="stk-panel">
@@ -414,7 +500,7 @@ export default function SeteukSumView({ students, acts, rows }: Props): JSX.Elem
             </tr>
           </thead>
           <tbody>
-            {lines.map((l) => {
+            {visibleLines.map((l) => {
               const id = l.s.id
               const on = focus === id
               const badge = l.check ? checkBadge(l.check) : null

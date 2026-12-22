@@ -9678,3 +9678,82 @@ body {
   display: inline-flex;
   gap: 2px;
 }
+
+/* 진행 현황 */
+.stk-pg {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.stk-pg-sum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.stk-pg-bar {
+  flex: 1 1 240px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.stk-pg-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.stk-pg-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.stk-pg-legend span {
+  margin-left: 10px;
+}
+.stk-pg-table th,
+.stk-pg-table td {
+  text-align: center;
+}
+.stk-pg-table .c-who {
+  text-align: left;
+  white-space: nowrap;
+}
+.stk-pg-act {
+  display: block;
+  max-width: 9em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stk-pg-btn {
+  width: 34px;
+  height: 30px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 15px;
+  cursor: pointer;
+}
+.stk-pg-btn:hover {
+  border-color: var(--accent);
+}
+.pg-final {
+  color: #15803d;
+}
+.pg-draft {
+  color: #b45309;
+}
+.pg-note {
+  color: #6b7280;
+}
+.pg-none {
+  color: #b91c1c;
+}
+.stk-pg-btn.pg-none {
+  background: #fef2f2;
+}
+.stk-pg-btn.pg-final {
+  background: #f0fdf4;
+}
