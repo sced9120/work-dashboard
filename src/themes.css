@@ -9666,3 +9666,15 @@ body {
   color: #b91c1c;
   font-weight: 700;
 }
+
+/* 활동 순서 — 탭을 끌어 옮기기 · ◀ ▶ */
+.stk-acts .tab.dragging {
+  opacity: 0.45;
+}
+.stk-acts .tab.drop {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.stk-acts .stk-order {
+  display: inline-flex;
+  gap: 2px;
+}
