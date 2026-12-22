@@ -9555,3 +9555,114 @@ body {
   .wt-x:active,
   .ns-back:active { transform: none; }
 }
+
+/* 세특 작성실 — 보기 탭(활동별 작성 · 취합 · 학생 개별 확인 · 문서 스캔)을 테두리로 또렷하게 */
+.stk-bar .stk-view {
+  gap: 6px;
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+}
+.stk-bar .stk-view button {
+  flex: none;
+  padding: 8px 16px;
+  border: 2px solid var(--border-strong, var(--border));
+  border-radius: 10px;
+  background: var(--surface, transparent);
+  color: var(--text, inherit);
+  font-size: 13px;
+  font-weight: 600;
+}
+.stk-bar .stk-view button:hover {
+  border-color: var(--accent);
+}
+.stk-bar .stk-view button.on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+/* 학생 개별 확인 */
+.stk-sc {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.stk-sc-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.stk-sc-pick label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.stk-sc-pick select {
+  min-width: 150px;
+  padding: 6px 8px;
+}
+.stk-sc-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+@media (max-width: 800px) {
+  .stk-sc-cols {
+    grid-template-columns: 1fr;
+  }
+}
+.stk-sc-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.stk-sc-label {
+  font-weight: 700;
+  font-size: 13px;
+}
+.stk-sc-label small {
+  font-weight: 400;
+  color: var(--muted);
+}
+.stk-sc-text {
+  width: 100%;
+  min-height: 260px;
+  padding: 10px;
+  border: 2px solid var(--border-strong, var(--border));
+  border-radius: 10px;
+  font: inherit;
+  font-size: calc(14px * var(--stk-fs, 1));
+  line-height: 1.7;
+  resize: vertical;
+  box-sizing: border-box;
+}
+.stk-sc-text.ro {
+  background: var(--surface-3);
+  color: var(--muted);
+}
+.stk-sc-text:not(.ro):focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.stk-sc-btns {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.stk-sc-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.stk-sc-bytes.over {
+  color: #b91c1c;
+  font-weight: 700;
+}

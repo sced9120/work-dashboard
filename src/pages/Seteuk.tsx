@@ -47,6 +47,7 @@ import SeteukPromptMaker from '../components/SeteukPromptMaker'
 import RelayCard from '../components/RelayCard'
 import SeteukStylePanel from '../components/SeteukStyle'
 import SeteukSumView from '../components/SeteukSum'
+import SeteukStudentCheck from '../components/SeteukStudentCheck'
 import SeteukXlsx from '../components/SeteukXlsx'
 import { useConfirm } from '../lib/confirm'
 import type { PageId } from '../App'
@@ -83,6 +84,8 @@ export default function Seteuk(props: Props): JSX.Element {
   const DEMO_BLOCKED = demo.filled ? '체험 자료가 이미 들어 있습니다 — [체험 자료 지우기]로 지울 수 있습니다' : '명단에 학생이 있어 체험 자료를 넣을 수 없습니다 — 체험하려면 명단을 비우세요'
 
   if (!loaded) return <></>
+  /** 학생 개별 확인 — 모델 선택 · 패널 같은 부수 기능은 모두 감춘다 */
+  const solo = view === 'student'
 
   const rosterPanel = <SeteukRosterPanel c={c} />
 
@@ -93,7 +96,7 @@ export default function Seteuk(props: Props): JSX.Element {
         <p>관찰한 것을 적으면 AI 가 초안을 쓰고, 선생님이 다듬어 최종본으로 둡니다. 학생 이름은 AI 에 보내지 않습니다.</p>
       </div>
 
-      {intro && !c.demoOff && (
+      {!solo && intro && !c.demoOff && (
         <section className="card stk-intro">
           <div className="card-title">처음이시면</div>
           <ol>
@@ -126,7 +129,7 @@ export default function Seteuk(props: Props): JSX.Element {
         </section>
       )}
 
-      {demo.filled && (
+      {!solo && demo.filled && (
         <div className="note note-info small stk-demo">
           <span>
             <b>체험 자료</b>가 들어 있습니다. 학생과 글은 모두 지어낸 것입니다. 교과의 윤바다 초안에는 일부러 고칠 곳을 넣었고, 강하늘은
@@ -157,12 +160,15 @@ export default function Seteuk(props: Props): JSX.Element {
           <button role="radio" aria-checked={view === 'sum'} className={view === 'sum' ? 'on' : ''} onClick={() => void switchView('sum')}>
             취합 · 나이스
           </button>
+          <button role="radio" aria-checked={view === 'student'} className={view === 'student' ? 'on' : ''} onClick={() => void switchView('student')} title="학생을 한 명씩 골라 최종본을 확인하고 고칩니다">
+            학생 개별 확인
+          </button>
           <button role="radio" aria-checked={view === 'scan'} className={view === 'scan' ? 'on' : ''} onClick={() => void switchView('scan')} title="스캔 · 사진 속 표를 글자 그대로 읽어 엑셀로 · 폴더째 학생별 정리">
             <Icon name="scan" size={14} /> 문서 스캔 · 정리
           </button>
         </div>
         <span className="spacer" />
-        {!c.demoOff && (
+        {!solo && !c.demoOff && (
           <button
             className="btn btn-sm btn-ghost"
             onClick={() => void fillDemo()}
@@ -172,6 +178,8 @@ export default function Seteuk(props: Props): JSX.Element {
             체험 자료로 먼저 보기
           </button>
         )}
+        {!solo && (
+          <>
         <div className="stk-fs" role="group" aria-label="글씨 크기">
           <button type="button" className="btn btn-sm btn-ghost" onClick={() => setFs(fs - 1)} disabled={fs <= 0} aria-label="글씨 작게" title="표의 글씨를 한 단계 줄입니다">
             가<small>−</small>
@@ -201,10 +209,12 @@ export default function Seteuk(props: Props): JSX.Element {
         <button className="btn btn-sm" onClick={() => void togglePanel('roster')} aria-expanded={panel === 'roster'} disabled={!!job}>
           {students.length ? `명단 ${students.length}명` : '명단 넣기'}
         </button>
+          </>
+        )}
       </div>
 
-      {panel === 'roster' && <section className="card stk-side">{rosterPanel}</section>}
-      {panel === 'phone' && (
+      {!solo && panel === 'roster' && <section className="card stk-side">{rosterPanel}</section>}
+      {!solo && panel === 'phone' && (
         <RelayCard
           tab="obs"
           title="폰으로 수업 관찰"
@@ -220,9 +230,9 @@ export default function Seteuk(props: Props): JSX.Element {
           }
         />
       )}
-      {panel === 'xlsx' && <SeteukXlsx onImported={() => void reload()} onClose={() => setPanel('')} />}
-      {panel === 'style' && <SeteukStylePanel style={style} model={model} onChange={setStyle} onClose={() => setPanel('')} />}
-      {panel === 'rules' && (
+      {!solo && panel === 'xlsx' && <SeteukXlsx onImported={() => void reload()} onClose={() => setPanel('')} />}
+      {!solo && panel === 'style' && <SeteukStylePanel style={style} model={model} onChange={setStyle} onClose={() => setPanel('')} />}
+      {!solo && panel === 'rules' && (
         <SeteukRules
           config={config}
           preview={rules}
@@ -240,6 +250,7 @@ export default function Seteuk(props: Props): JSX.Element {
       )}
 
       {view === 'sum' && <SeteukSumView key={`${rev}-${mode}`} students={students} acts={modeActs} rows={rows} />}
+      {view === 'student' && <SeteukStudentCheck key={`${rev}-${mode}`} students={students} acts={modeActs} rows={rows} />}
       {view === 'scan' && (
         <div className="stk-scan">
           <div className="stk-scan-head">
@@ -252,7 +263,7 @@ export default function Seteuk(props: Props): JSX.Element {
         </div>
       )}
 
-      <SeteukActsView c={c} rosterPanel={rosterPanel} />
+      {!solo && <SeteukActsView c={c} rosterPanel={rosterPanel} />}
     </>
   )
 }
