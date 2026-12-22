@@ -220,6 +220,7 @@ export function readBook(grids: Grid[]): SeteukBook {
     const inputs = h.head.map((x, i) => i).filter((i) => h.head[i] && !RESERVED.has(h.head[i]))
     const iAi = h.head.indexOf('AI결과')
     const iFin = h.head.indexOf('최종본')
+    const iEdit = h.head.indexOf('수정본')
     const rows: SeteukRows = {}
     const nth = counter()
     for (const r of g.rows.slice(h.at + 1)) {
@@ -228,10 +229,27 @@ export function readBook(grids: Grid[]): SeteukBook {
       const id = add(mode, w, nth(w))
       const parts = inputs.map((i) => ({ h: String(g.rows[h.at][i] ?? '').trim(), v: cell(r, i) })).filter((p) => p.v)
       const note = parts.length <= 1 && inputs.length <= 1 ? (parts[0]?.v ?? '') : parts.map((p) => `${p.h}: ${p.v}`).join('\n')
-      const row: SeteukRow = { note, ai: aiText(cell(r, iAi)), final: cell(r, iFin) }
+      // 수정본(손으로 고친 글)이 있으면 그것이 최종본 — 최종본 수식이 다시 계산되지 않은 파일(다른 프로그램으로 저장)도 고친 글이 살아 있게
+      const row: SeteukRow = { note, ai: aiText(cell(r, iAi)), final: cell(r, iEdit) || cell(r, iFin) }
       if (row.note || row.ai || row.final) rows[id] = row
     }
     acts.push({ name, rec, subject: m.subject ?? '', desc: m.desc ?? '', bytes: m.bytes ?? 0, amount: m.amount ?? '보통', rows })
+  }
+
+  // 👁 한명씩 보기 — 거기서 '고쳐 쓰기' 칸에 쓴 글은 그 활동 · 그 학생의 최종본으로
+  const view = grids.find((g) => g.name.trim() === XLSX_VIEW)
+  if (view) {
+    const at = (r: number, c: number): string => cell(view.rows[r - 1], c)
+    const actName = at(3, 1)
+    const text = String(view.rows[10]?.[1] ?? '').replace(/\r\n?/g, '\n').trim()
+    const act = acts.find((a) => a.name === actName)
+    if (act && text) {
+      const no = cleanNo(at(5, 1))
+      const cls = at(4, 1) ? cleanCls(at(4, 1)) : ''
+      const mode = modeOfRec(act.rec)
+      const hits = rosters[mode].filter((s) => s.no === no && (!cls || s.cls === cls))
+      if (hits.length === 1) act.rows[hits[0].id] = { ...(act.rows[hits[0].id] ?? emptyRow()), final: text }
+    }
   }
 
   const sums: Record<string, SeteukSums> = {}
@@ -503,7 +521,7 @@ function viewSheet(data: SeteukData, actSheets: string[]): Grid {
     kind: 'viewer',
     rows: [
       ['👁 한명씩 보기 — 활동과 번호를 고르면 그 학생의 글이 나옵니다'],
-      ['노란 칸만 입력하세요. 글을 고쳤으면 그 활동 시트의 "수정본" 칸에 붙여 넣으면 최종본 · 바이트에 바로 반영됩니다.'],
+      ['노란 칸만 입력하세요. "고쳐 쓰기"에 쓴 글은 작성실로 가져올 때 그 학생의 최종본이 됩니다(또는 활동 시트의 "수정본" 칸에 붙여 넣으면 최종본 · 바이트에 바로 반영).'],
       ['활동', first.name],
       ['반 (여러 반일 때만)', ''],
       ['번호', st?.no ?? ''],
