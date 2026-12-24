@@ -2,6 +2,7 @@
  * 학교 문서 만들기 — 화면 틀. 상태 · 동작은 committee/core.tsx 의 useCommittee, 화면 조각은 committee/*.tsx
  * 3.8.6~ AI 문서 작업실과 합쳤다: 문서를 고르면 작업 화면(committee/CommitteeWorkspace.tsx)이 열린다.
  */
+import { openTask } from '../lib/dueSteps'
 import { useCommittee } from './committee/core'
 import CommitteePick from './committee/CommitteePick'
 import CommitteeFormEditor from './committee/CommitteeFormEditor'
@@ -15,7 +16,7 @@ type Props = Parameters<typeof useCommittee>[0]
 
 export default function Committee(props: Props): JSX.Element {
   const c = useCommittee(props)
-  const { onGo, mode, setMode, templates, hwpForms, work } = c
+  const { onGo, mode, setMode, templates, hwpForms, work, link, unlink } = c
   return (
     <>
       <div className="page-head">
@@ -49,6 +50,20 @@ export default function Committee(props: Props): JSX.Element {
           도우미와 대화로 만들기
         </button>
       </div>
+
+      {mode === '만들기' && link && (
+        <div className="note note-info moved-note" style={{ marginBottom: 14 }}>
+          <span>
+            「{link.taskTitle}」 업무의 <b>{link.stepTitle}</b> 단계에서 만드는 문서입니다. 저장하면 그 업무의 자료로 붙습니다.
+          </span>
+          <button className="btn btn-sm" onClick={() => openTask(onGo, link.taskId)}>
+            업무로 돌아가기
+          </button>
+          <button className="btn btn-sm btn-ghost" title="이 업무와 상관없는 문서를 만들 때" onClick={() => void unlink()}>
+            잇지 않기
+          </button>
+        </div>
+      )}
 
       {/* ══════════ 문서 만들기 — 고르기 ══════════ */}
       <CommitteePick c={c} />

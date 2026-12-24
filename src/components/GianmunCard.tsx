@@ -9,6 +9,8 @@ interface Props {
   docId: number
   /** 화면에 보일 공문 이름 */
   docName?: string
+  /** 업무의 단계에서 왔을 때 — 만들 문서 제목 · 알맞은 종류 · 추가로 쓸 내용의 첫 값 */
+  start?: { title: string; kind: GianmunKindId; extra: string }
   onClose?: () => void
   /** 한글 파일로 저장한 뒤 — 저장한 자리 */
   onSaved?: (path: string) => void
@@ -18,11 +20,11 @@ interface Props {
  * 받은 공문으로 기안문 쓰기 — 보관된 공문 한 건을 근거로 AI 가 기안문 초안을 쓴다.
  * 공문 속 이름 · 연락처는 가린 채 보낸다.
  */
-export default function GianmunCard({ docId, docName, onClose, onSaved }: Props): JSX.Element {
+export default function GianmunCard({ docId, docName, start, onClose, onSaved }: Props): JSX.Element {
   const toast = useToast()
-  const [kind, setKind] = useState<GianmunKindId>('reply')
+  const [kind, setKind] = useState<GianmunKindId>(start?.kind ?? 'reply')
   const [ref, setRef] = useState<GianmunRef>(EMPTY_REF)
-  const [extra, setExtra] = useState('')
+  const [extra, setExtra] = useState(start ? `기안문 제목: ${start.title}\n${start.extra}` : '')
   const [model, setModel] = useState<ModelChoice | null>(null)
   const [busy, setBusy] = useState(false)
   const [text, setText] = useState('')
@@ -120,7 +122,7 @@ export default function GianmunCard({ docId, docName, onClose, onSaved }: Props)
       <div className="field">
         <label>추가로 쓸 내용 (일정 · 예산 · 대상 등 — 적지 않은 것은 ○○ 로 비워 둡니다)</label>
         <textarea
-          rows={3}
+          rows={start ? 6 : 3}
           value={extra}
           onChange={(e) => setExtra(e.target.value)}
           placeholder="예: 4월 둘째 주 수요일, 3학년 전체, 예산 없음"

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Task, TaskInput } from '../../shared/types'
 import { schoolYearLabel } from '../../shared/types'
 import type { StepCount } from '../../shared/work'
+import { useEventsChanged } from '../lib/events'
 import type { PageId } from '../App'
 import FlowsView from '../components/FlowsView'
 import Icon from '../components/Icon'
@@ -95,6 +96,9 @@ export default function Roadmap({ onGo }: Props): JSX.Element {
       window.removeEventListener('wd:roadmap', on)
     }
   }, [load])
+
+  // 도우미 창에서 업무 · 단계를 넣는 등 다른 곳에서 바뀌면 다시 읽는다
+  useEventsChanged(load)
 
   const opened = tasks.find((t) => t.id === openId) ?? null
 

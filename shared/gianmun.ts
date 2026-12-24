@@ -72,6 +72,16 @@ export function gianmunKind(id: string): GianmunKind {
   return GIANMUN_KINDS.find((k) => k.id === id) ?? GIANMUN_KINDS[0]
 }
 
+/** 단계 이름으로 기안 종류를 짐작한다 — 화면에서 바꿀 수 있다 */
+export function guessGianmunKind(step: string): GianmunKindId {
+  if (/결과|정산|실적/.test(step)) return 'report'
+  if (/계획/.test(step)) return 'plan'
+  if (/신청/.test(step)) return 'apply'
+  if (/요청|협조/.test(step)) return 'request'
+  if (/안내|알림|통지|내부\s*결재/.test(step)) return 'notify'
+  return 'reply'
+}
+
 /** 받은 공문에서 뽑은 근거 */
 export interface GianmunRef {
   /** 발신 기관 (예: ○○교육청) */

@@ -15,6 +15,7 @@ import type { Task, Workflow } from '../../shared/types'
 import { schoolYearLabel } from '../../shared/types'
 import * as db from './db'
 import { monthOrder, monthOf, weekOf } from '../../shared/schedule'
+import type { TaskStep } from '../../shared/work'
 
 export interface BriefingInput {
   /** 이 학년도의 자료만 담는다. 0 이면 전부 */
@@ -42,6 +43,31 @@ function byTime(tasks: Task[]): Task[] {
     if (ow !== 0) return ow
     return a.title.localeCompare(b.title, 'ko')
   })
+}
+
+const koDay = (ymd: string): string => `${Number(ymd.slice(5, 7))}월 ${Number(ymd.slice(8, 10))}일`
+/** 3월부터 이듬해 2월까지 차례로 늘어놓기 위한 값 */
+const schoolDay = (ymd: string): string => String(monthOrder(Number(ymd.slice(5, 7)))).padStart(2, '0') + ymd.slice(8, 10)
+
+const indent = (text: string, n: number): string =>
+  text
+    .split('\n')
+    .filter((s) => s.trim())
+    .map((s) => ' '.repeat(n) + s.trimEnd())
+    .join('\n')
+
+/** 단계 뒤에 붙는 날짜 · 서식 */
+const stepTail = (s: TaskStep): string => {
+  const bits = [s.due_date ? koDay(s.due_date) : s.ref_date ? `지난번 ${koDay(s.ref_date)}` : '', s.form_note ? `서식: ${s.form_note}` : ''].filter(Boolean)
+  return bits.length ? ` (${bits.join(' · ')})` : ''
+}
+
+function flowOf(raw: string): string {
+  try {
+    return raw ? flowToText(JSON.parse(raw) as Workflow) : ''
+  } catch {
+    return ''
+  }
 }
 
 /** 그림으로 그린 흐름도를 글로 편다 */
@@ -144,78 +170,54 @@ export function buildBriefing(input: BriefingInput): string {
     }
   }
 
-  /* ── 3. 업무별 흐름도 ── */
-  out.push(heading(3, '업무별 진행 순서'))
-  // 묶음의 흐름도, 그리고 업무마다 손으로 고친 흐름도(wft:업무번호)
-  const titles = new Map(tasks.map((t) => [`wft:${t.id}`, t.title]))
-  const flows = [...db.settingsByPrefix('wf:'), ...db.settingsByPrefix('wft:').filter((r) => r.value && titles.has(r.key))]
-  const notes = db.settingsByPrefix('flow:')
-  if (!flows.length && !notes.length) {
-    out.push('\n(정리해 둔 흐름도가 없습니다. [내 업무]에서 그려 두면 여기 실립니다.)')
+  /* ── 3. 업무 묶음마다 — 단계 · 요령 · 흐름도 ── */
+  out.push(heading(3, '업무 묶음마다 하는 일과 순서'))
+  const pins = db.loadBundles().pins
+  const drawn = new Map(db.settingsByPrefix('wf:').map((r) => [r.key.slice(3), flowOf(r.value)]))
+  const written = new Map(db.settingsByPrefix('flow:').map((r) => [r.key.slice(5), r.value.trim()]))
+  const own = new Map(db.settingsByPrefix('wft:').map((r) => [Number(r.key.slice(4)), flowOf(r.value)]))
+  const steps = new Map(tasks.map((t) => [t.id, db.listSteps(t.id)]))
+
+  const bundles = new Map<string, Task[]>()
+  for (const t of byTime(tasks)) {
+    const name = pins[String(t.id)] ?? '기타'
+    bundles.set(name, [...(bundles.get(name) ?? []), t])
   }
-  for (const row of flows) {
-    const topic = titles.get(row.key) ?? row.key.slice(3)
-    let text = ''
-    try {
-      text = flowToText(JSON.parse(row.value) as Workflow)
-    } catch {
-      text = ''
+  // 업무는 없고 흐름도만 남은 묶음도 — 그려 둔 것이 빠지지 않게
+  for (const name of [...drawn.keys(), ...written.keys()]) {
+    if (!bundles.has(name) && (drawn.get(name) || written.get(name))) bundles.set(name, [])
+  }
+  if (!bundles.size) out.push('\n(등록된 업무가 없습니다. [내 업무]에 업무와 단계를 적어 두면 여기 실립니다.)')
+
+  for (const [name, list] of bundles) {
+    out.push(`\n■ ${name}${list.length ? ` (업무 ${list.length}건)` : ''}`)
+    if (drawn.get(name)) out.push('\n  한 해 흐름도', indent(drawn.get(name)!, 2))
+    if (written.get(name)) out.push('\n  적어 둔 흐름', indent(written.get(name)!, 2))
+    for (const t of list) {
+      out.push(`\n  ▣ ${t.title}${t.task_date_display ? ` [${t.task_date_display}]` : ''}`)
+      const mine = steps.get(t.id) ?? []
+      if (mine.length) out.push(...mine.map((s, i) => `     ${i + 1}. ${s.title}${stepTail(s)}`))
+      else if (t.workflow.trim()) out.push(indent(t.workflow, 5))
+      if (own.get(t.id)) out.push('     흐름도', indent(own.get(t.id)!, 5))
+      if (t.key_points.trim()) out.push('     요령 · 주의할 점', indent(t.key_points, 7))
     }
-    if (!text) continue
-    out.push(`\n▣ ${topic}`)
-    out.push(text)
-  }
-  for (const row of notes) {
-    const topic = row.key.slice(5)
-    if (!row.value.trim()) continue
-    out.push(`\n▣ ${topic} — 적어 둔 흐름`)
-    out.push(
-      row.value
-        .split('\n')
-        .map((s) => `  ${s}`)
-        .join('\n')
-    )
   }
 
-  /* ── 4. 겪어 보고 아는 요령 ── */
-  out.push(heading(4, '겪어 보고 아는 것 · 주의할 점'))
-  const points = tasks.filter((t) => t.key_points.trim())
-  if (!points.length) {
-    out.push('\n(적어 둔 유의사항이 없습니다.)')
+  /* ── 4. 기한 ── */
+  out.push(heading(4, '놓치면 안 되는 기한'))
+  const dated = tasks
+    .flatMap((t) => (steps.get(t.id) ?? []).map((s) => ({ t, s, day: s.due_date || s.ref_date })))
+    .filter((x) => x.day)
+    .sort((x, y) => schoolDay(x.day).localeCompare(schoolDay(y.day)))
+  if (!dated.length) {
+    out.push('\n(날짜를 적어 둔 단계가 없습니다.)')
   } else {
-    for (const t of points.slice(0, 60)) {
-      out.push(`\n· ${t.title}`)
-      out.push(
-        t.key_points
-          .split('\n')
-          .map((s) => `    ${s.trim()}`)
-          .filter((s) => s.trim())
-          .join('\n')
-      )
-    }
-    if (points.length > 60) out.push(`\n… 그 밖에 ${points.length - 60}건이 더 있습니다.`)
+    out.push('\n지난 날짜입니다. 새 학년도의 날짜는 공문으로 다시 확인하세요.\n')
+    for (const x of dated) out.push(`  · ${koDay(x.day)} ${x.s.title} — ${x.t.title}`)
   }
 
-  /* ── 5. 절차와 기한 ── */
-  out.push(heading(5, '놓치면 안 되는 기한'))
-  const withFlow = tasks.filter((t) => t.workflow.trim())
-  if (!withFlow.length) {
-    out.push('\n(적어 둔 절차가 없습니다.)')
-  } else {
-    for (const t of byTime(withFlow).slice(0, 40)) {
-      out.push(`\n· [${t.task_date_display}] ${t.title}`)
-      out.push(
-        t.workflow
-          .split('\n')
-          .map((s) => `    ${s.trim()}`)
-          .filter((s) => s.trim())
-          .join('\n')
-      )
-    }
-  }
-
-  /* ── 6. 공문 목록 ── */
-  out.push(heading(6, '보관된 공문'))
+  /* ── 5. 공문 목록 ── */
+  out.push(heading(5, '보관된 공문'))
   if (!yearDocs.length) {
     out.push('\n(보관된 공문이 없습니다.)')
   } else {
@@ -227,8 +229,8 @@ export function buildBriefing(input: BriefingInput): string {
     if (sorted.length > 200) out.push(`\n  … 그 밖에 ${sorted.length - 200}건`)
   }
 
-  /* ── 7. 손으로 채울 곳 ── */
-  out.push(heading(7, '자료가 있는 곳 · 협조 부서'))
+  /* ── 6. 손으로 채울 곳 ── */
+  out.push(heading(6, '자료가 있는 곳 · 협조 부서'))
   out.push('')
   out.push('  문서함 / 공유 폴더 : (   )')
   out.push('  나이스 메뉴        : (   )')
@@ -236,7 +238,7 @@ export function buildBriefing(input: BriefingInput): string {
   out.push('  외부 기관 연락처   : (   )')
   out.push('')
 
-  out.push(heading(8, '넘겨주는 사람이 꼭 하고 싶은 말'))
+  out.push(heading(7, '넘겨주는 사람이 꼭 하고 싶은 말'))
   out.push('')
   out.push('  (   )')
   out.push('')

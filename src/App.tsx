@@ -304,6 +304,16 @@ function Shell(): JSX.Element {
     }
   }, [])
 
+  // 윈도우 기한 알림을 눌렀을 때 — 그 업무(또는 달력 · 절차 기한)를 연다
+  useEffect(
+    () =>
+      window.api.onNotifyOpen((t) => {
+        if (t.task) requestRoadmap({ ids: [t.task] })
+        setPage(t.page)
+      }),
+    [setPage]
+  )
+
   // 뒤로 가기: Alt+← · 마우스 뒤로 단추 → 방금 있던 곳이 아니라 한 칸 위로 (3.9.0~)
   useEffect(() => {
     if (blocked) return
@@ -468,7 +478,7 @@ function Shell(): JSX.Element {
       {id === '학습' && <Learn jobTitle={jobTitle} onGo={setPage} />}
       {id === '위원회' && <Committee onGo={setPage} />}
       {id === '발표' && <Slides onGo={setPage} />}
-      {id === '기한' && <Deadlines />}
+      {id === '기한' && <Deadlines onGo={setPage} />}
       {id === '일지' && <Journal />}
       {id === '데이터' && <Data onChanged={reloadProfile} />}
       {id === '설정' && <Settings onProfileChanged={reloadProfile} />}

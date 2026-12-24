@@ -14,7 +14,7 @@
  */
 import type { Database } from 'sql.js'
 import type { Task, TaskInput } from '../../shared/types'
-import type { StepCount, StepInput, StepPatch, TaskFile, TaskStep, WorkMeta } from '../../shared/work'
+import type { DatedStep, StepCount, StepInput, StepPatch, TaskFile, TaskStep, WorkMeta } from '../../shared/work'
 import { carrySteps, cleanLine, isYmd, matchSteps, renderSteps, shiftTitleYear, splitSteps } from '../../shared/work'
 import type { TopicPins, TopicRenames } from '../../shared/topics'
 import { assignBundles, freezeBundles, parsePins, parseRenames } from '../../shared/topics'
@@ -392,6 +392,33 @@ export function stepCounts(d: Database): StepCount[] {
   }
   return [...out.values()]
 }
+
+export function stepsByTask(d: Database): Map<number, TaskStep[]> {
+  const out = new Map<number, TaskStep[]>()
+  for (const s of all<TaskStep>(d, `SELECT ${STEP_COLS} FROM task_steps ORDER BY task_id, sort, id`)) {
+    const list = out.get(s.task_id)
+    if (list) list.push(s)
+    else out.set(s.task_id, [s])
+  }
+  return out
+}
+
+/** 날짜가 적힌 단계 모두 (끝난 것도) — 참고 날짜(ref_date)만 있는 것은 들지 않는다 */
+export const datedSteps = (d: Database): DatedStep[] =>
+  all(
+    d,
+    `SELECT s.id, s.task_id, t.title AS task_title, s.title, s.due_date, s.form_note, s.done, t.is_completed AS task_done
+       FROM task_steps s JOIN tasks t ON t.id = s.task_id WHERE s.due_date <> '' ORDER BY s.due_date, s.task_id, s.sort, s.id`
+  ).map((r) => ({
+    id: Number(r.id),
+    task_id: Number(r.task_id),
+    task_title: text(r.task_title),
+    title: text(r.title),
+    due_date: text(r.due_date),
+    form_note: text(r.form_note),
+    done: r.done ? 1 : 0,
+    task_done: Number(r.task_done) === 1 ? 1 : 0
+  }))
 
 /** 단계마다의 서식 · 붙임 메모 (통합 검색용) */
 export function stepNotes(d: Database): Map<number, string> {

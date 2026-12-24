@@ -27,7 +27,8 @@ import type {
 } from '../../shared/types'
 import { schoolYearOf } from '../../shared/types'
 import type { HwpForm, HwpKind } from '../../shared/hwpform'
-import type { StepCount, StepInput, StepPatch, TaskFile, TaskStep, WorkMeta } from '../../shared/work'
+import type { DatedStep, StepCount, StepInput, StepPatch, TaskFile, TaskStep, WorkMeta } from '../../shared/work'
+import { stepForAi } from '../../shared/work'
 import type { TopicPins, TopicRenames } from '../../shared/topics'
 import { logError } from './errlog'
 import * as work from './work'
@@ -423,6 +424,7 @@ export function listSteps(taskId: number): TaskStep[] {
   return r.steps
 }
 export const stepCounts = (): StepCount[] => work.stepCounts(need())
+export const datedSteps = (): DatedStep[] => work.datedSteps(need())
 export const addSteps = (taskId: number, list: StepInput[], at?: number): TaskStep[] => edit((d) => work.addSteps(d, taskId, list, at))
 export const updateStep = (id: number, patch: StepPatch): TaskStep[] => edit((d) => work.updateStep(d, id, patch))
 export const removeStep = (id: number): TaskStep[] => edit((d) => work.removeStep(d, id))
@@ -1046,10 +1048,14 @@ export function retrieveForChat(query: string, limit = 6): { label: string; text
   type Scored = { label: string; text: string; score: number }
   const scored: Scored[] = []
 
+  const steps = work.stepsByTask(need())
   for (const t of listTasks()) {
     const title = t.title ?? ''
-    const text = `${title}\n시기: ${t.task_date_display ?? ''}\n${t.draft_full ?? ''}\n${t.key_points ?? ''}\n${t.workflow ?? ''}`
-    const hay = text.toLowerCase()
+    // 단계가 있으면 절차 글 대신 단계(날짜 · 마침 · 서식)를 싣는다
+    const flow = steps.get(t.id)?.map(stepForAi).join('\n') ?? t.workflow ?? ''
+    const text = `${title}\n업무번호: ${t.id}\n시기: ${t.task_date_display ?? ''}${t.is_completed === 1 ? ' (완료한 업무)' : ''}\n${flow}\n${t.key_points ?? ''}\n${t.draft_full ?? ''}`
+    // 찾는 것은 담당자가 적은 글에서만 — 프로그램이 붙인 말(업무번호 · 이번 기한 …)에 걸려 엉뚱한 업무가 실리지 않게
+    const hay = `${title}\n${t.task_date_display ?? ''}\n${t.draft_full ?? ''}\n${t.key_points ?? ''}\n${t.workflow ?? ''}`.toLowerCase()
     const score = terms.reduce(
       (s, term) => s + countOf(hay, term) + countOf(title.toLowerCase(), term) * 4,
       0

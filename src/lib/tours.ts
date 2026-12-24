@@ -115,7 +115,7 @@ export const TOURS: Record<PageId, Tour> = {
       { sel: '.td-todo', title: '오늘 할 일', body: '달력의 오늘 일정과 오늘이 기한인 절차가 모입니다. 끝낸 것은 체크하세요(달력에도 반영됩니다). [＋ 메모 추가] 를 누르면 달력으로 가지 않고, 오른쪽 아래에서 올라오는 창에 메모 · 일정을 적습니다.', optional: true },
       { sel: '.td-top-acts button', text: '모듈', title: '모듈 조정', body: '[모듈] 에서 지금 수업 · 시각 · 교시 띠 · 오늘 할 일을 보이거나 숨기고, 차례(↑ ↓)와 폭(절반 · 전체)을 바꿉니다.', optional: true },
       { sel: '.td-ask', title: '도우미에게 바로 묻기', body: '여기 적고 Enter를 누르면 업무 도우미 화면 입력칸에 옮겨 적힙니다. 위의 예시 문장을 눌러도 됩니다.', optional: true },
-      { sel: '.td-stack', title: '절차 기한 카드', body: '맨 앞 카드가 가장 급한 기한입니다. 뒤 카드를 누르면 앞으로 오고, 왼쪽 동그란 단추는 처리했다는 표시입니다.', optional: true },
+      { sel: '.td-stack', title: '기한 카드', body: '업무 단계의 마감과 절차 기한입니다. 맨 앞 카드가 가장 급한 기한입니다. 뒤 카드를 누르면 앞으로 오고, 왼쪽 동그란 단추는 처리했다는 표시입니다.', optional: true },
       { sel: '.td-fan', title: '오늘 급식', body: '나이스에 학교를 연결하면 조식 · 중식 · 석식이 카드로 뜹니다. 시각에 맞는 끼니가 앞에 오고, 동그라미 단추로 넘깁니다.', optional: true },
       { sel: '.main button', text: '홈 꾸미기', click: true, title: '홈 꾸미기를 눌러 보세요', body: '위젯을 끌어 옮기고, 빠진 위젯을 더하고, 배치 방식을 고를 수 있습니다.' },
       { sel: '.hw-add', title: '배치와 위젯 더하기', body: '격자 배치는 두 칸에 맞춰 놓고, 자유 배치는 창처럼 아무 데나 놓습니다. 아래에서 빠진 위젯을 다시 더할 수 있습니다.', optional: true },
@@ -155,7 +155,7 @@ export const TOURS: Record<PageId, Tour> = {
     page: '기한',
     intro: '통보 · 통지 기한을 D-day로 챙기기',
     steps: [
-      { sel: H1, title: '절차 기한', body: '학교폭력 · 선도처럼 날짜가 정해진 통보 · 통지를 D-day로 챙깁니다. 다가오면 홈과 윈도우 알림에 뜹니다.' },
+      { sel: H1, title: '절차 기한', body: '위에는 내 업무의 단계에 적은 마감이, 아래에는 학교폭력 · 선도처럼 날짜가 정해진 통보 · 통지가 D-day로 나옵니다. 다가오면 홈과 윈도우 알림에 뜹니다.' },
       { sel: '.main button', text: '기한 추가', click: true, title: '기한 추가를 눌러 보세요', body: '무엇을 언제까지 해야 하는지 적는 칸이 열립니다.' },
       { sel: '.main button', text: '등록', exact: true, up: '.card', title: '무엇을, 언제까지', body: '할 일과 기한 날짜, 관련 사안을 적고 등록하면 목록과 홈에 뜹니다. 지금은 연습이니 등록하지 않아도 됩니다.', optional: true },
       { sel: '.main button', text: '취소', exact: true, click: true, title: '취소로 닫기', body: '연습이 끝났으면 취소를 눌러 닫으세요.', optional: true },

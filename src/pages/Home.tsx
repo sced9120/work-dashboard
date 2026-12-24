@@ -1,3 +1,4 @@
+import { openTask } from '../lib/dueSteps'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import type { Notice, Task } from '../../shared/types'
@@ -81,7 +82,7 @@ export const WIDGETS: Record<WidgetId, WidgetDef> = {
   mytt: { icon: 'clock', title: '내 시간표', desc: '지금 몇 교시인지, 다음 수업 · 한 주 시간표 그림', wide: false, rank: 2, page: '시간표', h: 480 },
   classtt: { icon: 'class', title: '우리 반 시간표', desc: '담임 학급 시간표 (시간표 파일 또는 나이스)', wide: false, rank: 3, page: '시간표', h: 330 },
   schedule: { icon: 'event', title: '다가오는 학사일정', desc: '앞으로 45일 안의 학교 행사 · 시험 · 휴업일 (나이스)', wide: false, rank: 4, page: '달력', h: 260 },
-  deadlines: { icon: 'hourglass', title: '절차 기한', desc: '다가오는 통보 · 통지 기한과 D-day', wide: false, rank: 5, page: '기한', h: 220 },
+  deadlines: { icon: 'hourglass', title: '다가오는 기한', desc: '업무 단계의 마감과 절차 기한 · D-day', wide: false, rank: 5, page: '기한', h: 220 },
   calendar: { icon: 'calendar', title: '달력', desc: '한 달 · 한 주 보기, 일정 넣기 · 옮기기', wide: true, rank: 6, page: '달력', h: 560 },
   tasks: { icon: 'guide', title: '이 달 업무', desc: '이번 달 · 수시 업무 체크', wide: false, rank: 7, page: '로드맵', h: 240 },
   help: { icon: 'compass', title: '내 업무 도움자료', desc: '고른 내 업무의 교육청 자료 폴더', wide: false, rank: 8, page: '도움자료', h: 240 },
@@ -425,6 +426,7 @@ export default function Home({ jobTitle, onGo }: Props): JSX.Element {
             compact
             monthLanes={(mode.free ? (w.box?.w ?? 0) * boardW > 700 : w.wide) ? 3 : 2}
             onOpenFull={() => onGo('달력')}
+            onOpenTask={(id) => openTask(onGo, id)}
             view={w.view ?? 'month'}
             onView={(v) => patch('calendar', { view: v })}
           />

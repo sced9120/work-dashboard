@@ -2,7 +2,7 @@
  * 학교 문서 만들기 — 화면 상태와 동작 (Committee.tsx 에서 나눔, 3.8.0).
  * 화면 조각(committee/*.tsx)은 이 훅이 돌려주는 값(CommitteeState)만 받아 그린다.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DocField, DocForm } from '../../../shared/docforms'
 import { geminiReady } from '../../../shared/gemini'
 import { keyReady } from '../../../shared/subscription'
@@ -17,6 +17,7 @@ import { todayStr } from '../../lib/util'
 import { pickHwpForms } from '../../components/HwpForms'
 import type { Method, PersonalWarn } from '../../components/HwpForms'
 import { takeCommitteeTab } from '../../lib/chatBridge'
+import { onStepDoc, takeStepDoc, type StepDoc } from '../../lib/stepDoc'
 
 export interface Props {
   onGo: (p: PageId) => void
@@ -31,6 +32,12 @@ export interface Work {
 
 /** 다른 화면에 다녀와도 작업 화면이 열린 채로 (프로그램을 끄면 사라진다) */
 let keptWork: Work | null = null
+
+/** 업무의 단계에서 넘어왔으면 그 단계 — 저장한 파일을 그 업무의 자료로 붙인다 */
+let keptLink: StepDoc | null = null
+
+/** 작업 화면이 지금 어떤지 — 다른 단계에서 새로 넘어올 때 쓰던 것을 말없이 덮지 않게 (CommitteeWorkspace 가 적는다) */
+export const workNow = { dirty: false, busy: false }
 
 /**
  * 만들기: 문서를 고르면 작업 화면(① 제목 ② 양식 등록 ③ 내용 ④ 설계도 ⑤ 미리보기)이 열린다.
@@ -126,6 +133,46 @@ export function useCommittee({ onGo }: Props) {
     keptWork = w
     setWorkState(w)
   }
+  const [link, setLinkState] = useState<StepDoc | null>(keptLink)
+  const setLink = (d: StepDoc | null): void => {
+    keptLink = d
+    setLinkState(d)
+  }
+  /** 업무와 잇기를 끊는다 — 넣어 둔 그 업무의 공문도 근거 자료에서 뺀다 */
+  const unlink = async (): Promise<void> => {
+    await window.api.studio.addDoc(0)
+    setLink(null)
+  }
+  const takeStep = async (): Promise<void> => {
+    const d = takeStepDoc()
+    if (!d) return
+    if (keptWork && keptLink?.stepId === d.stepId && keptLink.taskId === d.taskId) {
+      // 같은 단계의 문서를 쓰던 중이면 이어서
+      setMode('만들기')
+      return
+    }
+    if (keptWork && workNow.busy) {
+      toast('다른 문서를 만드는 중입니다. 끝난 뒤 업무에서 다시 눌러 주세요.', 'err')
+      return
+    }
+    if (keptWork && workNow.dirty) {
+      const ok = await ask({ title: '쓰던 문서를 비우고 새로 시작할까요?', body: `쓰던 제목 · 내용 · 설계도가 사라지고 '${d.stepTitle}' 문서를 시작합니다. 저장한 파일은 그대로 있습니다.`, okText: '새로 시작' })
+      if (!ok) return
+    }
+    await window.api.studio.addDoc(d.docId)
+    setLink(d)
+    setFormEditor(null)
+    setDirect(null)
+    setFormId('')
+    setWork({ key: Date.now(), docId: '', formId: null })
+    setMode('만들기')
+  }
+  const takeRef = useRef(takeStep)
+  takeRef.current = takeStep
+  useEffect(() => {
+    void takeRef.current()
+    return onStepDoc(() => void takeRef.current())
+  }, [])
   /** 직접 만든 서식을 저장한 뒤 그 서식을 고르는 데 쓴다(예전: 칸 채우기 화면) */
   const [formId, setFormId] = useState('')
 
@@ -560,7 +607,7 @@ export function useCommittee({ onGo }: Props) {
 
   /* ---------- 화면 ---------- */
 
-  return { onGo, toast, ask, mode, setMode, templates, hasKey, model, setModel, work, workDoc, openWork, formId, hwpForms, loadHwp, personal, setPersonal, direct, directContent, setDirectContent, directForm, editing, setEditing, setEditingId, reading, slotTemplateId, setSlotTemplateId, slots, setSlots, formEditor, setFormEditor, sketching, allForms, groups, kindLabel, loadTemplates, docName, chooseForm, backToList, openDirect, addHwp, openExampleEditor, pickExampleFile, saveExample, removeExample, scrubExample, openFormEditor, sketchFromSample, pickSampleFile, saveCustomForm, removeCustomForm, slotTemplate, slotNames, filledForm, exampleEditor }
+  return { link, unlink, onGo, toast, ask, mode, setMode, templates, hasKey, model, setModel, work, workDoc, openWork, formId, hwpForms, loadHwp, personal, setPersonal, direct, directContent, setDirectContent, directForm, editing, setEditing, setEditingId, reading, slotTemplateId, setSlotTemplateId, slots, setSlots, formEditor, setFormEditor, sketching, allForms, groups, kindLabel, loadTemplates, docName, chooseForm, backToList, openDirect, addHwp, openExampleEditor, pickExampleFile, saveExample, removeExample, scrubExample, openFormEditor, sketchFromSample, pickSampleFile, saveCustomForm, removeCustomForm, slotTemplate, slotNames, filledForm, exampleEditor }
 }
 
 export type CommitteeState = ReturnType<typeof useCommittee>

@@ -9,7 +9,7 @@ const fs = require('fs')
 const USER_DATA = process.env.WD_IT_DATA || fs.mkdtempSync(path.join(os.tmpdir(), 'wd-it-'))
 const handlers = new Map()
 /** 화면으로 보낸 소식 (webContents.send) — 받는 중 글 · 진행 표시 시험에 쓴다 */
-const calls = { opened: [], revealed: [], sent: [], asked: [] }
+const calls = { opened: [], revealed: [], sent: [], asked: [], notes: [] }
 const next = { open: [], save: [], answer: [] }
 
 function stub(name) {
@@ -58,9 +58,26 @@ const BrowserWindow = new Proxy(function () {}, {
   get: (_t, p) => stub(`BrowserWindow.${String(p)}`)
 })
 
+/** 윈도우 알림 — 띄운 것을 모으고, click() 으로 누른 것처럼 해 본다 */
+class Notification {
+  static isSupported() {
+    return true
+  }
+  constructor(o) {
+    Object.assign(this, o)
+  }
+  on(ev, fn) {
+    if (ev === 'click') this.click = fn
+  }
+  show() {
+    calls.notes.push(this)
+  }
+}
+
 const electron = new Proxy(
   {
     app,
+    Notification,
     BrowserWindow,
     ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), on: () => {} },
     // 앱은 net.fetch(윈도우 인증서)로 밖에 나간다. 시험에서는 global.fetch 로 돌려 가로챌 수 있게 한다.

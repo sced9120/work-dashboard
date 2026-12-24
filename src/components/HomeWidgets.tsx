@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useEventsChanged } from '../lib/events'
-import type { Deadline, Notice, Task } from '../../shared/types'
+import { openTask } from '../lib/dueSteps'
+import { pendingSteps } from '../../shared/work'
+import type { Notice, Task } from '../../shared/types'
 import type { NeisLesson, NeisSchool } from '../../shared/neis'
 import { NEIS_MARK, NEIS_SCHOOL_KEY, addDays, scheduleToEvents, ymd } from '../../shared/neis'
 import type { HelpCatalog, HelpItem } from '../../shared/helpdocs'
@@ -235,18 +237,25 @@ export function ClassTtWidget({ onGo }: { onGo: (p: PageId) => void }): JSX.Elem
   return <NeisWeek rows={neis.rows} monday={monday} />
 }
 
-/* ---------- 절차 기한 ---------- */
+/* ---------- 다가오는 기한 — 절차 기한과 업무 단계 ---------- */
 
 export function DeadlinesWidget({ onGo }: { onGo: (p: PageId) => void }): JSX.Element {
   const today = todayStr()
-  const [list, setList] = useState<Deadline[] | null>(null)
+  const [open, setOpen] = useState<{ key: string; title: string; sub: string; due_date: string; task?: number }[] | null>(null)
   const load = useCallback(() => {
-    void (async () => setList(await window.api.deadlines.list()))()
-  }, [])
+    void (async () => {
+      const [list, steps] = await Promise.all([window.api.deadlines.list(), window.api.steps.dated()])
+      setOpen(
+        [
+          ...list.filter((d) => !d.done && d.due_date).map((d) => ({ key: `d${d.id}`, title: d.title, sub: d.case_ref, due_date: d.due_date })),
+          ...pendingSteps(steps, today).map((s) => ({ key: `s${s.id}`, title: s.title, sub: s.task_title, due_date: s.due_date, task: s.task_id }))
+        ].sort((a, b) => a.due_date.localeCompare(b.due_date))
+      )
+    })()
+  }, [today])
   useEffect(load, [load])
   useEventsChanged(load)
-  if (!list) return <div className="muted small">불러오는 중…</div>
-  const open = list.filter((d) => !d.done && d.due_date).sort((a, b) => a.due_date.localeCompare(b.due_date))
+  if (!open) return <div className="muted small">불러오는 중…</div>
   if (!open.length) {
     return (
       <div className="muted small">
@@ -260,13 +269,20 @@ export function DeadlinesWidget({ onGo }: { onGo: (p: PageId) => void }): JSX.El
   return (
     <div className="upcoming">
       {open.slice(0, 6).map((d) => (
-        <div className="upcoming-row" key={d.id}>
+        <div className="upcoming-row" key={d.key}>
           <span className={`badge ${d.due_date < today ? 'badge-danger' : d.due_date <= addDays(today, 3) ? 'badge-warn' : ''}`}>{dday(d.due_date, today)}</span>
           <span className="upcoming-date">{md(d.due_date)}</span>
-          <span className="upcoming-title">{d.title}</span>
+          <button className="upcoming-title due-open" title={d.task ? '이 업무를 엽니다' : '절차 기한 화면을 엽니다'} onClick={() => (d.task ? openTask(onGo, d.task) : onGo('기한'))}>
+            {d.title}
+            {d.sub && <small className="muted"> · {d.sub}</small>}
+          </button>
         </div>
       ))}
-      {open.length > 6 && <div className="muted small">그 밖에 {open.length - 6}건</div>}
+      {open.length > 6 && (
+        <button className="link small" onClick={() => onGo('기한')}>
+          그 밖에 {open.length - 6}건
+        </button>
+      )}
     </div>
   )
 }

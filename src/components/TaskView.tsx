@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Doc, DocFull, Task } from '../../shared/types'
 import { currentSchoolYear, schoolYearLabel } from '../../shared/types'
-import { carrySteps, pastOf, renderSteps, STEP_TEMPLATES, type StepInput, type TaskFile, type TaskStep, type WorkMeta } from '../../shared/work'
+import { guessGianmunKind } from '../../shared/gianmun'
+import { useEventsChanged } from '../lib/events'
+import { requestStepDoc } from '../lib/stepDoc'
+import { carrySteps, docNoteOf, docTitleOf, pastOf, renderSteps, STEP_TEMPLATES, type StepInput, type TaskFile, type TaskStep, type WorkMeta } from '../../shared/work'
 import type { PageId } from '../App'
 import { queueChat } from '../lib/chatBridge'
 import { useConfirm } from '../lib/confirm'
@@ -44,7 +47,9 @@ export default function TaskView({ task, tasks, pins, backLabel, onBack, onOpen,
   /** 펼쳐 본 원문 */
   const [openDoc, setOpenDoc] = useState<DocFull | null>(null)
   const [picking, setPicking] = useState<{ docs: Doc[]; q: string } | null>(null)
-  const [gianmun, setGianmun] = useState<{ id: number; name: string } | null>(null)
+  const [gianmun, setGianmun] = useState<{ id: number; name: string; step?: TaskStep } | null>(null)
+  /** 기안문을 쓰려는데 근거 공문이 없어 고르는 중 — 고르면 이어서 연다 */
+  const [wantGianmun, setWantGianmun] = useState<{ step?: TaskStep } | null>(null)
   const [past, setPast] = useState(false)
   const [editing, setEditing] = useState(false)
   const [points, setPoints] = useState(task.key_points)
@@ -73,6 +78,9 @@ export default function TaskView({ task, tasks, pins, backLabel, onBack, onOpen,
     void load()
     top.current?.closest('.main')?.scrollTo?.({ top: 0 })
   }, [load])
+
+  // 도우미 창에서 단계를 넣는 등 다른 곳에서 바뀌면 다시 읽는다
+  useEventsChanged(load)
 
   useEffect(() => {
     let live = true
@@ -152,9 +160,33 @@ export default function TaskView({ task, tasks, pins, backLabel, onBack, onOpen,
 
   const startGianmun = async (): Promise<void> => {
     if (gianmun) return setGianmun(null)
-    if (docs.length) return setGianmun(docs[0])
+    await openGianmun()
+  }
+
+  const openGianmun = async (step?: TaskStep): Promise<void> => {
+    if (docs.length) {
+      setGianmun({ ...docs[0], step })
+      top.current?.scrollIntoView({ block: 'start' })
+      return
+    }
     toast('근거로 삼을 공문을 먼저 골라 주세요.')
+    setWantGianmun({ step })
     setPicking({ docs: await window.api.docs.list(), q: '' })
+  }
+
+  /** 단계의 [문서 만들기] — 제목 · 원본 공문을 채워 연다. 저장한 파일은 이 업무의 자료로 붙는다 */
+  const makeDoc = (step: TaskStep, how: '문서' | '기안문'): void => {
+    if (how === '기안문') return void openGianmun(step)
+    requestStepDoc({
+      taskId: id,
+      taskTitle: task.title,
+      stepId: step.id,
+      stepTitle: step.title,
+      title: docTitleOf(task.title, step),
+      content: docNoteOf(task.title, step),
+      docId: docs[0]?.id ?? 0
+    })
+    onGo('위원회')
   }
 
   const askHelper = (): void => {
@@ -267,11 +299,12 @@ export default function TaskView({ task, tasks, pins, backLabel, onBack, onOpen,
 
       {gianmun && (
         <GianmunCard
-          key={gianmun.id}
+          key={`${gianmun.id}-${gianmun.step?.id ?? 0}`}
           docId={gianmun.id}
           docName={gianmun.name}
+          start={gianmun.step && { title: docTitleOf(task.title, gianmun.step), kind: guessGianmunKind(gianmun.step.title), extra: docNoteOf(task.title, gianmun.step) }}
           onClose={() => setGianmun(null)}
-          onSaved={(p) => void window.api.work.addMade(id, p).then(setFiles)}
+          onSaved={(p) => void window.api.work.addMade(id, p, gianmun.step?.id).then(setFiles)}
         />
       )}
 
@@ -319,7 +352,7 @@ export default function TaskView({ task, tasks, pins, backLabel, onBack, onOpen,
                 </button>
               </div>
             )}
-            <StepChecklist taskId={id} steps={steps} onSteps={setSteps} />
+            <StepChecklist taskId={id} steps={steps} onSteps={setSteps} onMakeDoc={makeDoc} />
 
             {meta && steps.length === 0 && (
               <div className="step-start">
@@ -363,7 +396,7 @@ export default function TaskView({ task, tasks, pins, backLabel, onBack, onOpen,
         <div className="card-title">
           <span>자료</span>
           <span className="spacer" />
-          <button className="btn btn-sm" onClick={() => void (async () => setPicking(picking ? null : { docs: await window.api.docs.list(), q: '' }))()}>
+          <button className="btn btn-sm" onClick={() => void (async () => (setWantGianmun(null), setPicking(picking ? null : { docs: await window.api.docs.list(), q: '' })))()}>
             보관한 공문 붙이기
           </button>
           <button className="btn btn-sm" onClick={() => void window.api.work.pickFile(id).then(setFiles)}>
@@ -381,6 +414,11 @@ export default function TaskView({ task, tasks, pins, backLabel, onBack, onOpen,
                   onClick={() => {
                     setPicking(null)
                     void window.api.work.addDoc(id, d.id, d.filename).then(setFiles)
+                    if (wantGianmun) {
+                      setGianmun({ id: d.id, name: d.filename, step: wantGianmun.step })
+                      setWantGianmun(null)
+                      top.current?.scrollIntoView({ block: 'start' })
+                    }
                   }}
                 >
                   <span className="topic-pick-title">{d.filename}</span>
@@ -427,6 +465,7 @@ export default function TaskView({ task, tasks, pins, backLabel, onBack, onOpen,
                 >
                   {f.name}
                 </button>
+                {f.step_id > 0 && steps.some((s) => s.id === f.step_id) && <span className="muted small">{steps.find((s) => s.id === f.step_id)?.title}</span>}
                 {f.kind === 'doc' && fileOf(f.name)}
                 <button className="icon-btn" aria-label={`${f.name} 떼기`} title="이 업무에서 떼어 냅니다. 원본은 그대로 있습니다" onClick={() => void window.api.work.removeFile(f.id).then(load)}>
                   ×

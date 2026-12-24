@@ -36,7 +36,7 @@ import type {
   TemplateInput,
   UpdateInfo
 } from '../../shared/types'
-import type { StepCount, StepInput, StepPatch, TaskFile, TaskStep, WorkMeta } from '../../shared/work'
+import type { DatedStep, StepCount, StepInput, StepPatch, TaskFile, TaskStep, WorkMeta } from '../../shared/work'
 import type { HelpCatalog, HelpHit, HelpMatch } from '../../shared/helpdocs'
 import type { NeisDay, NeisLesson, NeisMealDay, NeisResult, NeisSchool } from '../../shared/neis'
 import type { IcsEvent } from '../../shared/ics'
@@ -118,6 +118,8 @@ const api = {
   steps: {
     list: (taskId: number): Promise<TaskStep[]> => ipcRenderer.invoke('steps:list', taskId),
     counts: (): Promise<StepCount[]> => ipcRenderer.invoke('steps:counts'),
+    /** 날짜가 적힌 단계 모두 — 오늘 · 이번 주 · 달력 · 절차 기한이 함께 읽는다 */
+    dated: (): Promise<DatedStep[]> => ipcRenderer.invoke('steps:dated'),
     add: (taskId: number, list: StepInput[], at?: number): Promise<TaskStep[]> => ipcRenderer.invoke('steps:add', taskId, list, at),
     update: (id: number, patch: StepPatch): Promise<TaskStep[]> => ipcRenderer.invoke('steps:update', id, patch),
     remove: (id: number): Promise<TaskStep[]> => ipcRenderer.invoke('steps:remove', id),
@@ -131,7 +133,7 @@ const api = {
     addDoc: (taskId: number, docId: number, name: string): Promise<TaskFile[]> => ipcRenderer.invoke('work:addDoc', taskId, docId, name),
     pickFile: (taskId: number): Promise<TaskFile[]> => ipcRenderer.invoke('work:pickFile', taskId),
     addPicked: (taskId: number, file: string): Promise<TaskFile[]> => ipcRenderer.invoke('work:addPicked', taskId, file),
-    addMade: (taskId: number, file: string): Promise<TaskFile[]> => ipcRenderer.invoke('work:addMade', taskId, file),
+    addMade: (taskId: number, file: string, stepId?: number): Promise<TaskFile[]> => ipcRenderer.invoke('work:addMade', taskId, file, stepId),
     removeFile: (id: number): Promise<void> => ipcRenderer.invoke('work:removeFile', id),
     openFile: (id: number): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke('work:openFile', id)
   },
@@ -176,7 +178,7 @@ const api = {
       ipcRenderer.invoke('gcal:events', from, to),
     test: (): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke('gcal:test'),
     clearCache: (): Promise<void> => ipcRenderer.invoke('gcal:clearCache'),
-    exportIcs: (args: { from: string; to: string; deadlines: boolean; memo: boolean }): Promise<{ ok: boolean; message: string; count?: number; path?: string }> =>
+    exportIcs: (args: { from: string; to: string; deadlines: boolean; memo: boolean; steps?: boolean }): Promise<{ ok: boolean; message: string; count?: number; path?: string }> =>
       ipcRenderer.invoke('gcal:export', args)
   },
   /** 도구 모음 · 받은 테마. force 면 새로 받는다 */
@@ -692,6 +694,8 @@ const api = {
   studio: {
     list: (): Promise<StudioSource[]> => ipcRenderer.invoke('studio:list'),
     add: (asForm: boolean): Promise<{ added: StudioSource[]; errors: string[] }> => ipcRenderer.invoke('studio:add', asForm),
+    /** 보관한 공문을 근거 자료로 (업무의 [문서 만들기]). 0 이면 앞서 이렇게 넣은 것을 뺀다 */
+    addDoc: (docId: number): Promise<StudioSource[]> => ipcRenderer.invoke('studio:addDoc', docId),
     remove: (id: string): Promise<void> => ipcRenderer.invoke('studio:remove', id),
     scanBytes: (id: string): Promise<Uint8Array | null> => ipcRenderer.invoke('studio:scanBytes', id),
     draft: (args: { req: StudioRequest; model?: ModelChoice }): Promise<StudioDraft> => ipcRenderer.invoke('studio:draft', args),
@@ -707,6 +711,12 @@ const api = {
       ipcRenderer.on('studio:progress', handler)
       return () => ipcRenderer.removeListener('studio:progress', handler)
     }
+  },
+  /** 윈도우 기한 알림을 눌렀을 때 열 곳 */
+  onNotifyOpen: (cb: (t: { page: '로드맵' | '달력' | '기한'; task?: number }) => void): (() => void) => {
+    const handler = (_e: unknown, t: { page: '로드맵' | '달력' | '기한'; task?: number }): void => cb(t)
+    ipcRenderer.on('notify:open', handler)
+    return () => ipcRenderer.removeListener('notify:open', handler)
   },
   appVersion: (): Promise<string> => ipcRenderer.invoke('app:version'),
   /** 의견 보내기에 채울 운영체제 이름 · 버전 */

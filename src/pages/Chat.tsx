@@ -677,15 +677,18 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
             </div>
             <div className="plan-list">
               {m.plan.map((p, pi) => (
-                <label key={pi} className={`plan-item ${m.planDone ? 'locked' : ''}`}>
+                <label key={pi} className={`plan-item ${m.planDone || p.bad ? 'locked' : ''}`}>
                   <input
                     type="checkbox"
                     checked={m.picked?.[pi] ?? false}
-                    disabled={!!m.planDone}
+                    disabled={!!m.planDone || !!p.bad}
                     onChange={() => updateMsg(id, i, { picked: (m.picked ?? []).map((v, vi) => (vi === pi ? !v : v)) })}
                   />
                   <span className="plan-kind">{p.kind}</span>
-                  <span className="plan-label">{p.label}</span>
+                  <span className="plan-label">
+                    {p.label}
+                    {p.bad && <b className="plan-bad"> — {p.bad}</b>}
+                  </span>
                 </label>
               ))}
             </div>

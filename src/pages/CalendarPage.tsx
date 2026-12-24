@@ -3,6 +3,7 @@ import type { Task } from '../../shared/types'
 import Calendar from '../components/Calendar'
 import ScheduleImport from '../components/ScheduleImport'
 import GcalPanel from '../components/GcalPanel'
+import { openTask } from '../lib/dueSteps'
 import type { PageId } from '../App'
 
 interface Props {
@@ -33,7 +34,7 @@ export default function CalendarPage({ onGo }: Props): JSX.Element {
       <div className="page-head page-head-row">
         <div>
           <h1>달력</h1>
-          <p>일정과 절차 기한을 한 달씩 봅니다. 날짜를 두 번 누르면 바로 일정을 넣습니다.</p>
+          <p>일정과 절차 기한, 내 업무의 단계 날짜를 한 달씩 봅니다. 날짜를 두 번 누르면 바로 일정을 넣습니다.</p>
         </div>
         <div className="row">
           {!google && (
@@ -52,7 +53,7 @@ export default function CalendarPage({ onGo }: Props): JSX.Element {
       {importing && (
         <ScheduleImport onDone={() => setRound((r) => r + 1)} onClose={() => setImporting(false)} onGo={onGo} />
       )}
-      <Calendar key={round} tasks={tasks} big onShrink={() => onGo('홈')} />
+      <Calendar key={round} tasks={tasks} big onShrink={() => onGo('홈')} onOpenTask={(id) => openTask(onGo, id)} />
     </>
   )
 }

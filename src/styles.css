@@ -5333,3 +5333,53 @@ select.shelf-link {
     gap: 0;
   }
 }
+
+/* ---------- 업무 단계의 날짜 — 오늘 · 달력 · 절차 기한 (3.9.8) ---------- */
+.cal-ev.step {
+  background: var(--accent-soft);
+  color: var(--accent-ink, var(--accent));
+  border-left-color: var(--accent);
+  font-weight: 600;
+}
+.due-open,
+.td-open {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.due-open:hover,
+.td-open:hover {
+  text-decoration: underline;
+}
+.step-dues .due-open {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.step-due {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 2px;
+  border-bottom: 1px solid var(--border);
+}
+.step-due:last-child {
+  border-bottom: 0;
+}
+.wk-title small {
+  color: var(--muted);
+}
+.plan-bad {
+  color: var(--danger);
+  font-weight: 600;
+}
+.step-docs {
+  flex-basis: 100%;
+  margin-top: 6px;
+}

@@ -19,7 +19,9 @@ import { todayStr } from '../../lib/util'
 import ModelPicker from '../../components/ModelPicker'
 import StandardPicker, { appendStandards } from '../../components/StandardPicker'
 import { PersonalNote } from '../../components/HwpForms'
+import { openTask } from '../../lib/dueSteps'
 import type { CommitteeState } from './core'
+import { workNow } from './core'
 
 interface State {
   title: string
@@ -123,15 +125,17 @@ const toPicture = (url: string): StudioPicture => ({ mime: 'image/jpeg', data: u
 type Busy = '' | '짜는 중' | '한글로 짜는 중' | '보고 고치는 중' | '저장 중'
 
 export default function CommitteeWorkspace({ c }: { c: CommitteeState }): JSX.Element | null {
-  const { onGo, toast, hasKey, model, setModel, work, workDoc: doc, hwpForms, loadHwp, loadTemplates, templates, addHwp, personal, setPersonal, openDirect, backToList, docName } = c
+  const { link, onGo, toast, hasKey, model, setModel, work, workDoc: doc, hwpForms, loadHwp, loadTemplates, templates, addHwp, personal, setPersonal, openDirect, backToList, docName } = c
   const confirm = useConfirm()
   const key = work?.key ?? 0
-  const fresh = (): State => blank(doc?.name ?? '', work?.formId ?? null)
+  const fresh = (): State => (link ? { ...blank(link.title, work?.formId ?? null), content: link.content } : blank(doc?.name ?? '', work?.formId ?? null))
   const [st, setSt] = useState<State>(() => (kept && kept.key === key ? kept.st : fresh()))
   const [log, setLog] = useState<string[]>(() => (kept && kept.key === key ? kept.log : []))
   const [sources, setSources] = useState<StudioSource[]>([])
   const [busy, setBusy] = useState<Busy>('')
   const [savedPath, setSavedPath] = useState('')
+  /** 저장한 파일이 붙은 업무 */
+  const [savedTo, setSavedTo] = useState(0)
   const [showSent, setShowSent] = useState(false)
   const [showNames, setShowNames] = useState(!!doc?.personal)
   const [std, setStd] = useState(false)
@@ -140,11 +144,16 @@ export default function CommitteeWorkspace({ c }: { c: CommitteeState }): JSX.El
   useEffect(() => {
     kept = { key, st, log }
   }, [key, st, log])
+  // 손댄 것이 있는지 · 만드는 중인지 — 업무에서 다른 문서로 넘어올 때 본다
+  useEffect(() => {
+    workNow.busy = !!busy
+    workNow.dirty = !!st.plan || (!!st.content.trim() && st.content !== link?.content)
+  }, [busy, st.plan, st.content, link])
   useEffect(() => {
     logEnd.current?.scrollIntoView({ block: 'nearest' })
   }, [log])
+  useEffect(() => void (async () => setSources(await window.api.studio.list()))(), [link])
   useEffect(() => {
-    void (async () => setSources(await window.api.studio.list()))()
     return window.api.studio.onProgress((line) => setLog((l) => [...l, line]))
   }, [])
 
@@ -311,7 +320,15 @@ export default function CommitteeWorkspace({ c }: { c: CommitteeState }): JSX.El
       const res = await window.api.studio.save(format)
       if (res.ok && res.path) {
         setSavedPath(res.path)
-        toast(res.message, 'ok')
+        if (link) {
+          const files = await window.api.work.addMade(link.taskId, res.path, link.stepId)
+          const on = files.some((f) => f.path === res.path)
+          setSavedTo(on ? link.taskId : 0)
+          toast(on ? `저장하고 「${link.taskTitle}」 업무의 자료로 붙였습니다.` : `${res.message} — 업무에는 붙이지 못했습니다.`, on ? 'ok' : 'err')
+        } else {
+          setSavedTo(0)
+          toast(res.message, 'ok')
+        }
       } else toast(res.message, res.message.includes('취소') ? 'info' : 'err')
     } finally {
       setBusy('')
@@ -714,6 +731,11 @@ export default function CommitteeWorkspace({ c }: { c: CommitteeState }): JSX.El
                 <button className="btn btn-sm" onClick={() => void window.api.hwp.reveal(savedPath)}>
                   폴더 열기
                 </button>
+                {savedTo > 0 && (
+                  <button className="btn btn-sm" onClick={() => openTask(onGo, savedTo)}>
+                    업무의 자료에서 보기
+                  </button>
+                )}
               </div>
             </div>
           )}

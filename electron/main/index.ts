@@ -97,10 +97,12 @@ import {
 import { buildBriefing } from './briefing'
 import { checkForUpdate } from './update'
 import { downloadUpdate, installUpdate, wireAutoUpdate } from './autoupdate'
-import { applyLocalSettings, checkDeadlinesNow, stopDeadlineWatch } from './notify'
+import { applyLocalSettings, checkDeadlinesNow, setNotifyOpener, stopDeadlineWatch } from './notify'
 import fs from 'node:fs'
 import {
+  addDocSource as studioAddDoc,
   addSources as studioAdd,
+  dropDocSources as studioDropDocs,
   buildDoc as studioBuild,
   buildWithForm as studioFormBuild,
   draftWithForm as studioFormDraft,
@@ -131,6 +133,8 @@ import type {
 } from '../../shared/types'
 import { SUPPORTED_EXTENSIONS } from '../../shared/types'
 import type { StepInput, StepPatch } from '../../shared/work'
+import { asksDue } from '../../shared/work'
+import { dueForChat } from './dueForChat'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -303,6 +307,7 @@ function registerIpc(): void {
   /* ---------- 업무의 단계 · 자료 · 묶음 (3.9.6~) ---------- */
   ipcMain.handle('steps:list', (_e, taskId: number) => db.listSteps(Number(taskId)))
   ipcMain.handle('steps:counts', () => db.stepCounts())
+  ipcMain.handle('steps:dated', () => db.datedSteps())
   ipcMain.handle('steps:add', (_e, taskId: number, list: StepInput[], at?: number) => db.addSteps(Number(taskId), Array.isArray(list) ? list : [], at))
   ipcMain.handle('steps:update', (_e, id: number, patch: StepPatch) => db.updateStep(Number(id), patch ?? {}))
   ipcMain.handle('steps:remove', (_e, id: number) => db.removeStep(Number(id)))
@@ -329,8 +334,9 @@ function registerIpc(): void {
     if (pickedPaths.has(full)) db.addFile({ task_id: Number(taskId), step_id: 0, kind: 'file', ref_id: 0, name: path.basename(full), path: full })
     return db.listFiles(Number(taskId))
   })
-  ipcMain.handle('work:addMade', (_e, taskId: number, file: string) => {
-    if (savedPaths.has(path.resolve(String(file ?? '')))) db.addFile({ task_id: Number(taskId), step_id: 0, kind: 'made', ref_id: 0, name: path.basename(file), path: file })
+  ipcMain.handle('work:addMade', (_e, taskId: number, file: string, stepId?: number) => {
+    const step = db.listSteps(Number(taskId)).some((s) => s.id === Number(stepId)) ? Number(stepId) : 0
+    if (savedPaths.has(path.resolve(String(file ?? '')))) db.addFile({ task_id: Number(taskId), step_id: step, kind: 'made', ref_id: 0, name: path.basename(file), path: file })
     return db.listFiles(Number(taskId))
   })
   ipcMain.handle('work:removeFile', (_e, id: number) => db.removeFile(Number(id)))
@@ -399,8 +405,8 @@ function registerIpc(): void {
   )
   ipcMain.handle('gcal:test', () => gcalTest())
   ipcMain.handle('gcal:clearCache', () => clearGcalCache())
-  ipcMain.handle('gcal:export', (_e, args: { from: string; to: string; deadlines: boolean; memo: boolean }) =>
-    exportIcs(mainWindow, { from: dayArg(args?.from), to: dayArg(args?.to), deadlines: !!args?.deadlines, memo: !!args?.memo })
+  ipcMain.handle('gcal:export', (_e, args: { from: string; to: string; deadlines: boolean; memo: boolean; steps?: boolean }) =>
+    exportIcs(mainWindow, { from: dayArg(args?.from), to: dayArg(args?.to), deadlines: !!args?.deadlines, memo: !!args?.memo, steps: !!args?.steps })
   )
 
   /* ---------- 도구 모음 · 받은 테마 (저장소의 remote/catalog.json) ---------- */
@@ -977,6 +983,13 @@ function registerIpc(): void {
     if (res.canceled) return { added: [], errors: [] }
     return studioAdd(res.filePaths, Boolean(asForm))
   })
+  // 업무의 [문서 만들기] — 그 업무에 붙은 보관 공문을 근거 자료로 (0 이면 앞서 넣은 것을 뺀다)
+  ipcMain.handle('studio:addDoc', (_e, docId: number) => {
+    const d = Number(docId) ? db.getDoc(Number(docId)) : null
+    if (d) studioAddDoc(d.id, d.filename, d.content)
+    else studioDropDocs()
+    return studioList()
+  })
   ipcMain.handle('studio:remove', (_e, id: string) => studioRemove(String(id)))
   ipcMain.handle('studio:scanBytes', (_e, id: string) => studioScanBytes(String(id)))
   ipcMain.handle('studio:draft', (_e, args: { req: StudioRequest; model?: ModelChoice }) =>
@@ -1202,6 +1215,9 @@ function registerIpc(): void {
         step({ id: 'search', label: '보관한 공문 · 업무 · 일지에서 찾는 중', state: 'run' })
         const found = q ? db.retrieveForChat(q) : []
         step({ id: 'search', label: '보관한 공문 · 업무 · 일지에서 찾음', state: found.length ? 'done' : 'skip', detail: found.length ? `${found.length}건` : '맞는 자료 없음' })
+        // 할 일 · 기한을 물으면 다가오는 업무 단계도 (3.9.8~). 학생 이름이 섞이는 절차 기한은 싣지 않는다
+        const due = q && asksDue(q) ? dueForChat(today) : null
+        if (due) step({ id: 'due', label: '업무 단계 · 마감 확인함', state: 'done', detail: due.detail })
         // 교육청 학교업무 도움자료 가운데 질문에 맞는 자료 폴더. 파일 이름만 있어서 짧게 싣는다.
         step({ id: 'help', label: '학교업무 도움자료 찾는 중', state: 'run' })
         helps = q ? helpForChat(q) : []
@@ -1209,7 +1225,7 @@ function registerIpc(): void {
         // 이 학교의 급식 · 학사일정 · 내 시간표 — 질문에 맞을 때만
         const school = q ? await schoolContext(q, today).catch(() => []) : []
         if (school.length) step({ id: 'school', label: '학교 급식 · 학사일정 · 시간표 확인함', state: 'done', detail: school.map((s) => s.label).join(' · ').slice(0, 80) })
-        sources = [...school, ...found, ...helps.map((h) => ({ label: h.label, text: h.text, room: 2500 }))]
+        sources = [...school, ...(due ? [due.source] : []), ...found, ...helps.map((h) => ({ label: h.label, text: h.text, room: 2500 }))]
         // 도우미가 "이 양식에 맞춰" 부탁을 받을 수 있게 쓸 수 있는 양식 이름을 알려 준다
         forms = [...db.listHwpForms().map((f) => f.name), ...(req.formFiles ?? []).map((n) => `${n} (이 대화에 올린 파일)`)]
       }
@@ -1671,6 +1687,11 @@ app.whenReady().then(async () => {
 
   // 자료를 열고 난 뒤에 알림·트레이·자동실행을 설정에 맞춘다.
   syncTray()
+  // 기한 알림을 누르면 창을 띄우고 그 업무(또는 달력 · 절차 기한)를 연다
+  setNotifyOpener((t) => {
+    showWindow()
+    send('notify:open', t)
+  })
   applyLocalSettings()
   startRelayWatch()
 

@@ -27,6 +27,7 @@ export default function GcalPanel({ onClose, onChanged }: Props): JSX.Element {
   const [msg, setMsg] = useState<{ ok: boolean; message: string } | null>(null)
   const [range, setRange] = useState<Range>('앞으로')
   const [withDeadlines, setWithDeadlines] = useState(false)
+  const [withSteps, setWithSteps] = useState(false)
   const [withMemo, setWithMemo] = useState(false)
   const [busy, setBusy] = useState(false)
 
@@ -74,7 +75,7 @@ export default function GcalPanel({ onClose, onChanged }: Props): JSX.Element {
     const [from, to] = range === '학년도' ? [year.from, year.to] : range === '3개월' ? [today, addDays(today, 92)] : [today, year.to]
     setBusy(true)
     try {
-      const r = await window.api.gcal.exportIcs({ from, to, deadlines: withDeadlines, memo: withMemo })
+      const r = await window.api.gcal.exportIcs({ from, to, deadlines: withDeadlines, memo: withMemo, steps: withSteps })
       if (r.message !== '취소했습니다.') toast(r.message, r.ok ? 'ok' : 'err')
     } finally {
       setBusy(false)
@@ -185,9 +186,13 @@ export default function GcalPanel({ onClose, onChanged }: Props): JSX.Element {
             <input type="checkbox" checked={withDeadlines} onChange={(e) => setWithDeadlines(e.target.checked)} />
             <span>절차 기한도 함께 (제목만)</span>
           </label>
-          {(withMemo || withDeadlines) && (
+          <label className="neis-opt" style={{ marginTop: 6 }}>
+            <input type="checkbox" checked={withSteps} onChange={(e) => setWithSteps(e.target.checked)} />
+            <span>내 업무의 단계 날짜도 함께 (아직 안 끝난 것, 단계 · 업무 제목만)</span>
+          </label>
+          {(withMemo || withDeadlines || withSteps) && (
             <div className="note note-warn" style={{ marginTop: 8 }}>
-              메모 · 기한에 학생 이름이 들어 있으면 구글로 넘어갑니다. 보내기 전에 확인하세요.
+              메모 · 기한 · 단계에 학생 이름이 들어 있으면 구글로 넘어갑니다. 보내기 전에 확인하세요.
             </div>
           )}
           <div className="row" style={{ marginTop: 10 }}>

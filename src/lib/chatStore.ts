@@ -2,7 +2,8 @@ import { useSyncExternalStore } from 'react'
 import type { ChatAttachment, ChatMeta, ChatMode, ChatMsgBase, ChatPreset, ChatRecord, ChatSendTurn } from '../../shared/chat'
 import { BUILTIN_PRESETS, chatTitle } from '../../shared/chat'
 import type { DocRequest, PlanItem } from '../../shared/agent'
-import { buildPlan, splitAnswer } from '../../shared/agent'
+import { buildPlan, placeSteps, splitAnswer } from '../../shared/agent'
+import { eventsChanged } from './events'
 import { ATT_RECORDS_KEY, defaultProof, readRecords, upsertRecords } from '../../shared/attendance'
 import type { AttRecord } from '../../shared/attendance'
 import type { FormRef, HwpForm, HwpKind } from '../../shared/hwpform'
@@ -332,7 +333,14 @@ export interface SendResult {
   ok: boolean
   error?: string
   /** 묻지 않고 바로 넣었으면 몇 건 */
-  inserted?: { events: number; tasks: number; att: number }
+  inserted?: Inserted
+}
+
+export interface Inserted {
+  events: number
+  tasks: number
+  att: number
+  steps: number
 }
 
 async function ask(id: string, rec: Rec, ctx: { jobTitle: string; model: ModelChoice | null }): Promise<SendResult> {
@@ -401,7 +409,9 @@ async function ask(id: string, rec: Rec, ctx: { jobTitle: string; model: ModelCh
       stepLive(id, { id: 'retry', label: gotDocs ? '한글 파일 묶음을 다시 받음' : '다시 받아도 한글 파일 묶음이 없어 첫 답대로 둠', state: gotDocs ? 'done' : 'warn' })
     }
     const { text: answer, actions, docs: reqs } = split
-    const plan = res.stopped ? [] : buildPlan(actions)
+    let plan = res.stopped ? [] : buildPlan(actions)
+    // 단계는 지금 있는 업무에서 짝을 찾아 둔다 — 못 찾은 것은 고를 수 없게
+    if (plan.some((p) => p.step)) plan = placeSteps(plan, await window.api.tasks.list())
     if (plan.length) stepLive(id, { id: 'plan', label: '넣을 일감을 정리함', state: 'done', detail: `${plan.length}건 — 누르기 전에는 넣지 않습니다` })
     const docs: ChatDoc[] = []
     if (reqs.length && !res.stopped) {
@@ -430,7 +440,7 @@ async function ask(id: string, rec: Rec, ctx: { jobTitle: string; model: ModelCh
       sources: res.sources,
       ...(res.routed?.label ? { routed: res.routed.label } : {}),
       ...(res.links?.length ? { links: res.links } : {}),
-      ...(plan.length ? { plan, picked: plan.map(() => true) } : {}),
+      ...(plan.length ? { plan, picked: plan.map((p) => !p.bad) } : {}),
       ...(docs.length ? { docs } : {}),
       ...(res.stopped ? { stopped: true } : {}),
       ...(empty ? { error: true } : {})
@@ -494,7 +504,8 @@ export function stopChat(id: string): void {
  * 일감을 실제로 넣는다. 여기서 처음으로 자료가 바뀐다.
  * 넣을 것을 인자로 받는다 — 방금 받은 답을 곧바로 넣는 경우에 아직 담기지 않은 것을 뒤지지 않게.
  */
-export async function runPlan(id: string, index: number, items: PlanItem[]): Promise<{ events: number; tasks: number; att: number }> {
+export async function runPlan(id: string, index: number, all: PlanItem[]): Promise<Inserted> {
+  const items = all.filter((x) => !x.bad)
   const events = items.filter((x) => x.event).map((x) => x.event!)
   const tasks = items.filter((x) => x.task).map((x) => x.task!)
   const atts = items.filter((x) => x.att).map((x) => x.att!)
@@ -507,13 +518,22 @@ export async function runPlan(id: string, index: number, items: PlanItem[]): Pro
     await window.api.setting.set(ATT_RECORDS_KEY, JSON.stringify(upsertRecords(list, add)))
     window.dispatchEvent(new CustomEvent('att:changed'))
   }
-  updateMsg(id, index, { planDone: '넣음', planCount: items.length })
-  return { events: events.length, tasks: tasks.length, att: atts.length }
+  let steps = 0
+  for (const s of items.flatMap((x) => (x.step ? [x.step] : []))) {
+    const made = await window.api.steps.add(s.taskId, [{ title: s.title, due_date: s.due, form_note: s.note, origin: 'AI' }])
+    // 그새 업무를 지웠으면 빈 목록이 온다
+    if (made.length) steps++
+  }
+  const n = { events: events.length, tasks: tasks.length, att: atts.length, steps }
+  updateMsg(id, index, { planDone: '넣음', planCount: n.events + n.tasks + n.att + n.steps })
+  eventsChanged()
+  return n
 }
 
 /** 넣은 건수를 한 줄로 */
-export function planSummary(n: { events: number; tasks: number; att: number }): string {
-  return [n.events && `일정 ${n.events}건`, n.tasks && `업무 ${n.tasks}건`, n.att && `출결 ${n.att}건`].filter(Boolean).join(' · ') + '을 넣었습니다.'
+export function planSummary(n: Inserted): string {
+  const got = [n.events && `일정 ${n.events}건`, n.tasks && `업무 ${n.tasks}건`, n.steps && `단계 ${n.steps}건`, n.att && `출결 ${n.att}건`].filter(Boolean).join(' · ')
+  return got ? `${got}을 넣었습니다.` : '넣은 것이 없습니다. 업무를 다시 확인해 주세요.'
 }
 
 /* ---------- 지침 모음 ---------- */

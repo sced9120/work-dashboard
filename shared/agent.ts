@@ -10,6 +10,7 @@
  */
 
 import type { CalEventInput, TaskInput } from './types'
+import { findTask } from './work'
 import { ATT_REASONS, ATT_TYPES } from './attendance'
 import type { AttReason, AttType } from './attendance'
 
@@ -27,8 +28,10 @@ export interface DocRequest {
 
 /** 도우미가 적어 보낸 일감 하나 (펼치기 전) */
 export interface AgentAction {
-  kind: '일정' | '업무' | '출결'
+  kind: '일정' | '업무' | '출결' | '단계'
   title: string
+  /* 단계 — 이미 있는 업무에 할 일 한 줄 */
+  step?: { taskId: number; task: string; due: string; note: string }
   /* 출결 — 담임 반 출결 기록 (학생은 번호로) */
   att?: AttInput
   /* 일정 */
@@ -48,12 +51,24 @@ export interface AgentAction {
 
 /** 펼친 뒤 실제로 넣을 한 건 */
 export interface PlanItem {
-  kind: '일정' | '업무' | '출결'
+  kind: '일정' | '업무' | '출결' | '단계'
   /** 화면에 보일 한 줄 */
   label: string
   event?: CalEventInput
   task?: TaskInput
   att?: AttInput
+  step?: StepPlan
+  /** 넣을 수 없는 까닭 — 있으면 고를 수 없고 넣지도 않는다 */
+  bad?: string
+}
+
+/** 이미 있는 업무에 더할 단계. taskId 는 placeSteps 가 실제 업무를 찾아 채운다 */
+export interface StepPlan {
+  taskId: number
+  task: string
+  title: string
+  due: string
+  note: string
 }
 
 /** 도우미가 넣자고 내민 출결 한 건 */
@@ -111,6 +126,14 @@ export function parseActions(raw: unknown): AgentAction[] {
       if (!isDay(o.날짜) || !(no >= 1 && no <= 99) || !(ATT_TYPES as readonly string[]).includes(type)) continue
       const reason = ((ATT_REASONS as readonly string[]).includes(str(o.사유)) ? str(o.사유) : '기타') as AttReason
       out.push({ kind: '출결', title: `${no}번 ${type}`, att: { date: o.날짜 as string, no, type, reason, note: str(o.메모).slice(0, 200) } })
+      continue
+    }
+    if (str(o.종류) === '단계') {
+      const title = str(o.제목).replace(/\s+/g, ' ')
+      const taskId = Math.floor(Number(o.업무번호)) || 0
+      const task = str(o.업무)
+      if (!title || (!taskId && !task)) continue
+      out.push({ kind: '단계', title, step: { taskId, task, due: isDay(o.날짜) ? (o.날짜 as string) : '', note: str(o.서식).slice(0, 200) } })
       continue
     }
     const kind = str(o.종류) === '업무' ? '업무' : '일정'
@@ -176,6 +199,11 @@ export function expandAction(a: AgentAction): PlanItem[] {
     const x = a.att
     return [{ kind: '출결', label: `${dayLabel(x.date)} · ${x.no}번 ${x.type}(${x.reason})${x.note ? ` — ${x.note}` : ''}`, att: x }]
   }
+  if (a.kind === '단계') {
+    if (!a.step) return []
+    const step = { ...a.step, title: a.title }
+    return [{ kind: '단계', label: stepLabel(step), step }]
+  }
   if (a.kind === '업무') {
     return [
       {
@@ -234,6 +262,19 @@ export function expandAction(a: AgentAction): PlanItem[] {
     cur.setDate(cur.getDate() + 1)
   }
   return out
+}
+
+const stepLabel = (s: StepPlan): string => `${s.due ? dayLabel(s.due) : '날짜 없음'} · ${s.title} → 「${s.task || '업무'}」`
+
+/** 단계를 넣을 업무를 실제 업무에서 찾는다. 하나로 정해지지 않으면 넣지 못하게 표시한다 — 엉뚱한 업무에 들어가지 않게 */
+export function placeSteps(plan: PlanItem[], tasks: { id: number; title: string; is_completed: number }[]): PlanItem[] {
+  return plan.map((p) => {
+    if (!p.step) return p
+    const t = findTask(p.step.taskId, p.step.task, tasks)
+    if (!t) return { ...p, bad: '어느 업무인지 찾지 못했습니다' }
+    const step = { ...p.step, taskId: t.id, task: t.title }
+    return { ...p, step, label: stepLabel(step) }
+  })
 }
 
 /** 일감 여럿을 한 목록으로 펼친다 */
@@ -400,6 +441,8 @@ ${CLOSE}
   기간 안의 그 요일마다 프로그램이 알아서 펼칩니다.
 - 하루짜리면 시작일과 종료일을 같게, 여러 날에 걸치면 다르게 적습니다.
 - 업무 로드맵에 넣는 것이면 {"종류":"업무","제목":"","시기":"9월 3주","절차":"","포인트":""} 입니다.
+- **이미 있는 업무에 할 일(단계)을 더하는 것**이면 {"종류":"단계","업무번호":12,"업무":"업무 제목","제목":"할 일 한 줄","날짜":"${today}","서식":""} 입니다.
+  업무번호와 제목은 참고 자료에 있는 그대로 적으세요. 날짜 · 서식은 모르면 비워 둡니다. 참고 자료에 없는 업무이거나 비슷한 업무가 여럿이면 묶음을 붙이지 말고 되물으세요.
 - 색은 blue·green·orange·red·purple·gray 중 하나입니다.
 - 담임 반 **출결 기록**에 넣는 것이면 {"종류":"출결","날짜":"${today}","번호":7,"구분":"결석","사유":"질병","메모":""} 입니다.
   구분은 결석·지각·조퇴·결과, 사유는 질병·미인정·기타·출석인정 중 하나. 학생은 **번호**로 적습니다(번호를 모르면 되물으세요).

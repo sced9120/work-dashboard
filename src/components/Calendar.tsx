@@ -5,6 +5,9 @@ import type { CalEvent, CalEventInput, Deadline, Task } from '../../shared/types
 import type { IcsEvent } from '../../shared/ics'
 import { BLANK_EVENT, EVENT_COLORS } from '../../shared/types'
 import { eventsChanged, useEventsChanged } from '../lib/events'
+import { checkStep } from '../lib/dueSteps'
+import { stepOver, type DatedStep } from '../../shared/work'
+import { DateCell } from './StepChecklist'
 import { holidayLabel, holidayMap, lunarKnown, LUNAR_TO } from '../lib/holidays'
 import { useToast } from '../lib/toast'
 import { monthOf, todayStr, weekOf } from '../lib/util'
@@ -17,6 +20,8 @@ interface Props {
   compact?: boolean
   /** 홈에서 [크게 보기] 를 눌렀을 때 */
   onOpenFull?: () => void
+  /** 업무 단계를 눌러 그 업무를 열 때 */
+  onOpenTask?: (taskId: number) => void
   /** 달력 화면에서 [작게] 를 눌렀을 때 — 홈의 작은 달력으로 돌아간다 */
   onShrink?: () => void
   /** 한 달 · 한 주 보기. 바꾸면 onView 로 알린다(홈 위젯이 기억한다) */
@@ -76,6 +81,8 @@ export interface WeekBar {
   done: boolean
   /** 일정이면 그 일정. 절차 기한은 끌어 옮기지 않으므로 비어 있다 */
   event?: CalEvent
+  /** 업무 단계면 그 단계 */
+  step?: DatedStep
 }
 
 /**
@@ -94,7 +101,9 @@ export function layoutWeek(
   deadlines: Deadline[],
   lanes: number,
   /** 구글 캘린더에서 받아 겹쳐 보이는 일정 (읽기만) */
-  external: IcsEvent[] = []
+  external: IcsEvent[] = [],
+  /** 업무에 적어 둔 단계의 날짜 */
+  steps: DatedStep[] = []
 ): { bars: WeekBar[]; hidden: number[] } {
   const first = days[0]
   const last = days[days.length - 1]
@@ -118,6 +127,14 @@ export function layoutWeek(
       done: false,
       rank: 0
     })
+  }
+
+  for (const s of steps) {
+    const i = days.indexOf(s.due_date)
+    if (i < 0) continue
+    const over = stepOver(s)
+    // 끝난 단계는 흐리게, 자리가 남을 때만
+    items.push({ key: `s${s.id}`, start: i, span: 1, fromPrev: false, toNext: false, label: s.title, color: 'step', done: over, step: s, rank: over ? 3 : 0.5 })
   }
 
   for (const e of events) {
@@ -228,6 +245,7 @@ export default function Calendar({
   big,
   compact,
   onOpenFull,
+  onOpenTask,
   onShrink,
   view: viewProp,
   onView,
@@ -242,6 +260,7 @@ export default function Calendar({
   })
   const [events, setEvents] = useState<CalEvent[]>([])
   const [deadlines, setDeadlines] = useState<Deadline[]>([])
+  const [steps, setSteps] = useState<DatedStep[]>([])
   const [selected, setSelected] = useState<string>(today)
   const [view, setView] = useState<CalView>(viewProp ?? 'month')
   useEffect(() => {
@@ -259,7 +278,7 @@ export default function Calendar({
    * 여러 날짜리 일정은 가운데를 잡고 끌 수도 있다. 잡은 날에서 놓은 날까지의
    * 차이만큼 시작일과 종료일을 함께 민다. 그래야 기간이 그대로 유지된다.
    */
-  const drag = useRef<{ id: number; grab: string } | null>(null)
+  const drag = useRef<{ id: number; grab: string; step?: boolean } | null>(null)
   const [dragging, setDragging] = useState(false)
   const [dropDay, setDropDay] = useState<string | null>(null)
 
@@ -267,10 +286,8 @@ export default function Calendar({
   const lanes = view === 'week' ? (compact ? 5 : big ? 9 : 7) : (monthLanes ?? (compact ? 2 : big ? 4 : 3))
 
   const load = useCallback(async () => {
-    const [ev, dl] = await Promise.all([
-      window.api.events.list(),
-      window.api.deadlines.list()
-    ])
+    const [ev, dl, st] = await Promise.all([window.api.events.list(), window.api.deadlines.list(), window.api.steps.dated()])
+    setSteps(st)
     setEvents(ev)
     setDeadlines(dl)
   }, [])
@@ -478,8 +495,8 @@ export default function Calendar({
     return days[bar.start + k]
   }
 
-  const startDrag = (e: ReactDragEvent, id: number, grab: string): void => {
-    drag.current = { id, grab }
+  const startDrag = (e: ReactDragEvent, id: number, grab: string, step = false): void => {
+    drag.current = { id, grab, step }
     e.dataTransfer.effectAllowed = 'move'
     e.dataTransfer.setData('text/plain', String(id))
     // 막대를 바로 투명하게 하면 끌기가 끊긴다. 한 박자 늦게 표시한다.
@@ -496,6 +513,15 @@ export default function Calendar({
     const d = drag.current
     endDrag()
     if (!d) return
+    if (d.step) {
+      const s = steps.find((x) => x.id === d.id)
+      if (!s || s.due_date === day) return
+      await window.api.steps.update(s.id, { due_date: day })
+      setSelected(day)
+      eventsChanged()
+      toast(`'${s.title}' 단계의 날짜를 ${short(day)} 로 옮겼습니다.`, 'ok')
+      return
+    }
     const ev = events.find((x) => x.id === d.id)
     if (!ev) return
     const delta = diffDays(d.grab, day)
@@ -537,6 +563,7 @@ export default function Calendar({
   const selectedEvents = eventsOn(selected)
   const selectedGcal = gcal.filter((g) => g.start <= selected && selected <= (g.end || g.start))
   const selectedDeadlines = deadlinesOn(selected)
+  const selectedSteps = steps.filter((s) => s.due_date === selected)
   const selectedHoliday = holidays.get(selected)
 
   return (
@@ -600,7 +627,7 @@ export default function Calendar({
       <div className={`cal-weeks ${dragging ? 'dragging' : ''}`}>
         {weeks.map((week) => {
           const days = week.map((c) => c.date)
-          const { bars, hidden } = layoutWeek(days, events, deadlines, lanes, gcal)
+          const { bars, hidden } = layoutWeek(days, events, deadlines, lanes, gcal, steps)
 
           return (
             <div
@@ -654,17 +681,21 @@ export default function Calendar({
                             ? ` (${short(b.event.event_date)} ~ ${short(b.event.end_date)})`
                             : ''
                         } — 끌어서 다른 날로 옮길 수 있습니다`
-                      : b.label
+                      : b.step
+                        ? `${b.step.title} — 내 업무 「${b.step.task_title}」${b.done ? ' (마침)' : ''}`
+                        : b.label
                   }
-                  draggable={!!b.event}
+                  draggable={!!b.event || !!b.step}
                   onDragStart={
                     b.event
                       ? (e) => startDrag(e, b.event!.id, dayUnder(e, b, days))
-                      : undefined
+                      : b.step
+                        ? (e) => startDrag(e, b.step!.id, b.step!.due_date, true)
+                        : undefined
                   }
                   onDragEnd={endDrag}
                   onClick={(e: ReactMouseEvent) => setSelected(dayUnder(e, b, days))}
-                  onDoubleClick={() => b.event && openEdit(b.event)}
+                  onDoubleClick={() => (b.event ? openEdit(b.event) : b.step && onOpenTask?.(b.step.task_id))}
                 >
                   {b.label}
                 </div>
@@ -694,7 +725,7 @@ export default function Calendar({
       )}
       {!compact && (
         <p className="hint" style={{ margin: '6px 2px 0' }}>
-          일정을 <b>끌어서</b> 다른 날에 놓으면 옮겨집니다. 여러 날짜리 일정은 기간을 그대로
+          일정 · 업무 단계를 <b>끌어서</b> 다른 날에 놓으면 옮겨집니다. 여러 날짜리 일정은 기간을 그대로
           두고 통째로 옮겨집니다.
         </p>
       )}
@@ -716,7 +747,7 @@ export default function Calendar({
           </button>
         </div>
 
-        {selectedDeadlines.length === 0 && selectedEvents.length === 0 && selectedGcal.length === 0 ? (
+        {selectedDeadlines.length === 0 && selectedSteps.length === 0 && selectedEvents.length === 0 && selectedGcal.length === 0 ? (
           <p className="muted small" style={{ margin: 0 }}>
             이 날에는 아무것도 없습니다. 날짜를 두 번 눌러도 바로 넣을 수 있습니다.
           </p>
@@ -749,6 +780,42 @@ export default function Calendar({
                     {d.case_ref && <div className="item-meta">{d.case_ref}</div>}
                   </div>
                   <span className="badge">{ddayLabel(d.due_date)}</span>
+                </div>
+              </div>
+            ))}
+
+            {selectedSteps.map((s) => (
+              <div className="item" key={`st-${s.id}`}>
+                <div className="item-head">
+                  <div style={{ minWidth: 0, display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+                    <input
+                      type="checkbox"
+                      checked={stepOver(s)}
+                      disabled={!s.done && !!s.task_done}
+                      onChange={() => void checkStep(s, !s.done)}
+                      style={{ marginTop: 5, width: 15, height: 15, accentColor: 'var(--accent)' }}
+                      title={s.task_done && !s.done ? '업무를 완료했습니다' : '마침'}
+                      aria-label={`${s.title} 마침`}
+                    />
+                    <div style={{ minWidth: 0 }}>
+                      <div className={`item-title ${stepOver(s) ? 'check-done' : ''}`}>
+                        <span className="badge badge-accent">내 업무</span> {s.title}
+                      </div>
+                      <div className="item-meta">
+                        {s.task_title}
+                        {s.form_note ? ` · 서식: ${s.form_note}` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="row">
+                    {!stepOver(s) && <span className="badge">{ddayLabel(s.due_date)}</span>}
+                    <DateCell value={s.due_date} label={`${s.title} 날짜`} onSave={(v) => void window.api.steps.update(s.id, { due_date: v }).then(eventsChanged)} />
+                    {onOpenTask && (
+                      <button className="btn btn-sm" onClick={() => onOpenTask(s.task_id)}>
+                        업무 열기
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             ))}

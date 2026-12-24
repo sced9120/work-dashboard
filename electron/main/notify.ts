@@ -8,6 +8,7 @@
 import { app, Notification } from 'electron'
 import * as db from './db'
 import { loadLocalSettings } from './secrets'
+import { alertSteps } from '../../shared/work'
 import { ATT_PROOF_DAYS_KEY, ATT_RECORDS_KEY, proofTitle, proofTodos, readProofDays, readRecords } from '../../shared/attendance'
 
 /** 켜져 있는 동안 몇 시간마다 다시 살펴볼지 */
@@ -41,6 +42,32 @@ interface DueItem {
   title: string
   due: string
   sub: string
+  /** 업무 단계면 그 업무 — 알림을 누르면 이 업무를 연다 */
+  task?: number
+}
+
+/** 알림을 눌렀을 때 열 곳 — 업무 하나면 그 업무, 아니면 달력이나 절차 기한 화면 */
+export interface NotifyTarget {
+  page: '로드맵' | '달력' | '기한'
+  task?: number
+}
+
+let onOpen: (t: NotifyTarget) => void = () => undefined
+export const setNotifyOpener = (fn: (t: NotifyTarget) => void): void => void (onOpen = fn)
+
+/** 떠 있는 알림 — 붙들고 있지 않으면 치워져 눌러도 반응이 없다 */
+let shown: Notification | null = null
+
+function show(title: string, body: string, target: NotifyTarget): void {
+  shown = new Notification({ title, body })
+  shown.on('click', () => onOpen(target))
+  shown.show()
+}
+
+function targetOf(items: DueItem[]): NotifyTarget {
+  const tasks = [...new Set(items.map((i) => i.task ?? 0))]
+  if (tasks.length === 1 && tasks[0]) return { page: '로드맵', task: tasks[0] }
+  return { page: items.every((i) => i.key.startsWith('event-')) ? '달력' : '기한' }
 }
 
 /** 출결 서류 기한이 알림 날 수 안에 든 것 */
@@ -77,7 +104,9 @@ export function checkDeadlinesNow(): void {
         sub: e.start_time
       })),
       // 출결 서류 — 아직 받지 않은 것 (3.7.1~). 학생은 번호로만
-      ...attProofDue(s.notify_days)
+      ...attProofDue(s.notify_days),
+      // 업무 단계의 날짜 (3.9.8~) — 참고 날짜 · 끝난 업무 · 오래 지난 것은 알리지 않는다
+      ...alertSteps(db.datedSteps(), stamp, s.notify_days).map((x) => ({ key: `step-${x.id}`, title: x.title, due: x.due_date, sub: x.task_title, task: x.task_id }))
     ]
   } catch {
     // 아직 DB가 열리지 않았거나 읽을 수 없는 상태. 다음 차례에 다시 본다.
@@ -92,20 +121,16 @@ export function checkDeadlinesNow(): void {
   // 여러 건이면 알림을 쏟아붓지 않고 하나로 묶는다.
   if (fresh.length === 1) {
     const d = fresh[0]
-    new Notification({
-      title: `기한 알림 — ${dayLabel(d.due)}`,
-      body: d.sub ? `${d.title}\n${d.sub}` : d.title
-    }).show()
+    show(`기한 알림 — ${dayLabel(d.due)}`, d.sub ? `${d.title}\n${d.sub}` : d.title, targetOf(fresh))
     return
   }
 
+  // 네 줄만 보이므로 다가오는 것(가까운 날부터)을 먼저, 지난 것은 뒤에
+  fresh.sort((a, b) => Number(a.due < stamp) - Number(b.due < stamp) || a.due.localeCompare(b.due))
   const lines = fresh.slice(0, 4).map((d) => `· ${d.title} (${dayLabel(d.due)})`)
   if (fresh.length > 4) lines.push(`· 그 밖에 ${fresh.length - 4}건`)
 
-  new Notification({
-    title: `챙겨야 할 기한 ${fresh.length}건`,
-    body: lines.join('\n')
-  }).show()
+  show(`챙겨야 할 기한 ${fresh.length}건`, lines.join('\n'), targetOf(fresh))
 }
 
 /** 프로그램이 켜져 있는 동안 주기적으로 살펴본다. */

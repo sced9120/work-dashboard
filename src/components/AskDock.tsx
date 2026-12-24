@@ -184,6 +184,7 @@ export default function AskDock({ page, onGo, jobTitle }: Props): JSX.Element | 
                         {m.plan.slice(0, 6).map((p, pi) => (
                           <li key={pi}>
                             <span className="plan-kind">{p.kind}</span> {p.label}
+                            {p.bad && <b className="plan-bad"> — {p.bad}</b>}
                           </li>
                         ))}
                         {m.plan.length > 6 && <li className="muted">외 {m.plan.length - 6}건</li>}
@@ -194,6 +195,7 @@ export default function AskDock({ page, onGo, jobTitle }: Props): JSX.Element | 
                         <div className="ask-plan-btns">
                           <button
                             className="btn btn-primary btn-sm"
+                            disabled={m.plan.every((p) => p.bad)}
                             onClick={() =>
                               void (async () => {
                                 const n = await runPlan(chatId, i, m.plan ?? [])
@@ -201,7 +203,7 @@ export default function AskDock({ page, onGo, jobTitle }: Props): JSX.Element | 
                               })()
                             }
                           >
-                            {m.plan.length}건 넣기
+                            {m.plan.filter((p) => !p.bad).length}건 넣기
                           </button>
                           <button className="btn btn-sm btn-ghost" onClick={() => updateMsg(chatId, i, { planDone: '안 함', planCount: 0 })}>
                             넣지 않기

@@ -97,11 +97,23 @@ export async function addSources(paths: string[], asForm: boolean): Promise<{ ad
   return { added, errors }
 }
 
+/** 업무에서 넘어올 때 그 업무의 원본 공문을 근거 자료로 넣는다. 앞서 이렇게 넣은 다른 업무의 공문은 뺀다 */
+export function addDocSource(docId: number, name: string, text: string): void {
+  const id = `doc${docId}`
+  for (const h of held.filter((x) => x.id.startsWith('doc') && x.id !== id)) removeSource(h.id)
+  if (!text.trim() || held.some((h) => h.id === id)) return
+  held.push({ id, name, kind: 'text', chars: text.length, note: '', path: '', text })
+}
+/** 업무와 이어지지 않은 문서를 만들 때 — 업무에서 넣어 둔 공문을 뺀다 */
+export function dropDocSources(): void {
+  for (const h of held.filter((x) => x.id.startsWith('doc'))) removeSource(h.id)
+}
+
 export function removeSource(id: string): void {
   const i = held.findIndex((h) => h.id === id)
   if (i < 0) return
   try {
-    fs.rmSync(held[i].path, { force: true })
+    if (held[i].path) fs.rmSync(held[i].path, { force: true })
   } catch {
     // 임시 파일
   }

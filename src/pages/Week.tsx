@@ -1,7 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { Task } from '../../shared/types'
 import { NEIS_MARK, addDays } from '../../shared/neis'
 import { DDAY_KEY, parseDdays } from '../../shared/weather'
+import { pendingSteps } from '../../shared/work'
+import { openTask } from '../lib/dueSteps'
+import { useEventsChanged } from '../lib/events'
 import { ATT_RECORDS_KEY, readRecords } from '../../shared/attendance'
 import { periodNow, slotText, weekDate } from '../../shared/timetable'
 import type { PageId } from '../App'
@@ -20,7 +23,7 @@ const md = (day: string): string => {
   return `${d.getMonth() + 1}. ${d.getDate()}.(${WEEK[d.getDay()]})`
 }
 
-type Kind = '기한' | '일정' | '학사' | 'D-Day'
+type Kind = '기한' | '업무' | '일정' | '학사' | 'D-Day'
 
 interface Upcoming {
   date: string
@@ -30,6 +33,9 @@ interface Upcoming {
   /** 지난 기한 */
   late?: boolean
   go: PageId
+  /** 업무 단계면 그 업무 이름과 번호 */
+  sub?: string
+  task?: number
 }
 
 export default function Week({ onGo }: { onGo: (p: PageId) => void }): JSX.Element {
@@ -40,21 +46,26 @@ export default function Week({ onGo }: { onGo: (p: PageId) => void }): JSX.Eleme
   const [items, setItems] = useState<Upcoming[] | null>(null)
   const [attTodo, setAttTodo] = useState(0)
 
-  useEffect(() => {
+  const load = useCallback(() => {
     void (async () => {
       const to = addDays(today, 14)
-      const [t, deadlines, events, ddRaw, attRaw] = await Promise.all([
+      const [t, deadlines, events, ddRaw, attRaw, steps] = await Promise.all([
         window.api.tasks.list(),
         window.api.deadlines.list(),
         window.api.events.between(today, to),
         window.api.setting.get(DDAY_KEY, '[]'),
-        window.api.setting.get(ATT_RECORDS_KEY, '[]')
+        window.api.setting.get(ATT_RECORDS_KEY, '[]'),
+        window.api.steps.dated()
       ])
       setTasks(t)
       const list: Upcoming[] = []
       for (const d of deadlines) {
         if (d.done || !d.due_date || d.due_date > to) continue
         list.push({ date: d.due_date < today ? today : d.due_date, time: '', title: d.title, kind: '기한', late: d.due_date < today, go: '기한' })
+      }
+      for (const s of pendingSteps(steps, today)) {
+        if (s.due_date > to) continue
+        list.push({ date: s.due_date < today ? today : s.due_date, time: '', title: s.title, kind: '업무', late: s.due_date < today, go: '로드맵', sub: s.task_title, task: s.task_id })
       }
       for (const e of events) {
         if (e.done) continue
@@ -69,6 +80,8 @@ export default function Week({ onGo }: { onGo: (p: PageId) => void }): JSX.Eleme
       setAttTodo(readRecords(attRaw).filter((r) => r.proof === '필요' || !r.neis).length)
     })()
   }, [today])
+  useEffect(load, [load])
+  useEventsChanged(load)
 
   const days = items ? [...new Set(items.map((i) => i.date))] : []
   const dayLabel = (d: string): string => (d === today ? '오늘' : d === addDays(today, 1) ? '내일' : md(d))
@@ -87,14 +100,14 @@ export default function Week({ onGo }: { onGo: (p: PageId) => void }): JSX.Eleme
       </div>
 
       <section className="card wk-cal">
-        <Calendar tasks={tasks} compact view="week" onView={(v) => v === 'month' && onGo('달력')} onOpenFull={() => onGo('달력')} />
+        <Calendar tasks={tasks} compact view="week" onView={(v) => v === 'month' && onGo('달력')} onOpenFull={() => onGo('달력')} onOpenTask={(id) => openTask(onGo, id)} />
       </section>
 
       <div className="wk-grid">
         <section className="card wk-up">
           <div className="wk-head">
             <b>다가올 일</b>
-            <span className="muted small">앞으로 2주 · 기한 · 일정 · 학사일정 · D-Day</span>
+            <span className="muted small">앞으로 2주 · 기한 · 업무 단계 · 일정 · 학사일정 · D-Day</span>
             <span className="spacer" />
             <button className="btn btn-sm btn-ghost" onClick={() => onGo('기한')}>
               기한 ↗
@@ -122,10 +135,13 @@ export default function Week({ onGo }: { onGo: (p: PageId) => void }): JSX.Eleme
                   {items
                     .filter((i) => i.date === d)
                     .map((i, k) => (
-                      <button key={k} className="wk-item" onClick={() => onGo(i.go)}>
+                      <button key={k} className="wk-item" onClick={() => (i.task ? openTask(onGo, i.task) : onGo(i.go))}>
                         <span className={`wk-tag k-${i.kind === 'D-Day' ? 'dday' : i.kind} ${i.late ? 'late' : ''}`}>{i.late ? '지남' : i.kind}</span>
                         {i.time && <span className="wk-time">{i.time}</span>}
-                        <span className="wk-title">{i.title}</span>
+                        <span className="wk-title">
+                          {i.title}
+                          {i.sub && <small> · {i.sub}</small>}
+                        </span>
                       </button>
                     ))}
                 </div>

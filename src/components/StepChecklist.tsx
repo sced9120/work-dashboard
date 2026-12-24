@@ -7,6 +7,8 @@ interface Props {
   taskId: number
   steps: TaskStep[]
   onSteps: (next: TaskStep[]) => void
+  /** 이 단계의 문서를 만들러 간다 */
+  onMakeDoc?: (step: TaskStep, how: '문서' | '기안문') => void
 }
 
 export const dday = (ymd: string): string => {
@@ -43,12 +45,14 @@ export function DateCell({ value, label, onSave }: { value: string; label: strin
 }
 
 /** 단계 목록 — 체크 · 이름 고치기 · 날짜 · 서식 메모 · 차례 · 지우기 · 더하기 */
-export default function StepChecklist({ taskId, steps, onSteps }: Props): JSX.Element {
+export default function StepChecklist({ taskId, steps, onSteps, onMakeDoc }: Props): JSX.Element {
   const [text, setText] = useState('')
   const [edit, setEdit] = useState<{ id: number; title: string } | null>(null)
   const [note, setNote] = useState<{ id: number; text: string } | null>(null)
   /** 방금 지운 단계 — 되돌릴 수 있게 */
   const [gone, setGone] = useState<{ step: TaskStep; at: number } | null>(null)
+  /** [문서 만들기] 를 펼친 단계 */
+  const [making, setMaking] = useState(0)
   const adding = useRef(false)
   const input = useRef<HTMLInputElement>(null)
 
@@ -57,6 +61,7 @@ export default function StepChecklist({ taskId, steps, onSteps }: Props): JSX.El
     setEdit(null)
     setNote(null)
     setGone(null)
+    setMaking(0)
   }, [taskId])
 
   const patch = async (id: number, p: StepPatch): Promise<void> => onSteps(await window.api.steps.update(id, p))
@@ -157,10 +162,26 @@ export default function StepChecklist({ taskId, steps, onSteps }: Props): JSX.El
                     </button>
                   </span>
                 )}
+                {making === s.id && onMakeDoc && (
+                  <div className="row step-docs" role="group" aria-label={`${s.title} 문서 만들기`}>
+                    <button className="btn btn-sm btn-primary" title="제목 · 원본 공문을 채운 채로 [학교 문서 만들기] 를 엽니다" onClick={() => onMakeDoc(s, '문서')}>
+                      학교 문서 만들기
+                    </button>
+                    <button className="btn btn-sm" title="원본 공문을 근거로 기안문을 씁니다" onClick={() => (setMaking(0), onMakeDoc(s, '기안문'))}>
+                      기안문 쓰기
+                    </button>
+                    <span className="muted">만든 파일은 이 업무의 자료로 붙습니다</span>
+                  </div>
+                )}
               </div>
             </div>
             {s.due_date && !s.done && <span className={`badge ${ddayTone(s.due_date)}`}>{dday(s.due_date)}</span>}
             <DateCell value={s.due_date} label={`${s.title} 날짜`} onSave={(v) => void patch(s.id, { due_date: v })} />
+            {onMakeDoc && !s.done && (
+              <button className="btn btn-sm btn-ghost step-make" aria-expanded={making === s.id} aria-label={`${s.title} 문서 만들기`} onClick={() => setMaking(making === s.id ? 0 : s.id)}>
+                문서 만들기
+              </button>
+            )}
             <span className="step-tools">
               <button className="icon-btn" aria-label={`${s.title} 서식 · 붙임 적기`} title="서식 · 붙임 적기" onClick={() => setNote({ id: s.id, text: s.form_note })}>
                 <Icon name="file" size={13} />

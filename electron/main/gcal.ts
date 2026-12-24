@@ -4,7 +4,7 @@
  * - 보기: 구글 캘린더의 "iCal 형식의 비공개 주소"에서 받아 달력에 겹쳐 보인다. 받기만 하고 바꾸지 않는다.
  *   주소는 아는 사람은 누구나 일정을 볼 수 있는 비밀이라 AI 키처럼 이 PC 에만(암호화) 둔다.
  * - 보내기: 이 프로그램의 일정을 .ics 파일로 저장해 구글 캘린더에서 [가져오기] 한다.
- *   절차 기한(학생 이름이 섞일 수 있음) · 메모는 고른 경우에만 넣는다.
+ *   절차 기한(학생 이름이 섞일 수 있음) · 메모 · 업무 단계의 날짜는 고른 경우에만 넣는다.
  */
 
 import { app, dialog, type BrowserWindow } from 'electron'
@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { IcsEvent, IcsOut } from '../../shared/ics'
 import { parseIcs, toIcs } from '../../shared/ics'
+import { stepOver } from '../../shared/work'
 import * as db from './db'
 import { httpFetch } from './http'
 import { loadLocalSettings } from './secrets'
@@ -81,7 +82,7 @@ export function clearGcalCache(): void {
 /** 이 프로그램의 일정을 .ics 파일로 저장한다 */
 export async function exportIcs(
   win: BrowserWindow | null,
-  args: { from: string; to: string; deadlines: boolean; memo: boolean }
+  args: { from: string; to: string; deadlines: boolean; memo: boolean; steps?: boolean }
 ): Promise<{ ok: boolean; message: string; count?: number; path?: string }> {
   const ok = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)
   if (!ok(args.from) || !ok(args.to) || args.from > args.to) return { ok: false, message: '기간을 다시 골라 주세요.' }
@@ -98,6 +99,12 @@ export async function exportIcs(
     for (const d of db.listDeadlines()) {
       if (d.done || !d.due_date || d.due_date < args.from || d.due_date > args.to) continue
       out.push({ uid: `wd-deadline-${d.id}@work-dashboard`, title: `[기한] ${d.title}`, start: d.due_date, end: d.due_date, time: '' })
+    }
+  }
+  if (args.steps) {
+    for (const s of db.datedSteps()) {
+      if (stepOver(s) || s.due_date < args.from || s.due_date > args.to) continue
+      out.push({ uid: `wd-step-${s.id}@work-dashboard`, title: `[업무] ${s.title} — ${s.task_title}`, start: s.due_date, end: s.due_date, time: '' })
     }
   }
   if (!out.length) return { ok: false, message: '이 기간에 보낼 일정이 없습니다.' }

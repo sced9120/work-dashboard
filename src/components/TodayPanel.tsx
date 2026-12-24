@@ -12,6 +12,8 @@ import type { PageId } from '../App'
 import { queueChat } from '../lib/chatBridge'
 import { nowInfo, useTimetable } from '../lib/timetable'
 import { eventsChanged, useEventsChanged } from '../lib/events'
+import { checkStep, openTask } from '../lib/dueSteps'
+import { pendingSteps, stepOver } from '../../shared/work'
 import EventDock from './EventDock'
 import { useToast } from '../lib/toast'
 import Icon from './Icon'
@@ -85,17 +87,19 @@ function ClockModule(): JSX.Element {
   )
 }
 
-/** 오늘 할 일 한 줄 — 달력의 일정이거나 오늘이 기한인 절차 */
+/** 오늘 할 일 한 줄 — 달력의 일정이거나 오늘이 기한인 절차 · 업무 단계 */
 interface Todo {
   key: string
   id: number
-  kind: '일정' | '기한'
+  kind: '일정' | '기한' | '단계'
   time: string
   title: string
   note: string
   done: boolean
   /** 나이스에서 가져온 학사일정 — 할 일이 아니라 체크하지 않는다 */
   school: boolean
+  /** 단계면 그 업무 */
+  task?: number
 }
 
 /** 오늘 할 일 모듈 — 달력과 같은 자료를 읽고 쓴다 */
@@ -107,7 +111,7 @@ function TodoModule({ onGo }: { onGo: Go }): JSX.Element {
 
   const load = useCallback(() => {
     void (async () => {
-      const [evs, dls] = await Promise.all([window.api.events.between(today, today), window.api.deadlines.list()])
+      const [evs, dls, sts] = await Promise.all([window.api.events.between(today, today), window.api.deadlines.list(), window.api.steps.dated()])
       const events = evs
         .filter((e: CalEvent) => e.event_date <= today && (e.end_date || e.event_date) >= today)
         .sort((a, b) => (a.start_time || '99').localeCompare(b.start_time || '99') || a.id - b.id)
@@ -118,7 +122,11 @@ function TodoModule({ onGo }: { onGo: Go }): JSX.Element {
       const due = dls
         .filter((d: Deadline) => d.due_date === today)
         .map((d): Todo => ({ key: `d${d.id}`, id: d.id, kind: '기한', time: '', title: d.title, note: d.case_ref, done: !!d.done, school: false }))
-      setList([...due, ...events])
+      // 업무를 통째로 완료했으면 그 안의 안 끝난 단계는 할 일이 아니다
+      const steps = sts
+        .filter((s) => s.due_date === today && (s.done || !stepOver(s)))
+        .map((s): Todo => ({ key: `s${s.id}`, id: s.id, kind: '단계', time: '', title: s.title, note: s.task_title, done: !!s.done, school: false, task: s.task_id }))
+      setList([...due, ...steps, ...events])
     })()
   }, [today])
 
@@ -130,7 +138,8 @@ function TodoModule({ onGo }: { onGo: Go }): JSX.Element {
     // 먼저 그리고 저장한다. 줄의 차례는 바꾸지 않는다 (누른 자리 밑에서 줄이 움직이지 않게)
     setList((l) => l?.map((x) => (x.key === t.key ? { ...x, done: !!done } : x)) ?? l)
     try {
-      if (t.kind === '일정') await window.api.events.update(t.id, { done })
+      if (t.kind === '단계') await window.api.steps.update(t.id, { done })
+      else if (t.kind === '일정') await window.api.events.update(t.id, { done })
       else await window.api.deadlines.update(t.id, { done })
     } catch {
       toast('저장하지 못했습니다.', 'err')
@@ -172,12 +181,18 @@ function TodoModule({ onGo }: { onGo: Go }): JSX.Element {
               ) : (
                 <input type="checkbox" checked={t.done} onChange={() => void toggle(t)} aria-label={`${t.title} 완료`} />
               )}
-              <span className="td-time">{t.time || (t.kind === '기한' ? '오늘까지' : '하루 종일')}</span>
+              <span className="td-time">{t.time || (t.kind === '일정' ? '하루 종일' : '오늘까지')}</span>
               <span className="td-what" title={t.note ? `${t.title}\n${t.note}` : t.title}>
-                {t.title}
+                {t.task ? (
+                  <button type="button" className="td-open" title="이 업무를 엽니다" onClick={() => openTask(onGo, t.task!)}>
+                    {t.title}
+                  </button>
+                ) : (
+                  t.title
+                )}
                 {t.note && <small>{t.note.split('\n')[0]}</small>}
               </span>
-              <span className="td-tag">{t.school ? '학사일정' : t.kind === '기한' ? '절차 기한' : '달력'}</span>
+              <span className="td-tag">{t.school ? '학사일정' : t.kind === '기한' ? '절차 기한' : t.kind === '단계' ? '내 업무' : '달력'}</span>
             </li>
           ))}
         </ul>
@@ -407,7 +422,7 @@ export function Hero({ onGo }: { onGo: Go }): JSX.Element {
 
 /* ---------- 도우미에게 바로 묻기 ---------- */
 
-function Ask({ onGo, deadlines }: { onGo: Go; deadlines: Deadline[] }): JSX.Element {
+function Ask({ onGo, deadlines }: { onGo: Go; deadlines: Due[] }): JSX.Element {
   const [q, setQ] = useState('')
   const ref = useRef<HTMLInputElement>(null)
   const first = deadlines[0]
@@ -455,18 +470,34 @@ function Ask({ onGo, deadlines }: { onGo: Go; deadlines: Deadline[] }): JSX.Elem
   )
 }
 
-/* ---------- 절차 기한 카드 묶음 ---------- */
+/* ---------- 기한 카드 묶음 — 절차 기한과 업무 단계 ---------- */
 
-function Deadlines({ onGo, list, onChanged }: { onGo: Go; list: Deadline[] | null; onChanged: () => void }): JSX.Element {
+interface Due {
+  /** 절차 기한은 d3, 업무 단계는 s3 */
+  key: string
+  id: number
+  title: string
+  due_date: string
+  sub: string
+  /** 업무 단계면 그 업무 */
+  task?: number
+}
+
+function Deadlines({ onGo, list, onChanged }: { onGo: Go; list: Due[] | null; onChanged: () => void }): JSX.Element {
   const toast = useToast()
   const today = ymd(new Date())
   const top = (list ?? []).slice(0, 3)
-  const [front, setFront] = useState<number | null>(null)
-  const frontId = top.some((d) => d.id === front) ? front : top[0]?.id ?? null
+  const [front, setFront] = useState<string | null>(null)
+  const frontId = top.some((d) => d.key === front) ? front : top[0]?.key ?? null
   // 뒤에서 앞으로: 맨 앞(마지막)이 고른 카드, 나머지는 급한 차례를 거꾸로
-  const order = [...top.filter((d) => d.id !== frontId).reverse(), ...top.filter((d) => d.id === frontId)]
+  const order = [...top.filter((d) => d.key !== frontId).reverse(), ...top.filter((d) => d.key === frontId)]
 
-  const finish = async (d: Deadline): Promise<void> => {
+  const finish = async (d: Due): Promise<void> => {
+    if (d.task) {
+      await checkStep(d, true)
+      toast(`'${d.title}' 단계를 마쳤습니다. 업무를 열면 되돌릴 수 있습니다.`, 'ok')
+      return
+    }
     await window.api.deadlines.update(d.id, { done: 1 })
     toast(`'${d.title}' 을(를) 처리한 것으로 옮겼습니다. [절차 기한]에서 되돌릴 수 있습니다.`, 'ok')
     onChanged()
@@ -493,23 +524,23 @@ function Deadlines({ onGo, list, onChanged }: { onGo: Go; list: Deadline[] | nul
   }
 
   return (
-    <div className="td-stack" aria-label="절차 기한">
+    <div className="td-stack" aria-label="다가오는 기한">
       {order.map((d, pos) => {
-        const isFront = d.id === frontId
+        const isFront = d.key === frontId
         const soon = d.due_date <= addDays(today, 3)
         return (
           <div
-            key={d.id}
+            key={d.key}
             className={`td-card ${isFront ? 'front' : `back b${order.length - 1 - pos}`}`}
             style={{ top: pos * 50 }}
             role={isFront ? undefined : 'button'}
             tabIndex={isFront ? undefined : 0}
             aria-label={isFront ? undefined : `${d.title} 앞으로 가져오기`}
-            onClick={() => !isFront && setFront(d.id)}
+            onClick={() => !isFront && setFront(d.key)}
             onKeyDown={(e) => {
               if (!isFront && (e.key === 'Enter' || e.key === ' ')) {
                 e.preventDefault()
-                setFront(d.id)
+                setFront(d.key)
               }
             }}
           >
@@ -530,12 +561,12 @@ function Deadlines({ onGo, list, onChanged }: { onGo: Go; list: Deadline[] | nul
             </div>
             {isFront && (
               <div className="td-card-more">
-                <span className="td-label">절차 기한 · {top[0].id === d.id ? '가장 급한 것' : '고른 것'}</span>
+                <span className="td-label">{d.task ? '내 업무' : '절차 기한'} · {top[0].key === d.key ? '가장 급한 것' : '고른 것'}</span>
                 기한 {md(d.due_date)}
-                {d.case_ref ? ` · ${d.case_ref}` : ''}
+                {d.sub ? ` · ${d.sub}` : ''}
                 {(list?.length ?? 0) > 3 && <span className="td-label"> · 그 밖에 {list!.length - 3}건</span>}
-                <button className="td-card-go" onClick={() => onGo('기한')}>
-                  절차 기한 <Icon name="out" size={12} />
+                <button className="td-card-go" onClick={() => (d.task ? openTask(onGo, d.task) : onGo('기한'))}>
+                  {d.task ? '업무 열기' : '절차 기한'} <Icon name="out" size={12} />
                 </button>
               </div>
             )}
@@ -651,11 +682,16 @@ function Meals({ onGo }: { onGo: Go }): JSX.Element {
 /* ---------- 한 판 ---------- */
 
 export default function TodayPanel({ onGo }: { onGo: Go }): JSX.Element {
-  const [deadlines, setDeadlines] = useState<Deadline[] | null>(null)
+  const [deadlines, setDeadlines] = useState<Due[] | null>(null)
 
   const load = useCallback(async () => {
-    const all = await window.api.deadlines.list()
-    setDeadlines(all.filter((d) => !d.done && d.due_date).sort((a, b) => a.due_date.localeCompare(b.due_date)))
+    const [all, steps] = await Promise.all([window.api.deadlines.list(), window.api.steps.dated()])
+    setDeadlines(
+      [
+        ...all.filter((d) => !d.done && d.due_date).map((d): Due => ({ key: `d${d.id}`, id: d.id, title: d.title, due_date: d.due_date, sub: d.case_ref })),
+        ...pendingSteps(steps, ymd(new Date())).map((s): Due => ({ key: `s${s.id}`, id: s.id, title: s.title, due_date: s.due_date, sub: s.task_title, task: s.task_id }))
+      ].sort((a, b) => a.due_date.localeCompare(b.due_date))
+    )
   }, [])
 
   useEffect(() => {

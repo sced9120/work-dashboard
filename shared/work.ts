@@ -283,3 +283,97 @@ export function daysLeft(ymd: string, today: string): number {
 
 /** 업무 하나에 손으로 고쳐 둔 흐름도 */
 export const taskFlowKey = (id: number): string => `wft:${id}`
+
+/* ---------- 날짜가 있는 단계 — 오늘 · 이번 주 · 달력 · 알림이 함께 본다 (3.9.8~) ---------- */
+
+/**
+ * 날짜가 적힌 단계 한 줄. 따로 베껴 두지 않고 단계 표를 그대로 읽은 것이라, 어디서 고쳐도 모두 바뀐다.
+ * 참고 날짜(ref_date — 작년 · 전임자의 날짜)만 있는 단계는 여기 들지 않는다.
+ */
+export interface DatedStep {
+  id: number
+  task_id: number
+  task_title: string
+  title: string
+  due_date: string
+  form_note: string
+  done: number
+  /** 업무 자체를 완료했으면 단계도 끝난 것으로 본다 */
+  task_done: number
+}
+
+/** 지난 단계를 화면에 '지남' 으로 며칠까지 보일지. 더 오래된 것은 [절차 기한] 에 접어 둔다 */
+export const LATE_DAYS = 30
+/** 지난 단계를 며칠까지 알릴지 — 옛 공문을 올렸을 때 지난 날짜가 쏟아지지 않게 */
+export const ALERT_LATE_DAYS = 3
+
+export const stepOver = (s: DatedStep): boolean => !!s.done || !!s.task_done
+
+/** 아직 안 끝난 단계 — 이른 날짜부터. 오래 지난 것은 뺀다 */
+export const pendingSteps = (list: DatedStep[], today: string, lateDays = LATE_DAYS): DatedStep[] =>
+  list
+    .filter((s) => !stepOver(s) && isYmd(s.due_date) && daysLeft(s.due_date, today) >= -lateDays)
+    .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.id - b.id)
+
+/** 알릴 단계 — 알림 날 수 안에 든 것과, 막 지난 것만 */
+export const alertSteps = (list: DatedStep[], today: string, withinDays: number): DatedStep[] =>
+  pendingSteps(list, today, ALERT_LATE_DAYS).filter((s) => daysLeft(s.due_date, today) <= withinDays)
+
+/** 도우미에게 보일 단계 한 줄 */
+export const stepForAi = (s: Pick<TaskStep, 'title' | 'due_date' | 'ref_date' | 'done' | 'form_note'>, i: number): string =>
+  `${i + 1}. ${s.title}${[
+    s.due_date && `기한 ${s.due_date}`,
+    !s.due_date && s.ref_date && `지난번에는 ${s.ref_date} (참고만, 이번 기한 아님)`,
+    s.done && '마침',
+    s.form_note && `서식: ${s.form_note}`
+  ]
+    .filter(Boolean)
+    .map((x) => ` · ${x}`)
+    .join('')}`
+
+/** 이 질문이 할 일 · 기한 · 단계에 관한 것인가 — 그럴 때만 다가오는 단계를 도우미에게 싣는다 */
+export const asksDue = (q: string): boolean =>
+  /기한|마감|단계|일정|할\s*일|해야|챙|급한|밀린|지난\s*것|언제|까지|오늘|내일|모레|(이번|다음)\s*(주|달|학기)|추가|넣어|등록/.test(q)
+
+/* ---------- 도우미가 단계를 더할 업무 찾기 ---------- */
+
+const flat = (s: string): string => s.replace(/[\s「」『』'"“”‘’()[\]·.,-]/g, '').toLowerCase()
+
+/**
+ * 도우미가 적은 업무 번호 · 이름으로 업무를 찾는다. 하나로 정해지지 않으면 null — 엉뚱한 업무에 넣지 않는다.
+ * 번호가 맞아도 이름이 딴판이면 번호를 잘못 적은 것으로 보고 이름으로 다시 찾는다.
+ */
+export function findTask(id: number, name: string, tasks: Pick<Task, 'id' | 'title' | 'is_completed'>[]): { id: number; title: string } | null {
+  const k = flat(name)
+  const near = (title: string): boolean => {
+    const t = flat(title)
+    return !k || t.includes(k) || k.includes(t) || likeness(t, k) >= 0.5
+  }
+  const hit = tasks.find((t) => t.id === id)
+  if (hit && near(hit.title)) return { id: hit.id, title: hit.title }
+  if (!k) return null
+  const open = tasks.filter((t) => t.is_completed !== 1)
+  const same = open.filter((t) => flat(t.title) === k)
+  const part = same.length ? same : open.filter((t) => flat(t.title) && (flat(t.title).includes(k) || k.includes(flat(t.title))))
+  return part.length === 1 ? { id: part[0].id, title: part[0].title } : null
+}
+
+/* ---------- 단계에서 문서 만들기 ---------- */
+
+/** 단계에서 만들 문서의 제목 — 서식 이름이 적혀 있으면 그것으로. 고쳐 쓰라고 채워 두는 첫 값이다 */
+export function docTitleOf(taskTitle: string, step: { title: string; form_note: string }): string {
+  const form = cleanLine(step.form_note.split(/[·,\n]/)[0].replace(/\[[^\]]*\]|〔[^〕]*〕/g, ' ').replace(/(서식|양식)\s*$/, ''))
+  const what = form && !/^제출$/.test(form) ? form : cleanLine(step.title.replace(/\s*(작성|만들기|쓰기|세우기|준비)(\s*·.*)?$/, ''))
+  const task = cleanLine(taskTitle)
+  if (!what) return task
+  if (flat(task).includes(flat(what))) return task
+  // '방과후학교 운영' + '운영 계획서' → '방과후학교 운영 계획서'
+  const first = what.split(' ')[0]
+  return task.endsWith(` ${first}`) ? `${task}${what.slice(first.length)}` : `${task} ${what}`
+}
+
+/** 문서 내용 · 기안문의 [추가로 쓸 내용] 에 미리 적어 둘 것 */
+export const docNoteOf = (taskTitle: string, step: { title: string; due_date: string; form_note: string }): string =>
+  [`업무: ${cleanLine(taskTitle)}`, `이번에 할 일: ${cleanLine(step.title)}`, step.form_note && `서식 · 붙임: ${cleanLine(step.form_note)}`, step.due_date && `기한: ${step.due_date}`]
+    .filter(Boolean)
+    .join('\n')
