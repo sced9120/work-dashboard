@@ -5,11 +5,12 @@ const path = require('path')
 const os = require('os')
 const fs = require('fs')
 
-const USER_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'wd-it-'))
+// WD_IT_DATA 를 주면 그 폴더로 켠다(껐다 켜기 시험). 지우는 것은 준 쪽이 한다
+const USER_DATA = process.env.WD_IT_DATA || fs.mkdtempSync(path.join(os.tmpdir(), 'wd-it-'))
 const handlers = new Map()
 /** 화면으로 보낸 소식 (webContents.send) — 받는 중 글 · 진행 표시 시험에 쓴다 */
-const calls = { opened: [], revealed: [], sent: [] }
-const next = { open: [], save: [] }
+const calls = { opened: [], revealed: [], sent: [], asked: [] }
+const next = { open: [], save: [], answer: [] }
 
 function stub(name) {
   const fn = function () {}
@@ -70,7 +71,10 @@ const electron = new Proxy(
         const p = next.save.shift()
         return { canceled: !p, filePath: p }
       },
-      showMessageBox: async () => ({ response: 0 })
+      showMessageBox: async (_w, o) => {
+        calls.asked.push(o ?? _w)
+        return { response: next.answer.shift() ?? 0 }
+      }
     },
     shell: {
       openExternal: async (u) => void calls.opened.push(u),
@@ -99,6 +103,7 @@ Module._load = function (request, ...rest) {
 
 global.__it = { handlers, calls, next, USER_DATA }
 process.on('exit', () => {
+  if (process.env.WD_IT_DATA) return
   try {
     fs.rmSync(USER_DATA, { recursive: true, force: true })
   } catch {

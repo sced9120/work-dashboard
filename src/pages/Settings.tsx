@@ -424,7 +424,7 @@ export default function Settings({ onProfileChanged }: Props): JSX.Element {
                     rows={6}
                   />
                   <div className="hint">
-                    [로드맵] → [업무별] 에서 <b>내 분장에 있는 일</b> 과 <b>전임자가 남긴 그 밖의 자료</b> 를
+                    [내 업무] → [묶음 자료] 에서 <b>내 분장에 있는 일</b> 과 <b>전임자가 남긴 그 밖의 자료</b> 를
                     갈라 보여 주는 데 씁니다. 비워 두면 가르지 않습니다.
                   </div>
                 </div>

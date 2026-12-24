@@ -7,11 +7,13 @@ import { useConfirm } from '../lib/confirm'
 import { flowOf, memoName, requestMemo } from '../lib/memos'
 import { groupByTopic } from '../lib/topics'
 import { loadTopicData, wfKey, type TopicData } from '../lib/topicStore'
+import { requestRoadmap } from '../lib/roadmapNav'
 import { SAVE_LABEL, useWorkflowSave } from '../lib/useWorkflowSave'
 import { parseWorkflow } from '../lib/workflow'
 
 interface Props {
   onGo: (p: PageId) => void
+  onOpenBundles: () => void
 }
 
 const WF_PREFIX = wfKey('')
@@ -22,21 +24,23 @@ interface Item {
 }
 
 /**
- * 그려 둔 워크플로우를 한자리에 모아 보는 화면.
+ * 그려 둔 흐름도를 한자리에 모아 보는 화면.
  *
- * 전에는 [로드맵] → [업무별] → 주제를 고른 뒤에야 볼 수 있어서, 정작 인수인계
+ * 전에는 묶음을 하나씩 고른 뒤에야 볼 수 있어서, 정작 인수인계
  * 받은 사람이 "무엇이 그려져 있는지" 를 알 길이 없었다.
  */
-export default function Workflows({ onGo }: Props): JSX.Element {
+export default function FlowsView({ onGo, onOpenBundles }: Props): JSX.Element {
   const ask = useConfirm()
   const [items, setItems] = useState<Item[]>([])
   const [data, setData] = useState<TopicData>({ tasks: [], renames: {}, pins: {}, orphans: [] })
-  /** 자유 메모장의 자유 워크플로우 (업무 주제에 매이지 않은 것) */
+  /** 자유 메모장의 자유 흐름도 (업무 묶음에 매이지 않은 것) */
   const [free, setFree] = useState<Memo[]>([])
   const [open, setOpen] = useState<string | null>(null)
   /** 펼쳤을 때의 그림 — [되돌리기] 가 돌아갈 자리 */
   const first = useRef<Workflow | null>(null)
   const [loading, setLoading] = useState(true)
+  /** 업무 화면에서 손으로 고친 흐름도 */
+  const [byTask, setByTask] = useState<{ id: number; title: string; n: number }[]>([])
 
   // 빈 그림은 값을 지워 둔다. 그래야 "아직 안 그림" 과 구분된다.
   const saver = useWorkflowSave((topic, wf) =>
@@ -47,7 +51,14 @@ export default function Workflows({ onGo }: Props): JSX.Element {
     setLoading(true)
     try {
       const [d, memos] = await Promise.all([loadTopicData(), window.api.memos.list()])
-      const rows = await window.api.setting.byPrefix(WF_PREFIX)
+      const [rows, mine] = await Promise.all([window.api.setting.byPrefix(WF_PREFIX), window.api.setting.byPrefix('wft:')])
+      setByTask(
+        mine.flatMap((r) => {
+          const t = d.tasks.find((x) => `wft:${x.id}` === r.key)
+          const n = parseWorkflow(r.value).nodes.length
+          return t && n ? [{ id: t.id, title: t.title, n }] : []
+        })
+      )
       setFree(memos.filter((m) => m.kind === 'flow'))
       const parsed: Item[] = []
       for (const r of rows) {
@@ -68,7 +79,7 @@ export default function Workflows({ onGo }: Props): JSX.Element {
 
   const current = items.find((i) => i.topic === open) ?? null
 
-  /** [업무별] 과 같은 이름표 · 넣어 둔 표로 묶는다. 그래야 이름을 바꾼 주제의 업무도 찾는다. */
+  /** [묶음 자료] 와 같은 이름표 · 넣어 둔 표로 묶는다. 그래야 이름을 바꾼 묶음의 업무도 찾는다. */
   const topics = useMemo(() => groupByTopic(data.tasks, data.renames, data.pins), [data])
 
   const change = (topic: string, wf: Workflow): void => {
@@ -90,19 +101,16 @@ export default function Workflows({ onGo }: Props): JSX.Element {
 
   return (
     <>
-      <div className="page-head">
-        <h1>업무 워크플로우</h1>
-        <p>
-          업무마다 그려 둔 흐름을 한자리에서 봅니다. 인수인계 파일에 함께 넘어가므로, 받는 분이
-          여기부터 열어 보면 됩니다.
-        </p>
-      </div>
+      <p className="hint" style={{ marginTop: 0 }}>
+        묶음마다 그려 둔 흐름도를 한자리에서 봅니다. 업무 하나의 흐름도는 업무를 열어 [흐름도] 를 누르면 단계대로 저절로 그려집니다. 모두 인수인계 파일에
+        함께 넘어갑니다.
+      </p>
 
       {loading ? (
         <div className="empty">불러오는 중…</div>
       ) : items.length === 0 ? (
         <div className="empty">
-          아직 그려 둔 워크플로우가 없습니다.
+          아직 그려 둔 흐름도가 없습니다.
           {data.tasks.length === 0 && (
             <div className="small muted" style={{ marginTop: 6 }}>
               먼저 공문을 올려 업무를 만들면, 그 업무의 절차로 그림을 그릴 수 있습니다.
@@ -110,8 +118,8 @@ export default function Workflows({ onGo }: Props): JSX.Element {
           )}
           <div className="row" style={{ marginTop: 10, justifyContent: 'center' }}>
             {data.tasks.length > 0 && (
-              <button className="btn btn-sm btn-primary" onClick={() => onGo('로드맵')}>
-                [로드맵] → [업무별] 에서 그리러 가기
+              <button className="btn btn-sm btn-primary" onClick={onOpenBundles}>
+                [묶음 자료] 에서 그리러 가기
               </button>
             )}
             <button
@@ -190,11 +198,28 @@ export default function Workflows({ onGo }: Props): JSX.Element {
         </>
       )}
 
+      {byTask.length > 0 && (
+        <div className="card wf-free">
+          <div className="card-title">
+            <span>업무마다 고친 흐름도</span>
+            <span className="muted small">누르면 그 업무가 열립니다</span>
+          </div>
+          <div className="wfcards">
+            {byTask.map((t) => (
+              <button key={t.id} className="wfcard" onClick={() => requestRoadmap({ ids: [t.id] })}>
+                <span className="wfcard-name">{t.title}</span>
+                <span className="wfcard-n">상자 {t.n}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {!loading && (
         <div className="card wf-free">
           <div className="card-title">
-            <span>자유 워크플로우</span>
-            <span className="muted small">업무 주제에 매이지 않은 흐름도 · [자유 메모장]에 들어 있습니다</span>
+            <span>자유 흐름도</span>
+            <span className="muted small">업무 묶음에 매이지 않은 흐름도 · [자유 메모장]에 들어 있습니다</span>
           </div>
           <div className="wfcards">
             {free.map((m) => (
@@ -219,8 +244,8 @@ export default function Workflows({ onGo }: Props): JSX.Element {
                 onGo('메모장')
               }}
             >
-              <span className="wfcard-name">＋ 자유 워크플로우 그리기</span>
-              <span className="wfcard-n">주제 없이 바로 그립니다</span>
+              <span className="wfcard-name">＋ 자유 흐름도 그리기</span>
+              <span className="wfcard-n">묶음 없이 바로 그립니다</span>
             </button>
           </div>
         </div>

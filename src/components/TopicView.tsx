@@ -12,7 +12,7 @@ import {
   type TopicPins,
   type TopicRenames
 } from '../lib/topics'
-import { flowKey, hideKey, moveTopicContent, parseIds, wfKey, type Orphan } from '../lib/topicStore'
+import { flowKey, hideKey, parseIds, wfKey, type Orphan } from '../lib/topicStore'
 import { SAVE_LABEL, useWorkflowSave } from '../lib/useWorkflowSave'
 import { parseWorkflow, stepsOf } from '../lib/workflow'
 import type { GroupSeed } from '../pages/Roadmap'
@@ -21,33 +21,26 @@ import GianmunCard from './GianmunCard'
 
 interface Props {
   tasks: Task[]
-  /** 인포그래픽에서 넘어온 주제 */
+  /** 인포그래픽에서 넘어온 묶음 */
   initial?: string | null
-  /** 사람이 고쳐 붙인 주제 이름 */
+  /** 사람이 고쳐 붙인 묶음 이름 */
   renames: TopicRenames
-  /** 사람이 손으로 넣어 둔 주제 (업무 id → 주제 이름) */
+  /** 사람이 손으로 넣어 둔 묶음 (업무 id → 묶음 이름) */
   pins: TopicPins
-  /** 어느 주제에도 붙어 있지 않은 흐름도 */
+  /** 어느 묶음에도 붙어 있지 않은 흐름도 */
   orphans: Orphan[]
   /** 방금 등록해 넘어온 업무 */
   fresh: number[]
-  /**
-   * 이름을 바꿀 때. autoName 은 프로그램이 붙인 원래 이름, oldName 은
-   * 지금 보이는 이름. 손으로 넣은 업무는 oldName 으로 기억되어 있다.
-   */
-  onRename: (autoName: string, oldName: string, next: string) => Promise<void>
-  /** 업무들을 한 주제에 넣는다. 이름이 비면 자동 묶음으로 돌려보낸다. */
-  onPin: (ids: number[], name: string) => Promise<void>
-  /** [목록] 에서 검색해 "한 주제로 묶기" 를 누르고 넘어온 것 */
+  /** 업무 목록에서 검색해 "한 묶음에 넣기" 를 누르고 넘어온 것 */
   seed?: GroupSeed | null
   onSeedUsed?: () => void
-  /** 낱낱의 업무를 목록에서 보고 싶을 때 */
+  /** 업무 하나를 펼칠 때 */
   onOpenTask: (t: Task) => void
-  /** 주제를 통째로 지운 뒤 목록을 다시 읽게 한다 */
+  /** 묶음을 통째로 지운 뒤 목록을 다시 읽게 한다 */
   onChanged: () => Promise<void>
 }
 
-/** 이 주제의 업무들로 흐름도 초안을 짠다. AI 없이 있는 자료만 쓴다. */
+/** 이 묶음의 업무들로 흐름도 초안을 짠다. AI 없이 있는 자료만 쓴다. */
 function draftFlow(topic: string, list: Task[]): string {
   const sorted = [...list].sort((a, b) => {
     const om =
@@ -89,8 +82,6 @@ export default function TopicView({
   pins,
   orphans,
   fresh,
-  onRename,
-  onPin,
   seed,
   onSeedUsed,
   onOpenTask,
@@ -100,19 +91,19 @@ export default function TopicView({
   const ask = useConfirm()
   const topics = useMemo(() => groupByTopic(tasks, renames, pins), [tasks, renames, pins])
 
-  /** 업무 id → 지금 들어 있는 주제. 묶기 창에서 "어디서 오는지" 를 보여 준다. */
+  /** 업무 id → 지금 들어 있는 묶음. 묶기 창에서 "어디서 오는지" 를 보여 준다. */
   const topicOf = useMemo(() => {
     const m = new Map<number, string>()
     for (const t of topics) for (const x of t.tasks) m.set(x.id, t.name)
     return m
   }, [topics])
 
-  /** 이 주제에서 숨긴 공문 */
+  /** 이 묶음에서 숨긴 공문 */
   const [hidden, setHidden] = useState<number[]>([])
   const [showHidden, setShowHidden] = useState(false)
 
   /**
-   * 새 주제로 묶는 창.
+   * 새 묶음으로 묶는 창.
    * picked 는 체크한 업무. 걸러 보기(filter)를 바꿔도 체크한 것은 남는다.
    */
   const [grouping, setGrouping] = useState<{
@@ -133,29 +124,15 @@ export default function TopicView({
   const [flowOpen, setFlowOpen] = useState(false)
   const [editing, setEditing] = useState(false)
 
-  /** 그림 워크플로우 */
+  /** 그림 흐름도 */
   const [wf, setWf] = useState<Workflow>(BLANK_WORKFLOW)
   const [wfOpen, setWfOpen] = useState(false)
   /** 열었을 때의 그림 — [되돌리기] 가 돌아갈 자리 */
   const [wfFirst, setWfFirst] = useState<Workflow>(BLANK_WORKFLOW)
 
-  /** 미뤄 둔 저장이 늘 지금의 주제 · 업무를 보게 하는 그릇 */
-  const live = useRef({ topics, onPin })
-  live.current = { topics, onPin }
-
-  /** 저장해 둔 것이 있는 주제는 업무를 붙들어, 비슷한 업무가 늘어도 이름이 바뀌지 않게 한다 */
-  const holdTopic = useCallback(async (name: string): Promise<void> => {
-    const t = live.current.topics.find((x) => x.name === name)
-    if (t) await live.current.onPin(t.tasks.map((x) => x.id), name)
-  }, [])
-
   const wfSave = useWorkflowSave(async (name, next) => {
     // 빈 그림은 값을 지워 둔다. 그래야 "아직 안 그림" 과 구분된다.
-    const has = next.nodes.length > 0
-    await Promise.all([
-      window.api.setting.set(wfKey(name), has ? JSON.stringify(next) : ''),
-      has ? holdTopic(name) : undefined
-    ])
+    await window.api.setting.set(wfKey(name), next.nodes.length ? JSON.stringify(next) : '')
   })
   const { flush: flushWf, drop: dropWf } = wfSave
 
@@ -171,12 +148,12 @@ export default function TopicView({
     void (async () => setRoster(await window.api.setting.get('duty_roster')))()
   }, [])
 
-  // 인포그래픽에서 주제를 눌러 들어오면 그 주제로 맞춘다
+  // 인포그래픽에서 묶음을 눌러 들어오면 그 묶음으로 맞춘다
   useEffect(() => {
     if (initial) setPicked(initial)
   }, [initial])
 
-  // [목록] 에서 검색한 것을 묶으러 넘어오면 묶기 창을 바로 연다
+  // 업무 목록에서 검색한 것을 묶으러 넘어오면 묶기 창을 바로 연다
   useEffect(() => {
     if (!seed) return
     setGrouping({ name: seed.name, filter: '', picked: new Set(seed.ids) })
@@ -188,7 +165,7 @@ export default function TopicView({
     [topics, picked]
   )
 
-  /** 주제와 관련된 공문을 찾아 온다. 통합 검색을 그대로 쓴다. */
+  /** 묶음과 관련된 공문을 찾아 온다. 통합 검색을 그대로 쓴다. */
   const loadDocs = useCallback(async (topic: string) => {
     setLoadingDocs(true)
     setOpenDoc(null)
@@ -200,7 +177,7 @@ export default function TopicView({
     }
   }, [])
 
-  /** 주제를 빨리 바꿔도 늦게 온 답이 지금 주제의 그림을 덮지 않게 */
+  /** 묶음을 빨리 바꿔도 늦게 온 답이 지금 묶음의 그림을 덮지 않게 */
   const loadSeq = useRef(0)
   const loadFlow = useCallback(async (topic: string) => {
     const seq = ++loadSeq.current
@@ -232,7 +209,6 @@ export default function TopicView({
   const saveFlow = async (): Promise<void> => {
     if (!picked) return
     await window.api.setting.set(flowKey(picked), flow)
-    if (flow.trim()) await holdTopic(picked)
     setEditing(false)
     toast('흐름도를 저장했습니다. 인수인계 파일에 함께 넘어갑니다.', 'ok')
   }
@@ -246,7 +222,7 @@ export default function TopicView({
   const revertWf = async (): Promise<void> => {
     if (!picked) return
     const ok = await ask({
-      title: '이 주제를 열었을 때의 그림으로 되돌릴까요?',
+      title: '이 묶음을 열었을 때의 그림으로 되돌릴까요?',
       body: '그 뒤에 고친 것은 사라집니다.',
       okText: '되돌리기',
       danger: true
@@ -258,7 +234,7 @@ export default function TopicView({
   }
 
   /**
-   * 주제 이름을 바꾼다.
+   * 묶음 이름을 바꾼다.
    * 흐름도는 이름을 열쇠로 저장돼 있으므로 새 이름으로 함께 옮긴다.
    * 옮기지 않으면 이름을 바꾸는 순간 정리해 둔 흐름도가 사라진 것처럼 보인다.
    */
@@ -270,12 +246,10 @@ export default function TopicView({
       return
     }
 
-    // 글 흐름도, 그림 워크플로우, 숨긴 공문을 모두 새 이름으로 옮긴다
+    // 글 흐름도, 그림 흐름도, 숨긴 공문을 모두 새 이름으로 옮긴다
     // 합치는 경우 이미 있는 것을 덮지 않고 이어 붙인다
     await flushWf()
-    await moveTopicContent(current.name, next)
-
-    await onRename(current.autoName, current.name, next)
+    await window.api.bundles.rename(current.name, next)
     await onChanged()
     setPicked(next)
     setRenaming(null)
@@ -309,18 +283,18 @@ export default function TopicView({
   }
 
   /**
-   * 주제를 통째로 지운다.
-   * 공문에서 뽑다 보면 "대상자", "자녀를" 처럼 업무가 아닌 것이 주제로 서기도 한다.
+   * 묶음을 통째로 지운다.
+   * 공문에서 뽑다 보면 "대상자", "자녀를" 처럼 업무가 아닌 것이 묶음으로 서기도 한다.
    * 그런 것은 딸린 업무까지 지워야 목록에서 사라진다. 공문 원문은 건드리지 않는다.
    */
   const removeTopic = async (): Promise<void> => {
     if (!current) return
     const n = current.tasks.length
     const ok = await ask({
-      title: `'${current.name}' 주제를 지울까요?`,
+      title: `'${current.name}' 묶음을 지울까요?`,
       body: (
         <>
-          이 주제에 딸린 <b>업무 {n}건</b>이 함께 지워집니다.
+          이 묶음에 딸린 <b>업무 {n}건</b>이 함께 지워집니다.
           <br />
           보관된 공문 원문은 지워지지 않습니다.
         </>
@@ -330,37 +304,32 @@ export default function TopicView({
     })
     if (!ok) return
 
-    for (const t of current.tasks) await window.api.tasks.remove(t.id)
-
-    // 이 주제에 붙여 둔 흐름도·워크플로우·숨긴 목록·이름표도 함께 치운다
+    // 붙여 둔 흐름도 · 숨긴 목록 · 이름표도 함께 치운다
     dropWf()
-    await window.api.setting.set(flowKey(current.name), '')
-    await window.api.setting.set(wfKey(current.name), '')
-    await window.api.setting.set(hideKey(current.name), '')
-    await onRename(current.autoName, current.name, '')
+    await window.api.bundles.remove(current.name)
 
     setPicked(null)
     await onChanged()
-    toast(`'${current.name}' 주제와 업무 ${n}건을 지웠습니다.`)
+    toast(`'${current.name}' 묶음과 업무 ${n}건을 지웠습니다.`)
   }
 
-  /** 업무 하나를 다른 주제로 옮긴다. UNSORTED 로 보내면 "빼기" 가 된다. */
+  /** 업무 하나를 다른 묶음으로 옮긴다. UNSORTED 로 보내면 "빼기" 가 된다. */
   const moveTask = async (t: Task, to: string): Promise<void> => {
     if (!to) return
-    await onPin([t.id], to)
-    // 빈 주제가 되면 거기 그려 둔 것이 떨어져 나오므로 다시 읽는다
+    await window.api.bundles.pin([t.id], to)
+    // 빈 묶음이 되면 거기 그려 둔 것이 떨어져 나오므로 다시 읽는다
     await onChanged()
     toast(
-      to === UNSORTED ? `'${t.title}' 을(를) 이 주제에서 뺐습니다.` : `'${to}' 로 옮겼습니다.`,
+      to === UNSORTED ? `'${t.title}' 을(를) 이 묶음에서 뺐습니다.` : `'${to}' 로 옮겼습니다.`,
       'ok'
     )
   }
 
   /** 손으로 넣은 것을 풀어 제목대로 자동 묶음에 돌려보낸다 */
   const unpinTask = async (t: Task): Promise<void> => {
-    await onPin([t.id], '')
+    await window.api.bundles.pin([t.id], '')
     await onChanged()
-    toast('자동으로 묶이게 되돌렸습니다.', 'ok')
+    toast('제목대로 묶음을 다시 정했습니다.', 'ok')
   }
 
   const hideDoc = async (id: number): Promise<void> => {
@@ -368,8 +337,7 @@ export default function TopicView({
     const next = [...new Set([...hidden, id])]
     setHidden(next)
     await window.api.setting.set(hideKey(current.name), JSON.stringify(next))
-    await holdTopic(current.name)
-    toast('이 주제에서 숨겼습니다. 원문은 그대로 있습니다.', 'ok')
+    toast('이 묶음에서 숨겼습니다. 원문은 그대로 있습니다.', 'ok')
   }
 
   const unhideDoc = async (id: number): Promise<void> => {
@@ -394,7 +362,7 @@ export default function TopicView({
     if (!grouping) return
     const name = grouping.name.trim()
     if (!name) {
-      toast('주제 이름을 적어 주세요.', 'err')
+      toast('묶음 이름을 적어 주세요.', 'err')
       return
     }
     if (!grouping.picked.size) {
@@ -402,15 +370,15 @@ export default function TopicView({
       return
     }
     const merging = topics.some((t) => t.name === name)
-    await onPin([...grouping.picked], name)
+    await window.api.bundles.pin([...grouping.picked], name)
     await onChanged()
     setGrouping(null)
     setQuery('')
     setPicked(name)
     toast(
       merging
-        ? `'${name}' 주제에 ${grouping.picked.size}건을 더했습니다.`
-        : `'${name}' 주제를 만들어 ${grouping.picked.size}건을 넣었습니다.`,
+        ? `'${name}' 묶음에 ${grouping.picked.size}건을 더했습니다.`
+        : `'${name}' 묶음을 만들어 ${grouping.picked.size}건을 넣었습니다.`,
       'ok'
     )
   }
@@ -429,7 +397,7 @@ export default function TopicView({
     )
   }, [topics, query])
 
-  /** 찾는 말이 제목에 든 업무 — 이것을 한 주제로 묶을 수 있다 */
+  /** 찾는 말이 제목에 든 업무 — 이것을 한 묶음으로 묶을 수 있다 */
   const matched = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return []
@@ -499,23 +467,23 @@ export default function TopicView({
 
   return (
     <div className="topic-wrap">
-      {/* ── 주제 목록 ── */}
+      {/* ── 묶음 목록 ── */}
       <div className="topic-side">
         <div className="row" style={{ gap: 6, marginBottom: 8 }}>
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="주제·업무 찾기"
+            placeholder="묶음·업무 찾기"
             className="topic-search"
             style={{ flex: 1, marginBottom: 0 }}
           />
           <button
             className="btn btn-sm btn-primary"
-            title="업무를 골라 새 주제로 묶습니다"
+            title="업무를 골라 새 묶음에 넣습니다"
             onClick={() => setGrouping({ name: '', filter: query, picked: new Set() })}
           >
-            ＋ 새 주제
+            ＋ 새 묶음
           </button>
         </div>
 
@@ -545,7 +513,7 @@ export default function TopicView({
                 })
               }
             >
-              한 주제로 묶기
+              한 묶음에 넣기
             </button>
           </div>
         )}
@@ -578,7 +546,7 @@ export default function TopicView({
           ))}
           {shownTopics.length === 0 && (
             <p className="muted small" style={{ padding: '8px 4px' }}>
-              찾는 주제가 없습니다.
+              찾는 묶음이 없습니다.
             </p>
           )}
         </div>
@@ -587,7 +555,7 @@ export default function TopicView({
           {splitting ? (
             <>
               분장표의 낱말로 맞춰 본 것이라 <b>더러 헛짚습니다.</b> 보기 편하라고 갈라 둔 것이니,
-              어긋나면 [설정]의 분장표에 그 말을 보태거나 주제 이름을 고치세요.
+              어긋나면 [설정]의 분장표에 그 말을 보태거나 묶음 이름을 고치세요.
             </>
           ) : (
             <>
@@ -598,14 +566,14 @@ export default function TopicView({
         </p>
       </div>
 
-      {/* ── 고른 주제 ── */}
+      {/* ── 고른 묶음 ── */}
       <div className="topic-main">
         {!current ? (
           <div className="empty">
-            왼쪽에서 업무 주제를 고르면, 그 업무의 <b>공문과 진행 내용을 날짜순으로</b> 볼 수
+            왼쪽에서 업무 묶음을 고르면, 그 업무의 <b>공문과 진행 내용을 날짜순으로</b> 볼 수
             있습니다.
             <div className="small muted" style={{ marginTop: 8 }}>
-              주제 이름이 어색하면 <b>[✎ 이름]</b> 으로 바꿀 수 있습니다. 두 주제를 같은 이름으로
+              묶음 이름이 어색하면 <b>[✎ 이름]</b> 으로 바꿀 수 있습니다. 두 묶음을 같은 이름으로
               바꾸면 하나로 합쳐집니다.
             </div>
           </div>
@@ -618,7 +586,7 @@ export default function TopicView({
                     <span>{current.name}</span>
                     <button
                       className="btn btn-sm btn-ghost"
-                      title="이 주제의 이름을 바꿉니다"
+                      title="이 묶음의 이름을 바꿉니다"
                       onClick={() => setRenaming(current.name)}
                     >
                       ✎ 이름
@@ -654,10 +622,10 @@ export default function TopicView({
                 )}
                 <button
                   className="btn btn-sm btn-danger"
-                  title="이 주제와 딸린 업무를 지웁니다 (공문 원문은 남습니다)"
+                  title="이 묶음과 딸린 업무를 지웁니다 (공문 원문은 남습니다)"
                   onClick={() => void removeTopic()}
                 >
-                  주제 지우기
+                  묶음 지우기
                 </button>
                 <span className="spacer" />
                 <button className="btn btn-sm" onClick={() => setFlowOpen((v) => !v)}>
@@ -666,9 +634,9 @@ export default function TopicView({
                 <button
                   className={`btn btn-sm ${wf.nodes.length ? 'btn-primary' : ''}`}
                   onClick={() => setWfOpen((v) => !v)}
-                  title="상자와 화살표로 그리는 워크플로우"
+                  title="이 묶음 전체를 상자와 화살표로 그립니다"
                 >
-                  워크플로우 그리기
+                  묶음 흐름도
                   {wf.nodes.length > 0 && ` (${wf.nodes.length})`}
                 </button>
               </div>
@@ -699,7 +667,7 @@ export default function TopicView({
                     <span className="spacer" />
                     <button
                       className="btn btn-sm"
-                      title="이 주제를 열었을 때의 그림으로 돌아갑니다"
+                      title="이 묶음을 열었을 때의 그림으로 돌아갑니다"
                       onClick={() => void revertWf()}
                       disabled={wf === wfFirst}
                     >
@@ -780,7 +748,7 @@ export default function TopicView({
                 </p>
               ) : docItems.length === 0 ? (
                 <p className="muted small" style={{ margin: 0 }}>
-                  이 주제로 보관된 공문이 없습니다. [문서로 업무 만들기]에서 공문을 올리면 여기
+                  이 묶음으로 보관된 공문이 없습니다. [문서로 업무 만들기]에서 공문을 올리면 여기
                   모입니다.
                 </p>
               ) : (
@@ -832,7 +800,7 @@ export default function TopicView({
                           </button>
                           <button
                             className="btn btn-sm btn-ghost tl-hide"
-                            title="이 주제의 관련 공문에서 뺍니다. 원문은 지워지지 않습니다"
+                            title="이 묶음의 관련 공문에서 뺍니다. 원문은 지워지지 않습니다"
                             onClick={() => void hideDoc(i.hit!.id)}
                           >
                             숨기기
@@ -884,12 +852,12 @@ export default function TopicView({
             {/* 업무 — 학사 순서 */}
             <div className="card">
               <div className="card-title">
-                <span>이 주제의 업무</span>
+                <span>이 묶음의 업무</span>
                 <span className="muted small">3월부터 차례로</span>
                 <span className="spacer" />
                 <button
                   className="btn btn-sm"
-                  title="다른 업무를 찾아 이 주제에 더합니다"
+                  title="다른 업무를 찾아 이 묶음에 더합니다"
                   onClick={() =>
                     setGrouping({ name: current.name, filter: '', picked: new Set() })
                   }
@@ -899,7 +867,7 @@ export default function TopicView({
               </div>
               {current.name === UNSORTED && (
                 <div className="note note-info" style={{ marginBottom: 10 }}>
-                  주제에서 뺀 업무가 모이는 곳입니다. [주제 옮기기] 로 다른 주제에 넣거나,
+                  묶음에서 뺀 업무가 모이는 곳입니다. [다른 묶음으로] 로 다른 묶음에 넣거나,
                   [자동으로] 를 눌러 제목대로 다시 묶이게 하세요.
                 </div>
               )}
@@ -932,9 +900,9 @@ export default function TopicView({
                         <select
                           value=""
                           onChange={(e) => void moveTask(i.task!, e.target.value)}
-                          title="이 업무를 다른 주제로 옮깁니다"
+                          title="이 업무를 다른 묶음으로 옮깁니다"
                         >
-                          <option value="">주제 옮기기…</option>
+                          <option value="">다른 묶음으로…</option>
                           {topics
                             .filter((x) => x.name !== current.name && x.name !== UNSORTED)
                             .map((x) => (
@@ -946,27 +914,19 @@ export default function TopicView({
                         {current.name !== UNSORTED ? (
                           <button
                             className="btn btn-sm btn-ghost"
-                            title="이 주제에서 빼서 [미분류] 로 보냅니다"
+                            title="이 묶음에서 빼서 [미분류] 로 보냅니다"
                             onClick={() => void moveTask(i.task!, UNSORTED)}
                           >
-                            이 주제에서 빼기
+                            이 묶음에서 빼기
                           </button>
                         ) : (
                           <button
                             className="btn btn-sm btn-ghost"
-                            title="제목대로 다시 자동으로 묶이게 합니다"
+                            title="제목을 보고 묶음을 다시 정합니다"
                             onClick={() => void unpinTask(i.task!)}
                           >
                             자동으로
                           </button>
-                        )}
-                        {pins[String(i.task!.id)] && current.name !== UNSORTED && (
-                          <span
-                            className="badge"
-                            title="이 주제에 붙박인 업무입니다 (손으로 넣었거나, 흐름도를 저장해 둔 주제). 비슷한 업무가 늘어도 자리가 바뀌지 않습니다"
-                          >
-                            고정
-                          </span>
                         )}
                       </div>
                     </div>
@@ -978,7 +938,7 @@ export default function TopicView({
         )}
       </div>
 
-      {/* ── 새 주제로 묶기 ── */}
+      {/* ── 새 묶음 만들기 ── */}
       {grouping && (
         <div className="sheet-back" onClick={() => setGrouping(null)}>
           <div
@@ -996,7 +956,7 @@ export default function TopicView({
             <div className="sheet-title">
               {topics.some((t) => t.name === grouping.name.trim())
                 ? `'${grouping.name.trim()}' 에 업무 더하기`
-                : '새 주제로 묶기'}
+                : '새 묶음 만들기'}
             </div>
 
             <input
@@ -1004,11 +964,11 @@ export default function TopicView({
               className="sheet-input-title"
               value={grouping.name}
               onChange={(e) => setGrouping({ ...grouping, name: e.target.value })}
-              placeholder="주제 이름 (예: 배움터지킴이)"
+              placeholder="묶음 이름 (예: 배움터지킴이)"
               autoFocus
             />
             <p className="hint" style={{ marginTop: 4 }}>
-              이미 있는 주제 이름을 적으면 그 주제에 더해집니다.
+              이미 있는 묶음 이름을 적으면 그 묶음에 더해집니다.
             </p>
 
             <input

@@ -8,7 +8,7 @@ import { flowOf, memoName, memoText, takeMemoRequest } from '../lib/memos'
 import { useToast } from '../lib/toast'
 
 /**
- * 자유 메모장 — 떠오른 것을 바로 적는 메모와, 업무 주제에 매이지 않은 자유 워크플로우.
+ * 자유 메모장 — 떠오른 것을 바로 적는 메모와, 업무 묶음에 매이지 않은 자유 흐름도.
  *
  * 적는 대로 잠시 뒤 저절로 저장한다(Ctrl+S 는 바로). 나 혼자 쓰는 것이 기본이라
  * '다음 담당자에게도 넘기기' 를 켠 것만 인수인계 파일에 들어간다.
@@ -179,7 +179,7 @@ export default function Memos(): JSX.Element {
       <div className="page-head">
         <h1>자유 메모장</h1>
         <p>
-          떠오른 것을 바로 적는 메모와, 업무 주제에 매이지 않은 자유 워크플로우를 한곳에 둡니다. 적는 대로 저절로
+          떠오른 것을 바로 적는 메모와, 업무 묶음에 매이지 않은 자유 흐름도를 한곳에 둡니다. 적는 대로 저절로
           저장되고, 나만 보는 것이 기본입니다.
         </p>
       </div>
@@ -191,7 +191,7 @@ export default function Memos(): JSX.Element {
               <Icon name="plus" size={14} /> 메모
             </button>
             <button className="btn btn-sm" onClick={() => void create('flow')}>
-              <Icon name="plus" size={14} /> 워크플로우
+              <Icon name="plus" size={14} /> 흐름도
             </button>
           </div>
           <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="메모 찾기" />
@@ -200,7 +200,7 @@ export default function Memos(): JSX.Element {
               [
                 ['전체', `전체 ${list.length}`],
                 ['memo', `메모 ${counts.memo}`],
-                ['flow', `워크플로우 ${counts.flow}`]
+                ['flow', `흐름도 ${counts.flow}`]
               ] as [Filter, string][]
             ).map(([id, label]) => (
               <button key={id} role="radio" aria-checked={filter === id} className={filter === id ? 'on' : ''} onClick={() => setFilter(id)}>
@@ -249,14 +249,14 @@ export default function Memos(): JSX.Element {
               </span>
               <b>왼쪽에서 메모를 고르거나 새로 만드세요</b>
               <p className="small muted">
-                회의 중 받아 적기, 할 일 · 아이디어 정리처럼 아무 글이나 좋습니다. 흐름이 있는 일은 워크플로우로 그려 두세요.
+                회의 중 받아 적기, 할 일 · 아이디어 정리처럼 아무 글이나 좋습니다. 흐름이 있는 일은 흐름도로 그려 두세요.
               </p>
               <div className="row">
                 <button className="btn btn-primary btn-sm" onClick={() => void create('memo')}>
                   <Icon name="plus" size={14} /> 새 메모
                 </button>
                 <button className="btn btn-sm" onClick={() => void create('flow')}>
-                  <Icon name="plus" size={14} /> 새 자유 워크플로우
+                  <Icon name="plus" size={14} /> 새 자유 흐름도
                 </button>
               </div>
             </div>
@@ -271,7 +271,7 @@ export default function Memos(): JSX.Element {
                     setDraft({ ...draft, title: e.target.value })
                     schedule(current.id, { title: e.target.value })
                   }}
-                  placeholder={current.kind === 'flow' ? '워크플로우 이름 (예: 체험학습 신청 처리)' : '제목 (비워 두면 첫 줄)'}
+                  placeholder={current.kind === 'flow' ? '흐름도 이름 (예: 체험학습 신청 처리)' : '제목 (비워 두면 첫 줄)'}
                   maxLength={80}
                 />
                 <span className={`memo-save ${save}`}>
@@ -280,7 +280,7 @@ export default function Memos(): JSX.Element {
               </div>
               <div className="memo-tools">
                 <span className="small muted">
-                  {current.kind === 'flow' ? '자유 워크플로우' : '메모'} · {current.created_at.slice(0, 10)} 만듦
+                  {current.kind === 'flow' ? '자유 흐름도' : '메모'} · {current.created_at.slice(0, 10)} 만듦
                 </span>
                 <span className="spacer" />
                 <button className={`btn btn-sm ${current.pinned ? 'tool-pinned' : 'btn-ghost'}`} onClick={() => void setFlag(current, { pinned: current.pinned ? 0 : 1 })}>
@@ -309,7 +309,7 @@ export default function Memos(): JSX.Element {
                 />
               ) : (
                 <WorkflowEditor
-                  topic={draft.title.trim() || '자유 워크플로우'}
+                  topic={draft.title.trim() || '자유 흐름도'}
                   value={flow}
                   onChange={(next) => {
                     const content = JSON.stringify(next)
@@ -320,7 +320,7 @@ export default function Memos(): JSX.Element {
               )}
               {current.share ? (
                 <p className="hint" style={{ marginBottom: 0 }}>
-                  이 {current.kind === 'flow' ? '워크플로우' : '메모'}는 인수인계 파일에 들어갑니다. 학생 이름 같은 개인정보는 적지 마세요.
+                  이 {current.kind === 'flow' ? '흐름도' : '메모'}는 인수인계 파일에 들어갑니다. 학생 이름 같은 개인정보는 적지 마세요.
                 </p>
               ) : null}
             </>

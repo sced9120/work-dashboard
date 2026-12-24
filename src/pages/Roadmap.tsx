@@ -1,186 +1,152 @@
-import Icon from '../components/Icon'
-import type { IconName } from '../components/Icon'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Task, TaskInput } from '../../shared/types'
+import { schoolYearLabel } from '../../shared/types'
+import type { StepCount } from '../../shared/work'
 import type { PageId } from '../App'
-import TaskForm from '../components/TaskForm'
+import FlowsView from '../components/FlowsView'
+import Icon from '../components/Icon'
+import type { IconName } from '../components/Icon'
 import RoadmapInfographic from '../components/RoadmapInfographic'
+import { dday, ddayTone } from '../components/StepChecklist'
+import TaskForm from '../components/TaskForm'
+import TaskView from '../components/TaskView'
 import TopicView from '../components/TopicView'
+import { requestRoadmap, takeRoadmap, type RoadmapView } from '../lib/roadmapNav'
 import { useToast } from '../lib/toast'
+import { groupByTopic } from '../lib/topics'
+import { loadTopicData, type TopicData } from '../lib/topicStore'
 import { monthLabel, monthOf, schoolOrder, sortTasks } from '../lib/util'
-import { takeRoadmapTasks } from '../lib/roadmapNav'
-import { groupByTopic, type TopicPins, type TopicRenames } from '../lib/topics'
-import { loadTopicData, PIN_KEY, RENAME_KEY, type Orphan, type TopicData } from '../lib/topicStore'
 
 interface Props {
   onGo: (p: PageId) => void
 }
 
-/** 목록에서 검색한 것을 한 주제로 묶으러 [업무별] 로 넘길 때 들고 가는 것 */
+/** 목록에서 검색한 것을 한 묶음에 넣으러 [묶음 자료] 로 넘길 때 들고 가는 것 */
 export interface GroupSeed {
   name: string
   ids: number[]
 }
 
-type ViewMode = '인포그래픽' | '업무별' | '목록'
-
-const VIEWS: { id: ViewMode; icon: IconName; hint: string }[] = [
-  { id: '인포그래픽', icon: 'bars', hint: '한 해 흐름을 주제로 묶어 한눈에' },
-  { id: '업무별', icon: 'flow', hint: '한 업무의 공문·진행을 날짜순으로' },
-  { id: '목록', icon: 'guide', hint: '업무 하나하나를 펼쳐 보고 고치는 곳' }
+const VIEWS: { id: RoadmapView; icon: IconName; hint: string }[] = [
+  { id: '업무', icon: 'guide', hint: '업무 묶음마다 할 일 — 눌러서 단계 · 자료 · 요령을 봅니다' },
+  { id: '한 해 흐름', icon: 'bars', hint: '3월부터 이듬해 2월까지 한눈에' },
+  { id: '묶음 자료', icon: 'inbox', hint: '묶음마다 모인 공문 · 업무 — 이름 바꾸기 · 옮기기' },
+  { id: '흐름도', icon: 'flow', hint: '그려 둔 흐름도 모아 보기' }
 ]
 
+/** 업무 — 묶음별 업무 목록이 첫 화면. 업무를 누르면 업무 화면(TaskView)이 그 자리에 열린다 */
 export default function Roadmap({ onGo }: Props): JSX.Element {
   const toast = useToast()
-  const [tasks, setTasks] = useState<Task[]>([])
+  const [data, setData] = useState<TopicData>({ tasks: [], renames: {}, pins: {}, orphans: [] })
+  const [counts, setCounts] = useState<Map<number, StepCount>>(new Map())
   const [loaded, setLoaded] = useState(false)
-  const [view, setView] = useState<ViewMode>('인포그래픽')
+  const [view, setView] = useState<RoadmapView>('업무')
   const [topic, setTopic] = useState<string | null>(null)
-  const [renames, setRenames] = useState<TopicRenames>({})
-  const [pins, setPins] = useState<TopicPins>({})
-  /** 잇달아 고쳐도 앞의 것을 잃지 않게, 가장 최근 표를 따로 들고 있는다 */
-  const pinsRef = useRef<TopicPins>({})
-  const [orphans, setOrphans] = useState<Orphan[]>([])
   /** 방금 등록해 넘어온 업무 */
   const [fresh, setFresh] = useState<number[]>([])
+  /** 목록에서 방금 등록한 것만 보기 */
+  const [freshOnly, setFreshOnly] = useState(false)
   const [seed, setSeed] = useState<GroupSeed | null>(null)
-  const [tab, setTab] = useState<number | 'all'>('all')
   const [openId, setOpenId] = useState<number | null>(null)
-  const [editingId, setEditingId] = useState<number | null>(null)
   const [adding, setAdding] = useState(false)
   const [query, setQuery] = useState('')
+  const [month, setMonth] = useState<number | 'all'>('all')
+  const [year, setYear] = useState<number | 'all'>('all')
   /** 완료한 업무도 보기 — 처음엔 숨긴다 */
   const [showDone, setShowDone] = useState(false)
+  /** 접어 둔 묶음 */
+  const [closed, setClosed] = useState<Set<string>>(new Set())
+  const [note, setNote] = useState('')
+  const [trouble, setTrouble] = useState('')
+  const { tasks, renames, pins, orphans } = data
 
-  const load = useCallback(async (): Promise<TopicData> => {
-    const d = await loadTopicData()
-    pinsRef.current = d.pins
-    setTasks(d.tasks)
-    setRenames(d.renames)
-    setPins(d.pins)
-    setOrphans(d.orphans)
+  const load = useCallback(async (): Promise<void> => {
+    const [d, c] = await Promise.all([loadTopicData(), window.api.steps.counts()])
+    setData(d)
+    setCounts(new Map(c.map((x) => [x.task_id, x])))
     setLoaded(true)
-    return d
   }, [])
-
-  const savePins = useCallback(async (next: TopicPins): Promise<void> => {
-    pinsRef.current = next
-    setPins(next)
-    await window.api.setting.set(PIN_KEY, JSON.stringify(next))
-  }, [])
-
-  /**
-   * 업무들을 한 주제에 넣는다. name 이 비어 있으면 손으로 넣은 것을 풀어
-   * 자동 묶음으로 돌려보낸다.
-   */
-  const pinTasks = useCallback(
-    async (ids: number[], name: string): Promise<void> => {
-      const next = { ...pinsRef.current }
-      const trimmed = name.trim()
-      // 이미 그 자리에 있으면 다시 쓰지 않는다 (그림을 저장할 때마다 불린다)
-      if (ids.every((id) => (next[String(id)] ?? '') === trimmed)) return
-      for (const id of ids) {
-        if (trimmed) next[String(id)] = trimmed
-        else delete next[String(id)]
-      }
-      await savePins(next)
-    },
-    [savePins]
-  )
-
-  /**
-   * 주제 이름을 바꾼다.
-   *
-   * 자동으로 묶인 업무는 이름표(renames)로, 손으로 넣은 업무는 넣어 둔 표(pins)
-   * 로 따로 기억하므로 둘 다 새 이름으로 옮겨야 한다. 한쪽만 옮기면 주제가
-   * 두 조각으로 갈라진다.
-   */
-  const renameTopic = useCallback(
-    async (autoName: string, oldName: string, next: string): Promise<void> => {
-      const trimmed = next.trim()
-      const merged = { ...renames }
-      // 앞서 oldName 으로 바꿔 둔 이름표도 새 이름을 따라간다
-      for (const [k, v] of Object.entries(merged)) {
-        if (v !== oldName) continue
-        if (!trimmed || trimmed === k) delete merged[k]
-        else merged[k] = trimmed
-      }
-      // 원래 이름으로 되돌리면 이름표를 지운다
-      if (!trimmed || trimmed === autoName) delete merged[autoName]
-      else merged[autoName] = trimmed
-      setRenames(merged)
-      await window.api.setting.set(RENAME_KEY, JSON.stringify(merged))
-
-      const movedPins = { ...pinsRef.current }
-      let touched = false
-      for (const [id, name] of Object.entries(movedPins)) {
-        if (name !== oldName) continue
-        touched = true
-        if (trimmed) movedPins[id] = trimmed
-        else delete movedPins[id]
-      }
-      if (touched) await savePins(movedPins)
-    },
-    [renames, savePins]
-  )
 
   useEffect(() => {
     let alive = true
-    void load().then((d) => {
-      // 화면이 다시 그려지며 두 번 불려도 한 번만 가져간다
-      const ids = alive ? takeRoadmapTasks() : []
-      if (!ids.length) return
-      // 방금 등록한 업무가 가장 많이 든 주제를 연다
-      const count = (t: { tasks: Task[] }): number => t.tasks.filter((x) => ids.includes(x.id)).length
-      const best = groupByTopic(d.tasks, d.renames, d.pins).reduce<{ name: string; n: number }>(
-        (b, t) => (count(t) > b.n ? { name: t.name, n: count(t) } : b),
-        { name: '', n: 0 }
-      )
-      if (!best.n) return
-      setFresh(ids)
-      setTopic(best.name)
-      setView('업무별')
-    })
+    const take = async (): Promise<void> => {
+      await load()
+      const ask = alive ? takeRoadmap() : null
+      if (!ask) return
+      setNote(ask.note ?? '')
+      setOpenId(null)
+      if (ask.view) setView(ask.view)
+      if (!ask.ids?.length) return
+      setView('업무')
+      if (ask.ids.length === 1) return setOpenId(ask.ids[0])
+      setFresh(ask.ids)
+      setFreshOnly(true)
+      setQuery('')
+      setMonth('all')
+      setYear('all')
+    }
+    void take()
+    void window.api.work.problem().then((p) => alive && setTrouble(p))
+    const on = (): void => void take()
+    window.addEventListener('wd:roadmap', on)
     return () => {
       alive = false
+      window.removeEventListener('wd:roadmap', on)
     }
   }, [load])
 
-  const months = useMemo(() => {
-    const set = new Set(tasks.map((t) => monthOf(t.task_date_display)))
-    return [...set].sort((a, b) => schoolOrder(a) - schoolOrder(b))
-  }, [tasks])
+  const opened = tasks.find((t) => t.id === openId) ?? null
+
+  const back = useCallback((): void => setOpenId(null), [])
+  // 업무를 닫거나 옮겨 갈 때마다 다시 읽는다 — 앞 화면이 미뤄 둔 저장을 마친 뒤(화면이 사라진 다음)라야 옛 글이 돌아오지 않는다
+  useEffect(() => void load(), [openId, load])
+
+  // Alt+← · 마우스 뒤로 단추 — 업무를 펼쳐 보는 중이면 목록으로 (App.tsx goUp)
+  const openRef = useRef(false)
+  openRef.current = !!opened
+  useEffect(() => {
+    const on = (e: Event): void => {
+      if (!openRef.current) return
+      e.preventDefault()
+      back()
+    }
+    window.addEventListener('wd:back', on)
+    return () => window.removeEventListener('wd:back', on)
+  }, [back])
+
+  const months = useMemo(() => [...new Set(tasks.map((t) => monthOf(t.task_date_display)))].sort((a, b) => schoolOrder(a) - schoolOrder(b)), [tasks])
+  const years = useMemo(() => [...new Set(tasks.map((t) => t.school_year || 0))].sort((a, b) => b - a), [tasks])
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return sortTasks(
-      tasks.filter((t) => {
-        if (!showDone && t.is_completed === 1 && t.id !== openId) return false
-        if (tab !== 'all' && monthOf(t.task_date_display) !== tab) return false
-        if (!q) return true
-        return `${t.title} ${t.draft_full} ${t.key_points} ${t.workflow}`.toLowerCase().includes(q)
-      })
-    )
-  }, [tasks, tab, query, showDone, openId])
+    return tasks.filter((t) => {
+      if (freshOnly) return fresh.includes(t.id)
+      if (!showDone && t.is_completed === 1) return false
+      if (month !== 'all' && monthOf(t.task_date_display) !== month) return false
+      if (year !== 'all' && (t.school_year || 0) !== year) return false
+      return !q || `${t.title} ${pins[String(t.id)] ?? ''} ${t.draft_full} ${t.key_points} ${t.workflow}`.toLowerCase().includes(q)
+    })
+  }, [tasks, pins, query, month, year, showDone, fresh, freshOnly])
 
-  const save = async (id: number, value: TaskInput): Promise<void> => {
-    await window.api.tasks.update(id, value)
-    setEditingId(null)
-    await load()
-    toast('저장했습니다.', 'ok')
+  const topics = useMemo(() => groupByTopic(tasks, renames, pins), [tasks, renames, pins])
+  const shown = useMemo(() => {
+    const on = new Set(visible.map((t) => t.id))
+    return topics.map((t) => ({ name: t.name, tasks: sortTasks(t.tasks.filter((x) => on.has(x.id))), all: t.tasks })).filter((g) => g.tasks.length)
+  }, [topics, visible])
+  const doneCount = tasks.filter((t) => t.is_completed === 1).length
+
+  const openBundle = (name: string): void => {
+    setTopic(name)
+    setOpenId(null)
+    setView('묶음 자료')
   }
 
   const add = async (value: TaskInput): Promise<void> => {
-    await window.api.tasks.add(value)
+    const id = await window.api.tasks.add(value)
     setAdding(false)
     await load()
+    setOpenId(id)
     toast('업무를 등록했습니다.', 'ok')
-  }
-
-  const remove = async (t: Task): Promise<void> => {
-    await window.api.tasks.remove(t.id)
-    await load()
-    toast(`'${t.title}' 을(를) 삭제했습니다.`)
   }
 
   const toggle = async (t: Task): Promise<void> => {
@@ -188,21 +154,54 @@ export default function Roadmap({ onGo }: Props): JSX.Element {
     await load()
   }
 
+  const toggleGroup = (name: string): void =>
+    setClosed((prev) => {
+      const next = new Set(prev)
+      if (!next.delete(name)) next.add(name)
+      return next
+    })
+
+  if (opened) {
+    return (
+      <TaskView
+        key={opened.id}
+        task={opened}
+        tasks={tasks}
+        pins={pins}
+        backLabel={view === '업무' ? '업무 목록' : view}
+        onBack={back}
+        onOpen={setOpenId}
+        onBundle={openBundle}
+        onChanged={load}
+        onGo={onGo}
+      />
+    )
+  }
+
   return (
     <>
       <div className="page-head">
-        <h1>연간 업무 로드맵</h1>
-        <p>3월부터 이듬해 2월까지, 학사 일정 순서로 정리됩니다.</p>
+        <h1>내 업무</h1>
+        <p>공문 하나가 업무 하나입니다. 업무를 누르면 할 일을 단계로 적고, 자료와 요령을 함께 모아 둘 수 있습니다.</p>
       </div>
+
+      {note && (
+        <div className="note note-info moved-note" role="status">
+          <span>{note}</span>
+          <button className="btn btn-sm btn-ghost" onClick={() => setNote('')}>
+            알겠습니다
+          </button>
+        </div>
+      )}
+      {trouble && (
+        <div className="note note-warn" style={{ marginBottom: 12 }}>
+          업무를 새 단계 구조로 옮기지 못해 예전 자료 그대로 열었습니다. 자료는 바뀌지 않았고, 다음에 켤 때 다시 해 봅니다. 계속 이 글이 보이면 의견 보내기로 알려 주세요. ({trouble})
+        </div>
+      )}
 
       <div className="viewswitch">
         {VIEWS.map((v) => (
-          <button
-            key={v.id}
-            className={`viewswitch-btn ${view === v.id ? 'active' : ''}`}
-            onClick={() => setView(v.id)}
-            title={v.hint}
-          >
+          <button key={v.id} className={`viewswitch-btn ${view === v.id ? 'active' : ''}`} aria-pressed={view === v.id} onClick={() => setView(v.id)} title={v.hint}>
             <span className="viewswitch-icon">
               <Icon name={v.icon} size={16} />
             </span>
@@ -211,30 +210,146 @@ export default function Roadmap({ onGo }: Props): JSX.Element {
         ))}
       </div>
 
-      {loaded && tasks.length === 0 && (
+      {loaded && tasks.length === 0 && view !== '흐름도' && (
         <div className="empty">
-          아직 등록된 업무가 없습니다. 매뉴얼이나 공문을 올리면 AI 가 업무로 정리해 줍니다.
-          <div style={{ marginTop: 10 }}>
+          아직 업무가 없습니다. 공문을 올려 업무로 만들거나, 직접 적어 시작하세요.
+          <div className="row" style={{ marginTop: 10, justifyContent: 'center' }}>
             <button className="btn btn-sm btn-primary" onClick={() => onGo('학습')}>
               문서로 업무 만들기
             </button>
+            {view === '업무' && !adding && (
+              <button className="btn btn-sm" onClick={() => setAdding(true)}>
+                업무 직접 적기
+              </button>
+            )}
           </div>
         </div>
       )}
 
-      {view === '인포그래픽' && tasks.length > 0 && (
-        <RoadmapInfographic
-          tasks={tasks}
-          renames={renames}
-          pins={pins}
-          onPickTopic={(name) => {
-            setTopic(name)
-            setView('업무별')
-          }}
-        />
+      {view === '업무' && (tasks.length > 0 || adding) && (
+        <>
+          <div className="card work-tools">
+            <div className="row">
+              <input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="업무 찾기 (제목 · 묶음 · 단계 · 요령)" aria-label="업무 찾기" className="work-search" />
+              <select value={month} aria-label="달 고르기" onChange={(e) => setMonth(e.target.value === 'all' ? 'all' : Number(e.target.value))}>
+                <option value="all">모든 달</option>
+                {months.map((m) => (
+                  <option key={m} value={m}>
+                    {monthLabel(m)}
+                  </option>
+                ))}
+              </select>
+              {years.length > 1 && (
+                <select value={year} aria-label="학년도 고르기" onChange={(e) => setYear(e.target.value === 'all' ? 'all' : Number(e.target.value))}>
+                  <option value="all">모든 학년도</option>
+                  {years.map((y) => (
+                    <option key={y} value={y}>
+                      {y ? schoolYearLabel(y) : '학년도 없음'}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <label className="row work-done">
+                <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} />
+                <span className="small">완료한 업무도 보기{doneCount ? ` (${doneCount})` : ''}</span>
+              </label>
+              <button className="btn btn-primary" onClick={() => setAdding((v) => !v)}>
+                {adding ? '닫기' : '＋ 업무 직접 추가'}
+              </button>
+            </div>
+            {adding && (
+              <div className="work-add">
+                <TaskForm onSave={add} onCancel={() => setAdding(false)} saveLabel="등록" bundles={topics.map((t) => t.name)} />
+              </div>
+            )}
+            {freshOnly && (
+              <div className="row" style={{ marginTop: 10 }}>
+                <span className="small">
+                  방금 등록한 업무 <b>{visible.length}건</b>만 보고 있습니다. 업무를 눌러 단계와 날짜를 확인하세요.
+                </span>
+                <button className="btn btn-sm" onClick={() => setFreshOnly(false)}>
+                  모든 업무 보기
+                </button>
+              </div>
+            )}
+            {query.trim() && !freshOnly && visible.length > 0 && (
+              <div className="row" style={{ marginTop: 10 }}>
+                <span className="muted small">
+                  '{query.trim()}' 로 찾은 업무 <b>{visible.length}건</b>
+                </span>
+                <button
+                  className="btn btn-sm"
+                  title="찾은 업무를 한 묶음에 넣습니다. 이름은 다음 화면에서 고칠 수 있습니다"
+                  onClick={() => {
+                    setSeed({ name: query.trim(), ids: visible.map((t) => t.id) })
+                    setView('묶음 자료')
+                  }}
+                >
+                  이 {visible.length}건을 한 묶음에 넣기
+                </button>
+              </div>
+            )}
+          </div>
+
+          {!shown.length && tasks.length > 0 && (
+            <div className="empty">{!showDone && doneCount && !query.trim() && month === 'all' && year === 'all' ? '남은 업무가 없습니다. 모두 마쳤습니다.' : '조건에 맞는 업무가 없습니다.'}</div>
+          )}
+          {shown.map((g) => {
+            const open = !closed.has(g.name) || !!query.trim() || freshOnly
+            const finished = g.all.filter((t) => t.is_completed === 1).length
+            return (
+              <section className="work-group" key={g.name}>
+                <div className="work-group-head">
+                  <button className="work-group-name" aria-expanded={open} onClick={() => toggleGroup(g.name)}>
+                    <span className="caret">{open ? '▼' : '▶'}</span>
+                    {g.name}
+                    <span className="muted small">
+                      업무 {g.all.length}
+                      {finished > 0 && ` · 완료 ${finished}`}
+                    </span>
+                  </button>
+                  <button className="link small" onClick={() => openBundle(g.name)}>
+                    공문 · 흐름도 보기
+                  </button>
+                </div>
+                {open && (
+                  <ul className="work-list">
+                    {g.tasks.map((t) => {
+                      const c = counts.get(t.id)
+                      return (
+                        <li key={t.id} className="work-row">
+                          <input type="checkbox" checked={t.is_completed === 1} aria-label={`${t.title} 완료`} onChange={() => void toggle(t)} />
+                          <button className="work-open" onClick={() => setOpenId(t.id)}>
+                            <span className="work-when">{t.task_date_display || '수시'}</span>
+                            <span className={`work-title ${t.is_completed === 1 ? 'check-done' : ''}`}>
+                              {t.title}
+                              {c?.next_title && t.is_completed !== 1 && <span className="work-next">다음: {c.next_title}</span>}
+                            </span>
+                            {fresh.includes(t.id) && <span className="badge badge-accent">새</span>}
+                            {years.length > 1 && t.school_year > 0 && <span className="badge">{schoolYearLabel(t.school_year)}</span>}
+                            {c?.next_due && t.is_completed !== 1 && <span className={`badge ${ddayTone(c.next_due)}`}>{dday(c.next_due)}</span>}
+                            {c ? (
+                              <span className="work-n">
+                                {t.is_completed === 1 && !c.done ? `${c.total}단계` : `${c.done}/${c.total}`}
+                              </span>
+                            ) : (
+                              <span className="work-n muted">단계 없음</span>
+                            )}
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </section>
+            )
+          })}
+        </>
       )}
 
-      {view === '업무별' && tasks.length > 0 && (
+      {view === '한 해 흐름' && tasks.length > 0 && <RoadmapInfographic tasks={tasks} renames={renames} pins={pins} onPickTopic={openBundle} />}
+
+      {view === '묶음 자료' && tasks.length > 0 && (
         <TopicView
           tasks={tasks}
           initial={topic}
@@ -242,165 +357,17 @@ export default function Roadmap({ onGo }: Props): JSX.Element {
           pins={pins}
           orphans={orphans}
           fresh={fresh}
-          onRename={renameTopic}
-          onPin={pinTasks}
           seed={seed}
           onSeedUsed={() => setSeed(null)}
-          onChanged={async () => void (await load())}
+          onChanged={load}
           onOpenTask={(t) => {
-            setView('목록')
-            setTab('all')
-            setQuery('')
+            setTopic(pins[String(t.id)] ?? null)
             setOpenId(t.id)
           }}
         />
       )}
 
-      {view === '목록' && (
-        <>
-      <div className="card" style={{ marginBottom: 14 }}>
-        <div className="row">
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="업무 검색 (제목, 본문, 절차)"
-            style={{ flex: 1, minWidth: 200 }}
-          />
-          <label className="row" style={{ gap: 6, cursor: 'pointer' }}>
-            <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} style={{ width: 15, height: 15, accentColor: 'var(--accent)' }} />
-            <span className="small">완료한 업무도 보기{tasks.some((x) => x.is_completed === 1) ? ` (${tasks.filter((x) => x.is_completed === 1).length})` : ''}</span>
-          </label>
-          <button className="btn btn-primary" onClick={() => setAdding((v) => !v)}>
-            {adding ? '닫기' : '＋ 업무 직접 추가'}
-          </button>
-        </div>
-
-        {adding && (
-          <div style={{ marginTop: 16, borderTop: '1px solid var(--border)', paddingTop: 16 }}>
-            <TaskForm onSave={add} onCancel={() => setAdding(false)} saveLabel="등록" />
-          </div>
-        )}
-
-        {query.trim() && visible.length > 0 && (
-          <div className="row" style={{ marginTop: 10 }}>
-            <span className="muted small">
-              '{query.trim()}' 로 찾은 업무 <b>{visible.length}건</b>
-            </span>
-            <button
-              className="btn btn-sm"
-              onClick={() => {
-                setSeed({ name: query.trim(), ids: visible.map((t) => t.id) })
-                setView('업무별')
-              }}
-              title="찾은 업무를 한 주제로 모읍니다. 이름은 다음 화면에서 고칠 수 있습니다"
-            >
-              이 {visible.length}건을 한 주제로 묶기
-            </button>
-          </div>
-        )}
-      </div>
-
-      <div className="tabs">
-        <button className={`tab ${tab === 'all' ? 'active' : ''}`} onClick={() => setTab('all')}>
-          전체 ({tasks.length})
-        </button>
-        {months.map((m) => (
-          <button key={m} className={`tab ${tab === m ? 'active' : ''}`} onClick={() => setTab(m)}>
-            {monthLabel(m)}
-          </button>
-        ))}
-      </div>
-
-      {visible.length === 0 ? (
-        tasks.length > 0 && <div className="empty">조건에 맞는 업무가 없습니다.</div>
-      ) : (
-        <div>
-          {visible.map((t) => {
-            const open = openId === t.id
-            return (
-              <div className="acc" key={t.id}>
-                <button
-                  className="acc-head"
-                  onClick={() => {
-                    setOpenId(open ? null : t.id)
-                    setEditingId(null)
-                  }}
-                >
-                  <span className="caret">{open ? '▼' : '▶'}</span>
-                  <span className="badge badge-accent">{t.task_date_display || '수시'}</span>
-                  <span
-                    style={{ fontWeight: 600 }}
-                    className={t.is_completed === 1 ? 'check-done' : ''}
-                  >
-                    {t.title}
-                  </span>
-                  <span className="spacer" />
-                  {t.filename && <span className="badge">{t.filename}</span>}
-                </button>
-
-                {open && (
-                  <div className="acc-body">
-                    {editingId === t.id ? (
-                      <TaskForm
-                        task={t}
-                        onSave={(v) => save(t.id, v)}
-                        onCancel={() => setEditingId(null)}
-                        saveLabel="수정 저장"
-                      />
-                    ) : (
-                      <>
-                        <div className="row" style={{ marginBottom: 12 }}>
-                          <label className="row" style={{ gap: 6, cursor: 'pointer' }}>
-                            <input
-                              type="checkbox"
-                              checked={t.is_completed === 1}
-                              onChange={() => void toggle(t)}
-                              style={{ width: 15, height: 15, accentColor: 'var(--accent)' }}
-                            />
-                            <span className="small">완료</span>
-                          </label>
-                          <span className="spacer" />
-                          <button className="btn btn-sm" onClick={() => setEditingId(t.id)}>
-                            수정
-                          </button>
-                          <button className="btn btn-sm btn-danger" onClick={() => void remove(t)}>
-                            삭제
-                          </button>
-                        </div>
-
-                        {t.task_date_raw && (
-                          <p className="small muted" style={{ marginTop: 0 }}>
-                            문서상 시기: {t.task_date_raw}
-                          </p>
-                        )}
-
-                        {t.workflow && (
-                          <div className="note note-info" style={{ marginBottom: 8 }}>
-                            <b>처리 절차</b>
-                            <div style={{ whiteSpace: 'pre-wrap', marginTop: 4 }}>{t.workflow}</div>
-                          </div>
-                        )}
-                        {t.key_points && (
-                          <div className="note note-warn" style={{ marginBottom: 8 }}>
-                            <b>유의사항</b>
-                            <div style={{ whiteSpace: 'pre-wrap', marginTop: 4 }}>
-                              {t.key_points}
-                            </div>
-                          </div>
-                        )}
-                        {t.draft_full && <div className="scroll-box">{t.draft_full}</div>}
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </div>
-      )}
-        </>
-      )}
+      {view === '흐름도' && <FlowsView onGo={onGo} onOpenBundles={() => requestRoadmap({ view: '묶음 자료' })} />}
     </>
   )
 }

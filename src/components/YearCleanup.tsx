@@ -10,10 +10,9 @@ interface Props {
 
 /** 지워도 되는 것과, 절대 지우지 않는 것 */
 const KEEPS = [
-  '업무 워크플로우 (그려 둔 흐름도)',
+  '묶음에 그려 둔 흐름도',
   '문서 서식과 예시 (직접 만든 서식 포함)',
-  '업무 상세 가이드',
-  '주제 이름표',
+  '묶음 이름표',
   '설정 · 업무분장표'
 ]
 
@@ -21,7 +20,7 @@ const KEEPS = [
  * 새 학년도 정리.
  *
  * 해가 바뀌면 전임자에게 받은 묵은 공문이 짐이 된다. 그렇다고 통째로
- * 초기화하면 한 해 동안 그려 둔 워크플로우와 만들어 둔 서식까지 날아간다.
+ * 초기화하면 한 해 동안 그려 둔 흐름도와 만들어 둔 서식까지 날아간다.
  * 그래서 **학년도로 갈라** 지우고, 해를 타지 않는 자산은 남긴다.
  */
 export default function YearCleanup({ onChanged }: Props): JSX.Element {
@@ -84,7 +83,7 @@ export default function YearCleanup({ onChanged }: Props): JSX.Element {
       title: `${label}의 ${what.join(', ')} 을(를) 지울까요?`,
       body: (
         <>
-          워크플로우 · 서식 · 예시 · 가이드는 그대로 남습니다.
+          묶음 흐름도 · 서식 · 예시는 그대로 남습니다. 업무를 지우면 그 업무의 단계 · 요령도 함께 지워집니다.
           <br />
           지우기 전에 백업 파일을 자동으로 남기므로 되돌릴 수 있습니다.
         </>
@@ -120,7 +119,7 @@ export default function YearCleanup({ onChanged }: Props): JSX.Element {
 
       <p className="hint" style={{ marginTop: 0 }}>
         해가 바뀌어 넘겨줄 때, <b>지난 학년도 자료만 골라 지웁니다.</b> 한 해 동안 그려 둔
-        워크플로우와 만들어 둔 서식은 그대로 두고, 묵은 공문만 덜어 내려는 것입니다.
+        흐름도와 만들어 둔 서식은 그대로 두고, 묵은 공문만 덜어 내려는 것입니다.
       </p>
 
       {unassigned && (unassigned.docs > 0 || unassigned.tasks > 0) && (
@@ -177,7 +176,7 @@ export default function YearCleanup({ onChanged }: Props): JSX.Element {
             {(
               [
                 ['docs', '공문 원문', `${chosen?.docs ?? 0}건 — 학습에 쓴 원문. 통합 검색에서 사라집니다`],
-                ['tasks', '업무 목록', `${chosen?.tasks ?? 0}건 — 로드맵에서 사라집니다`],
+                ['tasks', '업무 목록', `${chosen?.tasks ?? 0}건 — 단계 · 요령까지 함께 지워집니다`],
                 ['journal', '업무 일지', '그 학년도(3월~이듬해 2월)에 쓴 일지'],
                 ['events', '달력 일정', '그 학년도에 넣어 둔 일정']
               ] as const
@@ -216,7 +215,7 @@ export default function YearCleanup({ onChanged }: Props): JSX.Element {
 
           {plan.docs && !plan.tasks && (
             <div className="note note-info" style={{ marginBottom: 12 }}>
-              공문만 지우고 <b>업무는 남깁니다.</b> 로드맵의 "작년에 이런 일을 했다" 는 그대로
+              공문만 지우고 <b>업무는 남깁니다.</b> 업무의 [작년 것 보기] 는 그대로
               남고, 원문 보기만 사라집니다. 대개 이쪽을 권합니다.
             </div>
           )}

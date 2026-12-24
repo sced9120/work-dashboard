@@ -47,9 +47,8 @@ const CHIPS: { page: PageId; label: string; on?: boolean }[] = [
   { page: '일지', label: '일지 쓰기', on: true },
   { page: '위원회', label: '학교 문서' },
   { page: '발표', label: '발표자료' },
-  { page: '로드맵', label: '로드맵' },
+  { page: '로드맵', label: '내 업무' },
   { page: '도움자료', label: '도움자료' },
-  { page: '가이드', label: '업무 가이드' },
   { page: '데이터', label: '인수인계' }
 ]
 

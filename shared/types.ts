@@ -1,6 +1,7 @@
 /** 메인 프로세스와 렌더러가 함께 쓰는 타입 정의 */
 
 import type { DocForm } from './docforms'
+import type { StepInput } from './work'
 
 export interface Task {
   id: number
@@ -12,7 +13,7 @@ export interface Task {
   task_date_raw: string
   /** 출처 구분. 예: "길라잡이/매뉴얼", "개별 공문", "직접 등록" */
   task_type: string
-  /** 처리 절차 */
+  /** 처리 절차 글 — 단계(task_steps)를 고칠 때마다 함께 새로 쓴다. 3.9.5 이전 판이 읽는 칸 */
   workflow: string
   /** 상세 본문 (원문 보존) */
   draft_full: string
@@ -34,7 +35,13 @@ export interface Task {
 }
 
 /** 학년도는 넣지 않아도 된다. 없으면 0(미지정)으로 들어간다. */
-export type TaskInput = Omit<Task, 'id' | 'school_year'> & { school_year?: number }
+export type TaskInput = Omit<Task, 'id' | 'school_year'> & {
+  school_year?: number
+  /** 새로 넣을 때만 — 단계를 함께 넣는다. 없으면 절차 글을 줄마다 나눈다 (3.9.6~) */
+  steps?: StepInput[]
+  /** 새로 넣을 때만 — 업무 묶음 이름. 없으면 제목을 보고 정한다 */
+  bundle?: string
+}
 
 export interface Notice {
   id: number

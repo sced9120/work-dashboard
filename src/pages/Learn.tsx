@@ -23,7 +23,6 @@ import YearPicker from '../components/YearPicker'
 import StoredDocsLearn from '../components/StoredDocsLearn'
 import { requestRoadmapTasks } from '../lib/roadmapNav'
 import { requestSettingsSection } from '../lib/settingsNav'
-import { loadTopicData } from '../lib/topicStore'
 
 interface Props {
   jobTitle: string
@@ -255,8 +254,6 @@ export default function Learn({ jobTitle, onGo }: Props): JSX.Element {
     }
     const docIds = await storeOriginals()
 
-    // 흐름도를 저장해 둔 주제를 먼저 붙들어 둔다. 새 업무가 들어오면 자동 이름이 바뀔 수 있다.
-    await loadTopicData()
     const ids = await window.api.tasks.addMany(
       chosen.map((d) => ({
         title: d.title,
@@ -282,7 +279,7 @@ export default function Learn({ jobTitle, onGo }: Props): JSX.Element {
         : `${schoolYearLabel(year)} 업무 ${chosen.length}건을 등록했습니다.`,
       'ok'
     )
-    // 방금 만든 업무의 주제를 바로 펼친다
+    // 방금 만든 업무를 바로 보여 준다
     requestRoadmapTasks(ids)
     onGo('로드맵')
   }
@@ -437,7 +434,7 @@ export default function Learn({ jobTitle, onGo }: Props): JSX.Element {
         </div>
         <p className="hint" style={{ marginTop: 8 }}>
           {kind === '길라잡이/매뉴얼'
-            ? '문서 안의 모든 업무를 뽑아 연간 로드맵을 만듭니다. 업무분장을 적어 두었으면 내 일만 골라 둡니다.'
+            ? '문서 안의 모든 업무를 뽑아 한 해 업무 목록을 만듭니다. 업무분장을 적어 두었으면 내 일만 골라 둡니다.'
             : '공문 한 건을 업무 한 건으로 정리합니다. 붙임과 세부 항목은 그 업무의 “절차”로 들어갑니다.'}
         </p>
 
@@ -799,7 +796,7 @@ export default function Learn({ jobTitle, onGo }: Props): JSX.Element {
                       <textarea
                         value={d.workflow}
                         onChange={(e) => editDraft(i, { workflow: e.target.value })}
-                        placeholder="뽑은 절차가 없습니다. 아는 대로 적어 두면 워크플로우를 그릴 때 단계로 쓰입니다."
+                        placeholder="뽑은 절차가 없습니다. 아는 대로 한 줄에 하나씩 적으면 업무의 단계가 됩니다."
                         rows={Math.min(10, Math.max(2, d.workflow.split('\n').length + 1))}
                       />
                     </label>

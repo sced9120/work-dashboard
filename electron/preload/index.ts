@@ -36,6 +36,7 @@ import type {
   TemplateInput,
   UpdateInfo
 } from '../../shared/types'
+import type { StepCount, StepInput, StepPatch, TaskFile, TaskStep, WorkMeta } from '../../shared/work'
 import type { HelpCatalog, HelpHit, HelpMatch } from '../../shared/helpdocs'
 import type { NeisDay, NeisLesson, NeisMealDay, NeisResult, NeisSchool } from '../../shared/neis'
 import type { IcsEvent } from '../../shared/ics'
@@ -109,7 +110,38 @@ const api = {
     addMany: (list: TaskInput[]): Promise<number[]> => ipcRenderer.invoke('tasks:addMany', list),
     update: (id: number, patch: Partial<TaskInput>): Promise<void> =>
       ipcRenderer.invoke('tasks:update', id, patch),
-    remove: (id: number): Promise<void> => ipcRenderer.invoke('tasks:delete', id)
+    remove: (id: number): Promise<void> => ipcRenderer.invoke('tasks:delete', id),
+    /** 지난 업무로 새 학년도의 업무를 만든다 */
+    copy: (id: number, year: number): Promise<number> => ipcRenderer.invoke('tasks:copy', id, year)
+  },
+  /** 업무의 단계 — 고치면 그 업무의 새 단계 목록이 온다 */
+  steps: {
+    list: (taskId: number): Promise<TaskStep[]> => ipcRenderer.invoke('steps:list', taskId),
+    counts: (): Promise<StepCount[]> => ipcRenderer.invoke('steps:counts'),
+    add: (taskId: number, list: StepInput[], at?: number): Promise<TaskStep[]> => ipcRenderer.invoke('steps:add', taskId, list, at),
+    update: (id: number, patch: StepPatch): Promise<TaskStep[]> => ipcRenderer.invoke('steps:update', id, patch),
+    remove: (id: number): Promise<TaskStep[]> => ipcRenderer.invoke('steps:remove', id),
+    reorder: (taskId: number, ids: number[]): Promise<TaskStep[]> => ipcRenderer.invoke('steps:reorder', taskId, ids)
+  },
+  work: {
+    meta: (taskId: number): Promise<WorkMeta> => ipcRenderer.invoke('work:meta', taskId),
+    undo: (taskId: number, keep: boolean): Promise<TaskStep[]> => ipcRenderer.invoke('work:undo', taskId, keep),
+    problem: (): Promise<string> => ipcRenderer.invoke('work:problem'),
+    files: (taskId: number): Promise<TaskFile[]> => ipcRenderer.invoke('work:files', taskId),
+    addDoc: (taskId: number, docId: number, name: string): Promise<TaskFile[]> => ipcRenderer.invoke('work:addDoc', taskId, docId, name),
+    pickFile: (taskId: number): Promise<TaskFile[]> => ipcRenderer.invoke('work:pickFile', taskId),
+    addMade: (taskId: number, file: string): Promise<TaskFile[]> => ipcRenderer.invoke('work:addMade', taskId, file),
+    removeFile: (id: number): Promise<void> => ipcRenderer.invoke('work:removeFile', id),
+    openFile: (id: number): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke('work:openFile', id)
+  },
+  /** 업무 묶음 */
+  bundles: {
+    load: (): Promise<{ renames: Record<string, string>; pins: Record<string, string>; orphans: { name: string; boxes: number; text: boolean }[] }> =>
+      ipcRenderer.invoke('bundles:load'),
+    pin: (ids: number[], name: string): Promise<void> => ipcRenderer.invoke('bundles:pin', ids, name),
+    rename: (from: string, to: string): Promise<void> => ipcRenderer.invoke('bundles:rename', from, to),
+    attach: (from: string, to: string): Promise<void> => ipcRenderer.invoke('bundles:attach', from, to),
+    remove: (name: string): Promise<number> => ipcRenderer.invoke('bundles:remove', name)
   },
   docs: {
     list: (): Promise<Doc[]> => ipcRenderer.invoke('docs:list'),

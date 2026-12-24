@@ -130,6 +130,7 @@ import type {
   TemplateInput
 } from '../../shared/types'
 import { SUPPORTED_EXTENSIONS } from '../../shared/types'
+import type { StepInput, StepPatch } from '../../shared/work'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -272,7 +273,7 @@ function readmeText(job: string): string {
 
 2. 인수인계 파일 (.db)
    업무데스크 오르빗(옛 이름 업무 인수인계 대시보드) 프로그램에서 여는 파일입니다.
-   공문 원문, 업무 목록, 워크플로우, 서식이 모두 들어 있어
+   공문 원문, 업무와 단계, 흐름도, 서식이 모두 들어 있어
    검색하고 이어서 쓸 수 있습니다.
 
 3. 이 안내문
@@ -295,8 +296,55 @@ function registerIpc(): void {
   ipcMain.handle('tasks:delete', (_e, id: number) => db.deleteTask(id))
   // 여러 건을 한 번에. 건마다 DB 전체를 다시 쓰지 않도록 묶어서 저장한다.
   ipcMain.handle('tasks:addMany', (_e, list: TaskInput[]) =>
-    db.batched(() => list.map((t) => db.addTask(t)))
+    db.addTasks(list)
   )
+  ipcMain.handle('tasks:copy', (_e, id: number, year: number) => db.copyTask(Number(id), Number(year)))
+
+  /* ---------- 업무의 단계 · 자료 · 묶음 (3.9.6~) ---------- */
+  ipcMain.handle('steps:list', (_e, taskId: number) => db.listSteps(Number(taskId)))
+  ipcMain.handle('steps:counts', () => db.stepCounts())
+  ipcMain.handle('steps:add', (_e, taskId: number, list: StepInput[], at?: number) => db.addSteps(Number(taskId), Array.isArray(list) ? list : [], at))
+  ipcMain.handle('steps:update', (_e, id: number, patch: StepPatch) => db.updateStep(Number(id), patch ?? {}))
+  ipcMain.handle('steps:remove', (_e, id: number) => db.removeStep(Number(id)))
+  ipcMain.handle('steps:reorder', (_e, taskId: number, ids: number[]) => db.reorderSteps(Number(taskId), ids.map(Number)))
+  ipcMain.handle('work:meta', (_e, taskId: number) => db.workMeta(Number(taskId)))
+  ipcMain.handle('work:undo', (_e, taskId: number, keep: boolean) => db.undoMerge(Number(taskId), !!keep))
+  ipcMain.handle('work:problem', () => db.workProblem())
+  ipcMain.handle('work:files', (_e, taskId: number) => db.listFiles(Number(taskId)))
+  ipcMain.handle('work:addDoc', (_e, taskId: number, docId: number, name: string) =>
+    db.addFile({ task_id: Number(taskId), step_id: 0, kind: 'doc', ref_id: Number(docId), name: String(name ?? ''), path: '' })
+  )
+  // 파일은 자리만 기억한다. 화면이 보낸 경로가 아니라 여기서 고른 것 · 여기서 저장한 것만 받는다
+  ipcMain.handle('work:pickFile', async (_e, taskId: number) => {
+    if (!mainWindow) return db.listFiles(Number(taskId))
+    const res = await dialog.showOpenDialog(mainWindow, { title: '업무에 붙일 파일 고르기', properties: ['openFile', 'multiSelections'] })
+    for (const f of res.canceled ? [] : res.filePaths) {
+      db.addFile({ task_id: Number(taskId), step_id: 0, kind: 'file', ref_id: 0, name: path.basename(f), path: f })
+    }
+    return db.listFiles(Number(taskId))
+  })
+  ipcMain.handle('work:addMade', (_e, taskId: number, file: string) => {
+    if (savedPaths.has(path.resolve(String(file ?? '')))) db.addFile({ task_id: Number(taskId), step_id: 0, kind: 'made', ref_id: 0, name: path.basename(file), path: file })
+    return db.listFiles(Number(taskId))
+  })
+  ipcMain.handle('work:removeFile', (_e, id: number) => db.removeFile(Number(id)))
+  ipcMain.handle('work:openFile', async (_e, id: number) => {
+    const file = db.filePath(Number(id))
+    if (!file) return { ok: false, message: '파일이 있던 자리를 모릅니다. 전임자의 PC 에 있던 파일이면 파일을 따로 받아 다시 붙여 주세요.' }
+    if (!fs.existsSync(file)) return { ok: false, message: `파일을 찾을 수 없습니다. 옮겼거나 지운 것 같습니다: ${file}` }
+    // 문서 · 그림만 바로 열고, 실행될 수 있는 파일은 폴더에서 보여 주기만 한다
+    if (!/\.(hwpx?|hwtx?|pdf|docx?|xlsx?|xlsm|pptx?|csv|txt|md|rtf|odt|ods|zip|jpe?g|png|gif|bmp|webp|tiff?)$/i.test(file)) {
+      shell.showItemInFolder(file)
+      return { ok: true, message: '' }
+    }
+    const err = await shell.openPath(file)
+    return { ok: !err, message: err }
+  })
+  ipcMain.handle('bundles:load', () => db.loadBundles())
+  ipcMain.handle('bundles:pin', (_e, ids: number[], name: string) => db.pinTasks(ids.map(Number), String(name ?? '')))
+  ipcMain.handle('bundles:rename', (_e, from: string, to: string) => db.renameBundle(String(from), String(to)))
+  ipcMain.handle('bundles:attach', (_e, from: string, to: string) => db.attachContent(String(from), String(to)))
+  ipcMain.handle('bundles:remove', (_e, name: string) => db.removeBundle(String(name)))
 
   /* ---------- 보관 문서 (공문 원문) ---------- */
   ipcMain.handle('docs:list', () => db.listDocs())
@@ -1497,17 +1545,21 @@ function registerIpc(): void {
 
     const confirm = await dialog.showMessageBox(mainWindow, {
       type: 'warning',
-      buttons: ['불러오기', '취소'],
-      defaultId: 1,
-      cancelId: 1,
+      buttons: ['업무를 이어받기', '내가 쓰던 자료 그대로', '취소'],
+      defaultId: 2,
+      cancelId: 2,
+      noLink: true,
       title: '확인',
       message: '지금 들어 있는 자료를 모두 덮어씁니다.',
-      detail: '현재 자료는 자동으로 백업 폴더에 보관됩니다. 계속할까요?'
+      detail:
+        '현재 자료는 자동으로 백업 폴더에 보관됩니다. 계속할까요?\n\n' +
+        '[업무를 이어받기] — 전임자에게 받은 파일. 완료 표시를 풀고, 단계의 지난 날짜는 참고로만 보여 줍니다.\n' +
+        '[내가 쓰던 자료 그대로] — 내 자료를 다른 PC 로 옮기는 것. 완료 표시와 날짜를 그대로 둡니다.'
     })
-    if (confirm.response !== 0) return { ok: false, message: '취소했습니다.' }
+    if (confirm.response !== 0 && confirm.response !== 1) return { ok: false, message: '취소했습니다.' }
 
     try {
-      const counts = await db.importFrom(res.filePaths[0])
+      const counts = await db.importFrom(res.filePaths[0], confirm.response === 1)
       return {
         ok: true,
         message: `불러왔습니다. 업무 ${counts.tasks}건, 공지 ${counts.notices}건, 보관 문서 ${counts.documents}건.`

@@ -5,10 +5,10 @@ import { groupByTopic, weekLabel, weekNum, type TopicPins, type TopicRenames } f
 
 interface Props {
   tasks: Task[]
-  /** 사람이 고쳐 붙인 주제 이름 */
+  /** 사람이 고쳐 붙인 묶음 이름 */
   renames: TopicRenames
   pins: TopicPins
-  /** 주제를 누르면 업무별 보기로 넘긴다 */
+  /** 묶음을 누르면 묶음 자료로 넘긴다 */
   onPickTopic: (topic: string) => void
 }
 
@@ -35,7 +35,7 @@ function semesterOf(month: number): 1 | 2 {
   return month >= 3 && month <= 8 ? 1 : 2
 }
 
-/** 한 주 안에서 주제별로 몇 건인지 */
+/** 한 주 안에서 묶음별로 몇 건인지 */
 interface WeekRow {
   week: number
   topics: { name: string; count: number; done: number }[]
@@ -48,7 +48,7 @@ export default function RoadmapInfographic({
   pins,
   onPickTopic
 }: Props): JSX.Element {
-  /** 업무 id → 주제 이름 */
+  /** 업무 id → 묶음 이름 */
   const topicOf = useMemo(() => {
     const map = new Map<number, string>()
     for (const t of groupByTopic(tasks, renames, pins)) {
@@ -57,7 +57,7 @@ export default function RoadmapInfographic({
     return map
   }, [tasks, renames, pins])
 
-  /** 달 → 주 → 주제별 묶음 */
+  /** 달 → 주 → 묶음별 업무 */
   const byMonth = useMemo(() => {
     const map = new Map<number, WeekRow[]>()
     const etc: Task[] = []
@@ -150,7 +150,7 @@ export default function RoadmapInfographic({
           </div>
           <div className="info-stat">
             <b>{topicCount}</b>
-            <span>업무 주제</span>
+            <span>업무 묶음</span>
           </div>
           <div className="info-stat">
             <b>{sem1}</b>
@@ -170,8 +170,8 @@ export default function RoadmapInfographic({
       </div>
 
       <p className="hint" style={{ marginBottom: 14 }}>
-        주마다 <b>무슨 일이 있었는지 주제로 묶어</b> 보여 줍니다. 주제를 누르면 그 업무의 공문과
-        흐름을 볼 수 있고, 낱낱의 업무는 <b>[목록]</b> 에서 봅니다.
+        주마다 <b>무슨 일이 있었는지 업무 묶음으로</b> 보여 줍니다. 묶음을 누르면 그 업무의 공문과
+        흐름을 볼 수 있고, 낱낱의 업무는 <b>[업무]</b> 에서 봅니다.
       </p>
 
       {/* ── 연간 흐름 ── */}

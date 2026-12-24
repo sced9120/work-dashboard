@@ -7,6 +7,7 @@ import type { PageId } from '../App'
 import { useToast } from '../lib/toast'
 import ModelPicker from '../components/ModelPicker'
 import GianmunCard from '../components/GianmunCard'
+import { requestRoadmapTasks } from '../lib/roadmapNav'
 import { requestMemo } from '../lib/memos'
 import { takeSearch } from '../lib/chatBridge'
 import { requestSettingsSection } from '../lib/settingsNav'
@@ -363,8 +364,11 @@ export default function Search({ jobTitle, onGo }: Props): JSX.Element {
                         </>
                       )}
                       {h.kind === 'task' && (
-                        <button className="btn btn-sm btn-ghost" onClick={() => onGo('로드맵')}>
-                          로드맵에서 보기
+                        <button className="btn btn-sm btn-ghost" onClick={() => {
+                          requestRoadmapTasks([h.id])
+                          onGo('로드맵')
+                        }}>
+                          업무 열기
                         </button>
                       )}
                       {h.kind === 'journal' && (

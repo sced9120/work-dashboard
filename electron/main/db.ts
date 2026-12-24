@@ -27,6 +27,10 @@ import type {
 } from '../../shared/types'
 import { schoolYearOf } from '../../shared/types'
 import type { HwpForm, HwpKind } from '../../shared/hwpform'
+import type { StepCount, StepInput, StepPatch, TaskFile, TaskStep, WorkMeta } from '../../shared/work'
+import type { TopicPins, TopicRenames } from '../../shared/topics'
+import { logError } from './errlog'
+import * as work from './work'
 
 /**
  * 예전 Streamlit 버전(school_admin_v25_final.db)과 같은 스키마를 유지한다.
@@ -232,7 +236,7 @@ const SAVE_MAX_WAIT = 2000
 let saveTimer: NodeJS.Timeout | null = null
 let pendingSince = 0
 
-function writeNow(): void {
+function writeNow(sync = false): void {
   if (saveTimer) clearTimeout(saveTimer)
   saveTimer = null
   pendingSince = 0
@@ -240,7 +244,8 @@ function writeNow(): void {
   const data = Buffer.from(db.export())
   const target = dbPath()
   const tmp = `${target}.tmp`
-  fs.writeFileSync(tmp, data)
+  // sync: 구조를 바꾼 뒤에는 디스크에 다 내려간 것을 보고 바꿔치기한다 (바로 뒤에 전원이 나가도 옛 파일이나 새 파일 하나는 온전하게)
+  fs.writeFileSync(tmp, data, sync ? { flush: true } : undefined)
   fs.renameSync(tmp, target)
 }
 
@@ -254,7 +259,7 @@ function persist(): void {
   if (!pendingSince) pendingSince = now
   if (now - pendingSince >= SAVE_MAX_WAIT) return writeNow()
   if (saveTimer) clearTimeout(saveTimer)
-  saveTimer = setTimeout(writeNow, SAVE_DELAY)
+  saveTimer = setTimeout(() => writeNow(), SAVE_DELAY)
   saveTimer.unref?.()
 }
 
@@ -286,10 +291,61 @@ export async function openDb(): Promise<void> {
 
   const migrated = migrate(db)
   const seeded = seedIfEmpty(db)
+  const moved = openWork(db, isNew ? '' : file)
 
   // 바뀐 것이 없으면 다시 쓰지 않는다. 공문 원문이 쌓이면 이 한 번이
   // 수십 MB 를 통째로 다시 쓰는 일이 되어, 켤 때마다 그대로 느려진다.
-  if (isNew || migrated || seeded) persist()
+  if (moved) writeNow(true)
+  else if (isNew || migrated || seeded) persist()
+}
+
+/** 새 구조(단계 · 묶음)로 옮기지 못했을 때의 까닭. 비어 있으면 잘 된 것 */
+let workTrouble = ''
+export const workProblem = (): string => workTrouble
+
+const MOVE_PREFIX = '단계전환전_'
+
+/**
+ * 단계 구조로 옮기기 전의 자료 파일을 그대로 복사해 둔다. 날마다 백업과 달리 저절로 지워지지 않는다.
+ * 옮기기가 자꾸 실패해 켤 때마다 불려도 백업이 끝없이 쌓이지 않게, 같은 내용이면 다시 만들지 않고 다섯 개를 넘기지 않는다(맨 처음 것은 늘 남긴다).
+ */
+function backupBeforeMove(file: string): void {
+  const dir = backupDir()
+  const have = fs.readdirSync(dir).filter((f) => f.startsWith(MOVE_PREFIX) && f.endsWith('.db')).sort()
+  const now = fs.readFileSync(file)
+  const last = have[have.length - 1]
+  if (last && fs.readFileSync(path.join(dir, last)).equals(now)) return
+  const to = path.join(dir, `${MOVE_PREFIX}${new Date().toISOString().replace(/[:.]/g, '-')}.db`)
+  fs.writeFileSync(`${to}.tmp`, now, { flush: true })
+  fs.renameSync(`${to}.tmp`, to)
+  if (have.length >= 5) fs.unlinkSync(path.join(dir, last))
+}
+
+/**
+ * 단계 · 묶음 구조로 맞춘다. 파일이 바뀌어야 하면 true.
+ * 실패하면 모두 되돌리고 옛 자료 그대로 연다 — 자료를 못 열어 일을 못 하는 것보다 낫다. 다음에 켤 때 다시 해 본다.
+ */
+function openWork(target: Database, file: string): boolean {
+  workTrouble = ''
+  try {
+    let changed = false
+    if (!work.isMigrated(target)) {
+      if (file) backupBeforeMove(file)
+      work.migrateWork(target)
+      changed = true
+    } else changed = work.reconcile(target)
+    // 예전 판에서 불러온 새 형식의 인수인계 파일 — 전임자의 단계 체크만 푼다(업무의 완료 표시는 그새 내가 한 것일 수 있다)
+    if (work.isHandover(target)) {
+      work.startHandover(target, false)
+      changed = true
+    }
+    return changed
+  } catch (e) {
+    logError('업무 단계로 옮기기', e)
+    workTrouble = e instanceof Error ? e.message : String(e)
+    work.createTables(target)
+    return false
+  }
 }
 
 function need(): Database {
@@ -345,37 +401,48 @@ export function listTasks(): Task[] {
   return rows<Task>('SELECT * FROM tasks ORDER BY id DESC')
 }
 
-export function addTask(t: TaskInput): number {
-  return insert(
-    `INSERT INTO tasks
-       (title, task_date_display, task_date_raw, task_type, workflow, draft_full, key_points, filename, is_completed, document_id, school_year)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-    [
-      t.title,
-      t.task_date_display,
-      t.task_date_raw,
-      t.task_type,
-      t.workflow,
-      t.draft_full,
-      t.key_points,
-      t.filename,
-      t.is_completed ?? 0,
-      t.document_id ?? 0,
-      t.school_year ?? 0
-    ]
-  )
+/** 단계 · 묶음을 고친다 — 모두 되거나 하나도 안 되고, 되면 저장한다 */
+function edit<T>(fn: (d: Database) => T): T {
+  const r = work.atomic(need(), () => fn(need()))
+  persist()
+  return r
 }
 
-export function updateTask(id: number, patch: Partial<TaskInput>): void {
-  const fields = Object.keys(patch) as (keyof TaskInput)[]
-  if (!fields.length) return
-  const set = fields.map((f) => `${f}=?`).join(', ')
-  run(`UPDATE tasks SET ${set} WHERE id=?`, [...fields.map((f) => patch[f] ?? ''), id])
-}
+export const addTask = (t: TaskInput): number => addTasks([t])[0]
+export const addTasks = (list: TaskInput[]): number[] => edit((d) => work.addTasks(d, list))
+export const updateTask = (id: number, patch: Partial<TaskInput>): void => edit((d) => work.updateTask(d, id, patch))
+export const deleteTask = (id: number): void => edit((d) => work.deleteTask(d, id))
+export const copyTask = (id: number, year: number): number => edit((d) => work.copyTask(d, id, year))
 
-export function deleteTask(id: number): void {
-  run('DELETE FROM tasks WHERE id=?', [id])
+/* ---------- 업무의 단계 · 자료 · 묶음 (work.ts) ---------- */
+
+export function listSteps(taskId: number): TaskStep[] {
+  const r = work.openSteps(need(), taskId)
+  if (r.changed) persist()
+  return r.steps
 }
+export const stepCounts = (): StepCount[] => work.stepCounts(need())
+export const addSteps = (taskId: number, list: StepInput[], at?: number): TaskStep[] => edit((d) => work.addSteps(d, taskId, list, at))
+export const updateStep = (id: number, patch: StepPatch): TaskStep[] => edit((d) => work.updateStep(d, id, patch))
+export const removeStep = (id: number): TaskStep[] => edit((d) => work.removeStep(d, id))
+export const reorderSteps = (taskId: number, ids: number[]): TaskStep[] => edit((d) => work.reorderSteps(d, taskId, ids))
+export const workMeta = (taskId: number): WorkMeta => work.workMeta(need(), taskId)
+export const undoMerge = (taskId: number, keep: boolean): TaskStep[] => edit((d) => work.undoMerge(d, taskId, keep))
+
+export const listFiles = (taskId: number): TaskFile[] => work.listFiles(need(), taskId)
+export const addFile = (f: Omit<TaskFile, 'id' | 'added_at'>): TaskFile[] => edit((d) => work.addFile(d, f))
+export const removeFile = (id: number): void => edit((d) => work.removeFile(d, id))
+export const filePath = (id: number): string => work.filePath(need(), id)
+
+export function loadBundles(): { renames: TopicRenames; pins: TopicPins; orphans: work.Orphan[] } {
+  const { changed, ...r } = work.loadBundles(need())
+  if (changed) persist()
+  return r
+}
+export const pinTasks = (ids: number[], name: string): void => edit((d) => work.pinTasks(d, ids, name))
+export const renameBundle = (from: string, to: string): void => edit((d) => work.renameBundle(d, from, to))
+export const attachContent = (from: string, to: string): void => edit((d) => work.moveContent(d, from, to))
+export const removeBundle = (name: string): number => edit((d) => work.removeBundle(d, name))
 
 /* ---------- 공지 ---------- */
 
@@ -468,6 +535,7 @@ export function addDoc(d: DocInput): number {
 export function deleteDoc(id: number): void {
   run('DELETE FROM documents WHERE id=?', [id])
   run('UPDATE tasks SET document_id=0 WHERE document_id=?', [id])
+  edit(work.purge)
 }
 
 export function docCount(): number {
@@ -842,10 +910,11 @@ export function searchAll(query: string, limit = 60): SearchHit[] {
   if (!terms.length) return []
 
   const hits: SearchHit[] = []
+  const notes = work.stepNotes(need())
 
   for (const t of listTasks()) {
     const title = t.title ?? ''
-    const body = `${t.draft_full ?? ''}\n${t.key_points ?? ''}\n${t.workflow ?? ''}`
+    const body = `${t.draft_full ?? ''}\n${t.key_points ?? ''}\n${t.workflow ?? ''}${notes.get(t.id) ?? ''}`
     const hay = `${title}\n${body}`.toLowerCase()
     if (!terms.every((term) => hay.includes(term))) continue
 
@@ -924,7 +993,7 @@ export function searchAll(query: string, limit = 60): SearchHit[] {
       kind: 'memo',
       id: m.id,
       title: title || body.split('\n')[0].slice(0, 60) || '(내용 없음)',
-      subtitle: `${m.kind === 'flow' ? '자유 워크플로우' : '자유 메모'} · ${(m.updated_at ?? '').slice(0, 10)}`,
+      subtitle: `${m.kind === 'flow' ? '자유 흐름도' : '자유 메모'} · ${(m.updated_at ?? '').slice(0, 10)}`,
       filename: '',
       date: (m.updated_at ?? '').slice(0, 10),
       score,
@@ -1100,8 +1169,8 @@ export function autoAssignYears(): { docs: number; tasks: number } {
 /**
  * 한 학년도의 자료를 지운다.
  *
- * **남기는 것**: 워크플로우 · 흐름도 · 예시와 서식 · 직접 만든 문서 서식 ·
- * 주제 이름표 · 업무 상세 가이드 · 설정. 이런 것은 해가 바뀌어도 그대로
+ * **남기는 것**: 묶음의 흐름도 · 예시와 서식 · 직접 만든 문서 서식 ·
+ * 묶음 이름표 · 설정. (업무를 지우면 그 업무의 단계 · 요령도 함께 지워진다) 이런 것은 해가 바뀌어도 그대로
  * 쓰이는 자산이라, 학년도와 상관없이 두어야 한다.
  *
  * 지우기 전에 반드시 백업을 남긴다. 잘못 눌러도 되돌릴 수 있어야 한다.
@@ -1141,6 +1210,8 @@ export function cleanupYear(plan: CleanupPlan): CleanupResult {
       ])
       counted.events = need().getRowsModified()
     }
+    // 지운 업무의 단계 · 자료도 함께
+    edit(work.purge)
   })
 
   const parts: string[] = []
@@ -1154,7 +1225,7 @@ export function cleanupYear(plan: CleanupPlan): CleanupResult {
     ...counted,
     backup,
     message: parts.length
-      ? `${label} ${parts.join(' · ')}을 지웠습니다. 워크플로우·서식·가이드는 그대로 남았습니다.`
+      ? `${label} ${parts.join(' · ')}을 지웠습니다. 흐름도·서식은 그대로 남았습니다.`
       : `${label}에는 지울 것이 없었습니다.`
   }
 }
@@ -1184,6 +1255,7 @@ export async function exportTo(targetPath: string, includePersonal = false): Pro
   copy.run("DELETE FROM settings WHERE substr(key, 1, 7) = 'seteuk_'")
   // 상담 기록(counsel_<학년도> · counsel_meta)도 학생 개인정보라 넘기지 않는다. 이 PC 의 백업에는 DB 통째라 들어 있다.
   copy.run("DELETE FROM settings WHERE substr(key, 1, 8) = 'counsel_'")
+  work.markHandover(copy)
   // 지운 줄은 파일의 빈 쪽에 글자가 그대로 남는다. 다시 짜서 지운 것이 파일에 남지 않게 한다.
   copy.run('VACUUM')
   fs.writeFileSync(targetPath, Buffer.from(copy.export()))
@@ -1195,7 +1267,9 @@ export async function exportTo(targetPath: string, includePersonal = false): Pro
  * 덮어쓰기 전에 현재 상태를 backups 폴더에 자동 보관한다.
  */
 export async function importFrom(
-  sourcePath: string
+  sourcePath: string,
+  /** 내가 쓰던 자료를 옮겨 오는 것 — 완료 표시와 날짜를 그대로 둔다 */
+  mine = false
 ): Promise<{ tasks: number; notices: number; documents: number }> {
   const buf = fs.readFileSync(sourcePath)
   if (!SQL) SQL = await initSqlJs({ wasmBinary: loadWasm() })
@@ -1207,10 +1281,16 @@ export async function importFrom(
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
   fs.writeFileSync(path.join(backupDir(), `자동백업_${stamp}.db`), Buffer.from(need().export()))
 
+  // 받은 파일을 다 맞춰 본 뒤에 바꾼다 — 도중에 잘못되면 지금 자료가 그대로 남는다
+  migrate(incoming)
+  seedIfEmpty(incoming)
+  if (!work.isMigrated(incoming)) work.migrateWork(incoming)
+  if (mine) work.clearHandover(incoming)
+  else work.startHandover(incoming, true)
+  openWork(incoming, '')
+  work.dropPaths(incoming)
   db?.close()
   db = incoming
-  migrate(db)
-  seedIfEmpty(db)
   writeNow()
 
   const t = db.exec('SELECT COUNT(*) FROM tasks')
@@ -1284,7 +1364,8 @@ const KINDS: [string, string][] = [
   ['자동백업_', '불러오기 전'],
   ['초기화전_', '초기화 전'],
   ['정리전_', '정리 전'],
-  ['되돌리기전_', '되돌리기 전']
+  ['되돌리기전_', '되돌리기 전'],
+  [MOVE_PREFIX, '단계로 바꾸기 전']
 ]
 
 export function listBackups(): BackupEntry[] {
@@ -1318,10 +1399,11 @@ export async function restoreBackup(name: string): Promise<{ ok: boolean; messag
   }
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
   fs.writeFileSync(path.join(backupDir(), `되돌리기전_${stamp}.db`), Buffer.from(need().export()))
+  migrate(incoming)
+  seedIfEmpty(incoming)
+  openWork(incoming, '')
   db?.close()
   db = incoming
-  migrate(db)
-  seedIfEmpty(db)
   writeNow()
   return { ok: true, message: `${base} 의 상태로 되돌렸습니다. 되돌리기 전 상태는 백업 폴더에 '되돌리기전_' 으로 남겼습니다.` }
 }
@@ -1335,6 +1417,7 @@ export function clearAll(): void {
   need().run('DELETE FROM journal')
   need().run('DELETE FROM events')
   need().run('DELETE FROM memos')
+  work.purge(need())
   seedIfEmpty(need())
   writeNow()
 }

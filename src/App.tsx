@@ -27,7 +27,7 @@ import { newChat, useChats } from './lib/chatStore'
 import { useToast } from './lib/toast'
 import { PaneActive } from './lib/pane'
 import { parentOf } from './lib/navTree'
-import { loadTopicData } from './lib/topicStore'
+import { requestRoadmap } from './lib/roadmapNav'
 import { closeWorkTab, isTaskPage, openWorkTab, useWorkTabs, TASKS } from './lib/workTabs'
 import { useSetupEpoch, useSetupView } from './lib/setup'
 import SetupCard from './components/SetupCard'
@@ -40,8 +40,6 @@ import WorkTabBar from './components/WorkTabBar'
  * 켠 뒤 한가할 때 자주 쓰는 것부터 미리 받아 두어, 처음 열 때도 기다리지 않게 한다.
  */
 const FirstRun = lazy(() => import('./pages/FirstRun'))
-const Workflows = lazy(() => import('./pages/Workflows'))
-const Guide = lazy(() => import('./pages/Guide'))
 const Learn = lazy(() => import('./pages/Learn'))
 const Chat = lazy(() => import('./pages/Chat'))
 const Committee = lazy(() => import('./pages/Committee'))
@@ -87,6 +85,7 @@ export type PageId =
   | '달력'
   | '시간표'
   | '로드맵'
+  /** 3.9.6~ '워크플로우' · '가이드' 는 업무 화면('로드맵') 안으로 — 이 이름으로 와도 그 화면이 열린다(nav.ts pageOf) */
   | '워크플로우'
   | '가이드'
   | '도움자료'
@@ -180,6 +179,9 @@ function Shell(): JSX.Element {
   // 작업 화면이면 아래에 작업 탭이 생긴다 (3.9.0~)
   const setPage = useCallback((p: PageId): void => {
     const to = pageOf(p)
+    // 옛 메뉴로 왔으면 어디로 옮겼는지 한 번 알린다
+    if (p === '워크플로우') requestRoadmap({ view: '흐름도', note: '[워크플로우] 메뉴는 [업무] 화면의 흐름도 보기로 옮겼습니다. 그려 둔 것은 모두 그대로 있습니다.' })
+    if (p === '가이드') requestRoadmap({ view: '업무', note: '[업무 가이드] 에 적어 둔 요령과 본문은 업무마다 들어 있습니다. 업무를 누르면 아래 [내 요령] 에서 보고 고칩니다.' })
     const r = openWorkTab(to, (x) => busyRef.current(x))
     // 탭이 여덟을 넘으면 오래 안 쓴 것부터 닫는데, 조용히 사라지면 작업을 잃은 줄 알므로 알린다
     if (r.dropped.length) toastRef.current(`열어 둔 작업이 많아 오래 안 쓴 「${r.dropped.map((d) => TASKS[d]?.label ?? d).join('」 「')}」 탭을 닫았습니다.`, 'ok')
@@ -195,6 +197,8 @@ function Shell(): JSX.Element {
   }, [])
   /** 한 칸 위(윗자리)로 — 방금 있던 곳이 아니라 화면 구조의 위 (lib/navTree.ts) */
   const goUp = useCallback((): void => {
+    // 화면 안에서 한 단계 들어가 있으면(업무 하나를 펼침) 그 화면이 먼저 받아 한 칸 나온다
+    if (!window.dispatchEvent(new Event('wd:back', { cancelable: true }))) return
     setPageRaw((cur) => parentOf(cur) ?? cur)
   }, [])
   /** 작업 탭 닫기 — 뒤에 살려 둔 화면이 사라지니 한 번 묻는다. 지금 보는 탭이면 윗자리로 */
@@ -233,8 +237,6 @@ function Shell(): JSX.Element {
     ])
     setJobTitle(job)
     setSchoolName(school)
-    // 흐름도를 저장해 둔 주제를 먼저 붙들어 둔다 — 로드맵을 열기 전에 업무가 늘어도 어긋나지 않게
-    void loadTopicData().catch(() => undefined)
   }, [])
 
   useEffect(() => {
@@ -460,8 +462,6 @@ function Shell(): JSX.Element {
       {id === '달력' && <CalendarPage onGo={setPage} />}
       {id === '시간표' && <Timetable onGo={setPage} />}
       {id === '로드맵' && <Roadmap onGo={setPage} />}
-      {id === '워크플로우' && <Workflows onGo={setPage} />}
-      {id === '가이드' && <Guide />}
       {id === '도움자료' && <HelpDocs onGo={setPage} />}
       {id === '검색' && <Search jobTitle={jobTitle} onGo={setPage} />}
       {id === '도우미' && <Chat jobTitle={jobTitle} onGo={setPage} />}

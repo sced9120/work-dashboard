@@ -20,9 +20,13 @@ interface Props {
   onSave: (value: TaskInput) => Promise<void> | void
   onCancel?: () => void
   saveLabel?: string
+  /** 이름 · 시기만 고친다 (단계 · 요령 · 본문은 업무 화면에서 바로 고친다) */
+  head?: boolean
+  /** 고를 수 있는 업무 묶음 — 주면 묶음 칸을 보인다 */
+  bundles?: string[]
 }
 
-export default function TaskForm({ task, onSave, onCancel, saveLabel }: Props): JSX.Element {
+export default function TaskForm({ task, onSave, onCancel, saveLabel, head, bundles }: Props): JSX.Element {
   const [value, setValue] = useState<TaskInput>(BLANK)
   const [busy, setBusy] = useState(false)
 
@@ -68,7 +72,7 @@ export default function TaskForm({ task, onSave, onCancel, saveLabel }: Props): 
             onChange={(e) => set({ task_date_display: e.target.value })}
             placeholder="예: 3월 1주, 수시"
           />
-          <div className="hint">“○월 ○주” 형식으로 적으면 로드맵에서 자동 정렬됩니다.</div>
+          <div className="hint">“○월 ○주” 형식으로 적으면 학사 일정 차례로 저절로 늘어섭니다.</div>
         </div>
         <div className="field" style={{ flex: 1, minWidth: 160 }}>
           <label>원본 날짜 (선택)</label>
@@ -81,17 +85,38 @@ export default function TaskForm({ task, onSave, onCancel, saveLabel }: Props): 
         </div>
       </div>
 
+      {bundles && (
+        <div className="field">
+          <label>업무 묶음 (선택)</label>
+          <input
+            type="text"
+            list="task-bundles"
+            value={value.bundle ?? ''}
+            onChange={(e) => set({ bundle: e.target.value })}
+            placeholder="예: 방과후학교 — 비워 두면 제목을 보고 정합니다"
+          />
+          <datalist id="task-bundles">
+            {bundles.map((b) => (
+              <option key={b} value={b} />
+            ))}
+          </datalist>
+        </div>
+      )}
+
+      {!head && (
+        <>
       <div className="field">
-        <label>처리 절차</label>
+        <label>단계 (한 줄에 하나씩)</label>
         <textarea
           value={value.workflow}
           onChange={(e) => set({ workflow: e.target.value })}
-          placeholder={'1. 공문 접수\n2. 기안 작성\n3. 결재 후 회신'}
+          placeholder={'공문 접수\n기안 작성\n결재 후 회신'}
         />
+        <div className="hint">비워 두고 등록한 뒤 기본 틀이나 작년 단계로 채울 수도 있습니다.</div>
       </div>
 
       <div className="field">
-        <label>핵심 유의사항</label>
+        <label>내 요령 · 유의사항</label>
         <textarea
           value={value.key_points}
           onChange={(e) => set({ key_points: e.target.value })}
@@ -109,6 +134,8 @@ export default function TaskForm({ task, onSave, onCancel, saveLabel }: Props): 
           style={{ minHeight: 160 }}
         />
       </div>
+        </>
+      )}
 
       <div className="row row-end">
         {onCancel && (

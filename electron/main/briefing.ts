@@ -44,7 +44,7 @@ function byTime(tasks: Task[]): Task[] {
   })
 }
 
-/** 그림으로 그린 워크플로우를 글로 편다 */
+/** 그림으로 그린 흐름도를 글로 편다 */
 function flowToText(wf: Workflow): string {
   if (!wf.nodes.length) return ''
   const name = new Map(wf.nodes.map((n) => [n.id, n.text.replace(/\s+/g, ' ').trim()]))
@@ -144,15 +144,17 @@ export function buildBriefing(input: BriefingInput): string {
     }
   }
 
-  /* ── 3. 업무별 워크플로우 ── */
+  /* ── 3. 업무별 흐름도 ── */
   out.push(heading(3, '업무별 진행 순서'))
-  const flows = db.settingsByPrefix('wf:')
+  // 묶음의 흐름도, 그리고 업무마다 손으로 고친 흐름도(wft:업무번호)
+  const titles = new Map(tasks.map((t) => [`wft:${t.id}`, t.title]))
+  const flows = [...db.settingsByPrefix('wf:'), ...db.settingsByPrefix('wft:').filter((r) => r.value && titles.has(r.key))]
   const notes = db.settingsByPrefix('flow:')
   if (!flows.length && !notes.length) {
-    out.push('\n(정리해 둔 흐름도가 없습니다. [업무 워크플로우]에서 그려 두면 여기 실립니다.)')
+    out.push('\n(정리해 둔 흐름도가 없습니다. [내 업무]에서 그려 두면 여기 실립니다.)')
   }
   for (const row of flows) {
-    const topic = row.key.slice(3)
+    const topic = titles.get(row.key) ?? row.key.slice(3)
     let text = ''
     try {
       text = flowToText(JSON.parse(row.value) as Workflow)

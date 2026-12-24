@@ -842,7 +842,7 @@ export default function Calendar({
             <span className="badge badge-accent">{monthTasks.length}건</span>
           </div>
           <p className="hint" style={{ marginTop: 0 }}>
-            로드맵의 업무는 “{cursor.month}월 1주” 처럼 주 단위라 날짜 칸에 올리지 않고 여기 모아
+            [내 업무] 의 업무는 “{cursor.month}월 1주” 처럼 주 단위라 날짜 칸에 올리지 않고 여기 모아
             보여 줍니다. 날짜가 정해지면 위에서 일정으로 넣어 두세요.
           </p>
           <div className="cal-tasklist">

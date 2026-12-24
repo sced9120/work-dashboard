@@ -711,7 +711,7 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
                     달력에서 보기
                   </button>
                   <button className="btn btn-sm" onClick={() => onGo('로드맵')}>
-                    로드맵에서 보기
+                    업무에서 보기
                   </button>
                 </div>
               )

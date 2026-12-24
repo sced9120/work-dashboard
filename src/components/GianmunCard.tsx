@@ -10,13 +10,15 @@ interface Props {
   /** 화면에 보일 공문 이름 */
   docName?: string
   onClose?: () => void
+  /** 한글 파일로 저장한 뒤 — 저장한 자리 */
+  onSaved?: (path: string) => void
 }
 
 /**
  * 받은 공문으로 기안문 쓰기 — 보관된 공문 한 건을 근거로 AI 가 기안문 초안을 쓴다.
  * 공문 속 이름 · 연락처는 가린 채 보낸다.
  */
-export default function GianmunCard({ docId, docName, onClose }: Props): JSX.Element {
+export default function GianmunCard({ docId, docName, onClose, onSaved }: Props): JSX.Element {
   const toast = useToast()
   const [kind, setKind] = useState<GianmunKindId>('reply')
   const [ref, setRef] = useState<GianmunRef>(EMPTY_REF)
@@ -64,6 +66,7 @@ export default function GianmunCard({ docId, docName, onClose }: Props): JSX.Ele
     const r = await window.api.gianmun.save({ name, text })
     if (r.ok && r.path) {
       setSavedPath(r.path)
+      onSaved?.(r.path)
       toast(r.message, 'ok')
     } else if (r.message !== '저장을 취소했습니다.') {
       toast(r.message, 'err')

@@ -4820,3 +4820,382 @@ select.shelf-link {
 .orphan-flows {
   margin-bottom: 10px;
 }
+
+/* ---------- 업무 화면 (3.9.6~) — 묶음별 목록 · 업무 하나 · 단계 ---------- */
+
+.moved-note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.moved-note > span {
+  flex: 1;
+}
+
+.work-tools {
+  margin-bottom: 14px;
+}
+.work-tools select {
+  width: auto;
+}
+.work-search {
+  flex: 1;
+  min-width: 200px;
+}
+.work-done {
+  gap: 6px;
+  cursor: pointer;
+}
+.work-done input,
+.work-row > input,
+.step-check {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  accent-color: var(--accent);
+}
+.work-add {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.work-group {
+  margin-bottom: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.work-group-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-right: 14px;
+  background: var(--surface-2);
+}
+.work-group-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 13px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.work-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.work-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 14px;
+  border-top: 1px solid var(--border);
+}
+.work-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px 9px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.work-row:hover {
+  background: var(--surface-2);
+}
+.work-when {
+  flex: none;
+  width: 76px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.work-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.work-next {
+  display: block;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+.work-n {
+  flex: none;
+  min-width: 34px;
+  text-align: right;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.task-view > .card,
+.task-view > .note,
+.task-view > .gianmun-card {
+  margin-top: 0;
+  margin-bottom: 14px;
+}
+.task-back {
+  display: inline-block;
+  margin-bottom: 10px;
+}
+.task-path {
+  font-size: 13px;
+}
+.task-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 2px 0 4px;
+}
+.task-title-row h2 {
+  margin: 0;
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+.task-facts {
+  gap: 5px;
+}
+.task-bar {
+  height: 5px;
+  margin-top: 10px;
+  border-radius: 99px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.task-bar > div {
+  height: 100%;
+  background: var(--accent);
+}
+.task-acts {
+  margin-top: 14px;
+  gap: 6px;
+}
+.task-edit {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.task-alldone {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.step-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.step-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 2px;
+  border-bottom: 1px solid var(--border);
+}
+.step-main {
+  flex: 1;
+  min-width: 0;
+}
+.step-title {
+  display: block;
+  width: 100%;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+.step-title:hover {
+  background: var(--surface-2);
+}
+.step-edit {
+  padding: 2px 4px;
+}
+.step-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-left: 4px;
+  font-size: 12.5px;
+}
+.step-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.step-note-edit {
+  max-width: 340px;
+  padding: 2px 6px;
+}
+.step-ref {
+  display: inline-flex;
+  gap: 6px;
+  color: var(--muted);
+}
+.step-date {
+  width: 138px;
+  flex: none;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+}
+.step-tools .icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.step-tools {
+  display: flex;
+  flex: none;
+}
+.step-tools .icon-btn,
+.task-files .icon-btn {
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.step-tools .icon-btn:hover:not(:disabled),
+.task-files .icon-btn:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.step-tools .icon-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.step-gone {
+  padding: 8px 4px 0;
+  color: var(--muted);
+}
+.step-add {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.step-add input {
+  flex: 1;
+}
+.step-start {
+  margin-top: 18px;
+}
+.step-start p {
+  margin: 2px 0 8px;
+}
+.step-starts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 8px;
+}
+.step-tpl {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.step-tpl:hover {
+  border-color: var(--accent);
+}
+.step-tpl.past {
+  background: var(--accent-soft);
+}
+.step-tpl span {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.task-view details {
+  margin-top: 12px;
+}
+.task-view summary {
+  cursor: pointer;
+}
+.task-files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.task-files li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+}
+.task-files .link {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.task-pick {
+  margin-bottom: 10px;
+}
+.task-pick .topic-pick {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+.task-points {
+  min-height: 90px;
+}
+.task-body {
+  min-height: 260px;
+  margin-top: 8px;
+}
+.past-task + .past-task {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.past-task ol {
+  margin: 6px 0;
+  padding-left: 22px;
+}
+.past-points {
+  color: var(--muted);
+  white-space: pre-wrap;
+}

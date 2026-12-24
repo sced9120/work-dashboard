@@ -27,7 +27,7 @@ const call = (ch, ...args) => handlers.get(ch)({}, ...args)
 
   console.log('\n2. 통합 검색')
   const hits = await call('search:run', '체험학습 담임')
-  ok(hits.some((h) => h.kind === 'memo' && h.id === b && h.subtitle.startsWith('자유 워크플로우')), '워크플로우 상자 글자로 찾음')
+  ok(hits.some((h) => h.kind === 'memo' && h.id === b && h.subtitle.startsWith('자유 흐름도')), '흐름도 상자 글자로 찾음')
   const h2 = await call('search:run', '상담')
   ok(h2.some((h) => h.kind === 'memo' && h.id === a && h.title === '학부모 상담 메모'), '제목 없는 메모는 첫 줄이 이름')
 

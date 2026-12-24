@@ -36,10 +36,10 @@ export const NAV: { section: string; items: NavItem[] }[] = [
   {
     section: '업무 살펴보기',
     items: [
-      { id: '로드맵', icon: 'bars', label: '연간 업무 로드맵' },
-      { id: '워크플로우', icon: 'flow', label: '업무 워크플로우' },
+      { id: '로드맵', icon: 'bars', label: '내 업무' },
+      { id: '워크플로우', icon: 'flow', label: '업무 흐름도' },
       { id: '검색', icon: 'search', label: '통합 검색' },
-      { id: '가이드', icon: 'guide', label: '업무 상세 가이드' },
+      { id: '가이드', icon: 'guide', label: '업무 가이드' },
       { id: '도움자료', icon: 'compass', label: '학교업무 도움자료' }
     ]
   },
@@ -76,9 +76,10 @@ export const NAV_GROUPS: { section: string; items: NavItem[] }[] = [
 
 /**
  * 합친 화면 — 옛 화면 이름으로 와도 합친 화면을 연다.
- * AI 문서 작업실은 3.8.6 에서 학교 문서 만들기(문서를 고르면 작업 화면)로 합쳤다.
+ * AI 문서 작업실은 3.8.6 에서 학교 문서 만들기(문서를 고르면 작업 화면)로,
+ * 워크플로우 · 업무 가이드는 3.9.6 에서 업무 화면(로드맵)으로 합쳤다. 메뉴는 한동안 남겨 옮긴 곳을 알린다(App.tsx setPage).
  */
-export const MERGED_PAGES: Partial<Record<PageId, PageId>> = { 문서작업실: '위원회' }
+export const MERGED_PAGES: Partial<Record<PageId, PageId>> = { 문서작업실: '위원회', 워크플로우: '로드맵', 가이드: '로드맵' }
 
 export function pageOf(id: PageId): PageId {
   return MERGED_PAGES[id] ?? id
@@ -120,9 +121,9 @@ export const TABS: TabDef[] = [
     id: 'work',
     label: '내 업무',
     subs: [
-      { page: '로드맵', label: '연간 업무' },
+      { page: '로드맵', label: '업무' },
       { page: '기한', label: '절차 기한' },
-      { page: '워크플로우', label: '워크플로우' },
+      { page: '워크플로우', label: '흐름도' },
       { page: '가이드', label: '업무 가이드' },
       { page: '도움자료', label: '도움자료' },
       { page: '데이터', label: '인수인계 · 백업' }
