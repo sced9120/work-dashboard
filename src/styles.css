@@ -4820,3 +4820,18 @@ select.shelf-link {
   font-size: 12px;
   color: var(--muted);
 }
+
+/* ---------- 문서로 업무 만들기 — 확인 화면의 절차 칸 ---------- */
+.draft-steps {
+  display: block;
+  margin-top: 8px;
+}
+
+.draft-steps textarea {
+  margin-top: 4px;
+}
+
+/* ---------- 업무와 떨어진 흐름도 ---------- */
+.orphan-flows {
+  margin-bottom: 10px;
+}

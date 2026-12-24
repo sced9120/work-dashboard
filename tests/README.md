@@ -21,6 +21,7 @@ node tests/t_modellist.cjs                         # 모델 목록 거르기 · 
 node -r ./tests/hook.cjs ./tests/run_batch.cjs     # 폴더 일괄 분석 (학생별 정리 · 세특 · 채점)
 node -r ./tests/hook.cjs ./tests/run_chat.cjs      # 업무 도우미 · 일반 대화 · 대화 보관
 node tests/t_privacy_force.cjs                     # 가명처리 — '하므로' 같은 이음꼴은 이름 아님 · 진짜 이름(하은 · 이하늘 · 정하영)은 그대로 · 남은 실명은 낱말 속이라도 가림 (빌드 없이)
+node tests/t_topics.cjs                            # 흐름도를 저장해 둔 주제 붙들기 · 떨어진 그림 되살리기 · 자동 배치의 절차 (빌드 없이)
 node tests/t_steps.cjs                             # 과정 줄 — 같은 일은 그 자리에서 · 새 일이 오면 앞 일은 끝 · 접은 줄 말 (빌드 없이)
 node -r ./tests/hook.cjs ./tests/run_chatsteps.cjs # 과정 줄(ai:chatStep) · 가명처리가 덜 끝나도 멈추지 않고 가려 보냄(양식 카드 · 학교 문서) · 한글 저장 기본 .hwpx
 node -r ./tests/hook.cjs ./tests/run_catalog.cjs   # 도구 모음 목록 받기

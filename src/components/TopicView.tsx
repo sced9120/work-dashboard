@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DocFull, SearchHit, Task, Workflow } from '../../shared/types'
 import { BLANK_WORKFLOW } from '../../shared/types'
-import WorkflowEditor, { draftWorkflow } from './WorkflowEditor'
+import OrphanFlows from './OrphanFlows'
+import WorkflowEditor from './WorkflowEditor'
 import { useConfirm } from '../lib/confirm'
 import { useToast } from '../lib/toast'
 import {
@@ -11,6 +12,9 @@ import {
   type TopicPins,
   type TopicRenames
 } from '../lib/topics'
+import { flowKey, hideKey, moveTopicContent, parseIds, wfKey, type Orphan } from '../lib/topicStore'
+import { SAVE_LABEL, useWorkflowSave } from '../lib/useWorkflowSave'
+import { parseWorkflow, stepsOf } from '../lib/workflow'
 import type { GroupSeed } from '../pages/Roadmap'
 import { monthOf, schoolOrder, todayStr, weekOf } from '../lib/util'
 import GianmunCard from './GianmunCard'
@@ -23,6 +27,10 @@ interface Props {
   renames: TopicRenames
   /** 사람이 손으로 넣어 둔 주제 (업무 id → 주제 이름) */
   pins: TopicPins
+  /** 어느 주제에도 붙어 있지 않은 흐름도 */
+  orphans: Orphan[]
+  /** 방금 등록해 넘어온 업무 */
+  fresh: number[]
   /**
    * 이름을 바꿀 때. autoName 은 프로그램이 붙인 원래 이름, oldName 은
    * 지금 보이는 이름. 손으로 넣은 업무는 oldName 으로 기억되어 있다.
@@ -37,45 +45,6 @@ interface Props {
   onOpenTask: (t: Task) => void
   /** 주제를 통째로 지운 뒤 목록을 다시 읽게 한다 */
   onChanged: () => Promise<void>
-}
-
-/** 흐름도는 DB 설정에 담아 인수인계 파일과 함께 넘어가게 한다. */
-function flowKey(topic: string): string {
-  return `flow:${topic}`
-}
-
-/** 그림 워크플로우도 같은 방식으로 담는다. 값은 JSON. */
-function wfKey(topic: string): string {
-  return `wf:${topic}`
-}
-
-/**
- * 이 주제의 [관련 공문] 에서 숨긴 공문 id. 값은 JSON 배열.
- *
- * 관련 공문은 주제 이름으로 찾아 온 것이라 엉뚱한 것이 섞인다.
- * 원문을 지우지는 않고 이 주제에서만 안 보이게 한다.
- */
-function hideKey(topic: string): string {
-  return `dochide:${topic}`
-}
-
-function parseIds(raw: string): number[] {
-  try {
-    const v = JSON.parse(raw) as unknown
-    return Array.isArray(v) ? v.filter((x): x is number => typeof x === 'number') : []
-  } catch {
-    return []
-  }
-}
-
-function parseWorkflow(raw: string): Workflow {
-  try {
-    const v = JSON.parse(raw) as Workflow
-    if (!v || !Array.isArray(v.nodes) || !Array.isArray(v.edges)) return BLANK_WORKFLOW
-    return v
-  } catch {
-    return BLANK_WORKFLOW
-  }
 }
 
 /** 이 주제의 업무들로 흐름도 초안을 짠다. AI 없이 있는 자료만 쓴다. */
@@ -99,11 +68,7 @@ function draftFlow(topic: string, list: Task[]): string {
     lines.push(`- ${t.title}`)
 
     // 절차가 적혀 있으면 한 단계씩 들여 붙인다
-    const steps = (t.workflow || '')
-      .split(/\r?\n/)
-      .map((s) => s.replace(/^[\s·\-*\d.)]+/, '').trim())
-      .filter(Boolean)
-    for (const s of steps.slice(0, 6)) lines.push(`    · ${s}`)
+    for (const s of stepsOf(t.workflow).slice(0, 6)) lines.push(`    · ${s}`)
 
     if (t.key_points?.trim()) {
       lines.push(`    ${t.key_points.trim().split(/\r?\n/)[0]}`)
@@ -122,6 +87,8 @@ export default function TopicView({
   initial,
   renames,
   pins,
+  orphans,
+  fresh,
   onRename,
   onPin,
   seed,
@@ -169,7 +136,28 @@ export default function TopicView({
   /** 그림 워크플로우 */
   const [wf, setWf] = useState<Workflow>(BLANK_WORKFLOW)
   const [wfOpen, setWfOpen] = useState(false)
-  const [wfDirty, setWfDirty] = useState(false)
+  /** 열었을 때의 그림 — [되돌리기] 가 돌아갈 자리 */
+  const [wfFirst, setWfFirst] = useState<Workflow>(BLANK_WORKFLOW)
+
+  /** 미뤄 둔 저장이 늘 지금의 주제 · 업무를 보게 하는 그릇 */
+  const live = useRef({ topics, onPin })
+  live.current = { topics, onPin }
+
+  /** 저장해 둔 것이 있는 주제는 업무를 붙들어, 비슷한 업무가 늘어도 이름이 바뀌지 않게 한다 */
+  const holdTopic = useCallback(async (name: string): Promise<void> => {
+    const t = live.current.topics.find((x) => x.name === name)
+    if (t) await live.current.onPin(t.tasks.map((x) => x.id), name)
+  }, [])
+
+  const wfSave = useWorkflowSave(async (name, next) => {
+    // 빈 그림은 값을 지워 둔다. 그래야 "아직 안 그림" 과 구분된다.
+    const has = next.nodes.length > 0
+    await Promise.all([
+      window.api.setting.set(wfKey(name), has ? JSON.stringify(next) : ''),
+      has ? holdTopic(name) : undefined
+    ])
+  })
+  const { flush: flushWf, drop: dropWf } = wfSave
 
   /** 이름 바꾸는 중이면 그 값 */
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -212,19 +200,26 @@ export default function TopicView({
     }
   }, [])
 
+  /** 주제를 빨리 바꿔도 늦게 온 답이 지금 주제의 그림을 덮지 않게 */
+  const loadSeq = useRef(0)
   const loadFlow = useCallback(async (topic: string) => {
+    const seq = ++loadSeq.current
+    // 고치던 그림이 있으면 먼저 저장하고 읽는다
+    await flushWf()
     const [text, raw, rawHide] = await Promise.all([
       window.api.setting.get(flowKey(topic), ''),
       window.api.setting.get(wfKey(topic), ''),
       window.api.setting.get(hideKey(topic), '')
     ])
+    if (seq !== loadSeq.current) return
+    const drawn = parseWorkflow(raw)
     setFlow(text)
-    setWf(parseWorkflow(raw))
+    setWf(drawn)
+    setWfFirst(drawn)
     setHidden(parseIds(rawHide))
     setShowHidden(false)
-    setWfDirty(false)
     setEditing(false)
-  }, [])
+  }, [flushWf])
 
   useEffect(() => {
     if (!picked) return
@@ -237,27 +232,29 @@ export default function TopicView({
   const saveFlow = async (): Promise<void> => {
     if (!picked) return
     await window.api.setting.set(flowKey(picked), flow)
+    if (flow.trim()) await holdTopic(picked)
     setEditing(false)
     toast('흐름도를 저장했습니다. 인수인계 파일에 함께 넘어갑니다.', 'ok')
   }
 
-  const saveWf = async (): Promise<void> => {
+  const changeWf = (next: Workflow): void => {
     if (!picked) return
-    // 빈 그림은 값을 지워 둔다. 그래야 "아직 안 그림" 과 구분된다.
-    const has = wf.nodes.length > 0
-    await window.api.setting.set(wfKey(picked), has ? JSON.stringify(wf) : '')
-    setWfDirty(false)
-    toast(
-      has
-        ? '워크플로우를 저장했습니다. 인수인계 파일에 함께 넘어갑니다.'
-        : '워크플로우를 비웠습니다.',
-      'ok'
-    )
+    setWf(next)
+    wfSave.change(picked, next)
   }
 
-  const changeWf = (next: Workflow): void => {
-    setWf(next)
-    setWfDirty(true)
+  const revertWf = async (): Promise<void> => {
+    if (!picked) return
+    const ok = await ask({
+      title: '이 주제를 열었을 때의 그림으로 되돌릴까요?',
+      body: '그 뒤에 고친 것은 사라집니다.',
+      okText: '되돌리기',
+      danger: true
+    })
+    if (!ok) return
+    setWf(wfFirst)
+    wfSave.change(picked, wfFirst)
+    await flushWf()
   }
 
   /**
@@ -274,16 +271,12 @@ export default function TopicView({
     }
 
     // 글 흐름도, 그림 워크플로우, 숨긴 공문을 모두 새 이름으로 옮긴다
-    for (const key of [flowKey, wfKey, hideKey]) {
-      const old = await window.api.setting.get(key(current.name), '')
-      if (!old) continue
-      const already = await window.api.setting.get(key(next), '')
-      // 합치는 경우 이미 있는 것을 덮지 않는다
-      if (!already) await window.api.setting.set(key(next), old)
-      await window.api.setting.set(key(current.name), '')
-    }
+    // 합치는 경우 이미 있는 것을 덮지 않고 이어 붙인다
+    await flushWf()
+    await moveTopicContent(current.name, next)
 
     await onRename(current.autoName, current.name, next)
+    await onChanged()
     setPicked(next)
     setRenaming(null)
     toast(`'${next}' 로 바꿨습니다.`, 'ok')
@@ -340,10 +333,11 @@ export default function TopicView({
     for (const t of current.tasks) await window.api.tasks.remove(t.id)
 
     // 이 주제에 붙여 둔 흐름도·워크플로우·숨긴 목록·이름표도 함께 치운다
+    dropWf()
     await window.api.setting.set(flowKey(current.name), '')
     await window.api.setting.set(wfKey(current.name), '')
     await window.api.setting.set(hideKey(current.name), '')
-    if (renames[current.autoName]) await onRename(current.autoName, current.name, '')
+    await onRename(current.autoName, current.name, '')
 
     setPicked(null)
     await onChanged()
@@ -354,6 +348,8 @@ export default function TopicView({
   const moveTask = async (t: Task, to: string): Promise<void> => {
     if (!to) return
     await onPin([t.id], to)
+    // 빈 주제가 되면 거기 그려 둔 것이 떨어져 나오므로 다시 읽는다
+    await onChanged()
     toast(
       to === UNSORTED ? `'${t.title}' 을(를) 이 주제에서 뺐습니다.` : `'${to}' 로 옮겼습니다.`,
       'ok'
@@ -363,6 +359,7 @@ export default function TopicView({
   /** 손으로 넣은 것을 풀어 제목대로 자동 묶음에 돌려보낸다 */
   const unpinTask = async (t: Task): Promise<void> => {
     await onPin([t.id], '')
+    await onChanged()
     toast('자동으로 묶이게 되돌렸습니다.', 'ok')
   }
 
@@ -371,6 +368,7 @@ export default function TopicView({
     const next = [...new Set([...hidden, id])]
     setHidden(next)
     await window.api.setting.set(hideKey(current.name), JSON.stringify(next))
+    await holdTopic(current.name)
     toast('이 주제에서 숨겼습니다. 원문은 그대로 있습니다.', 'ok')
   }
 
@@ -405,6 +403,7 @@ export default function TopicView({
     }
     const merging = topics.some((t) => t.name === name)
     await onPin([...grouping.picked], name)
+    await onChanged()
     setGrouping(null)
     setQuery('')
     setPicked(name)
@@ -520,6 +519,17 @@ export default function TopicView({
           </button>
         </div>
 
+        <OrphanFlows
+          orphans={orphans}
+          topics={topics.map((t) => t.name)}
+          before={flushWf}
+          onAttached={async (to) => {
+            await onChanged()
+            setPicked(to)
+            await loadFlow(to)
+          }}
+        />
+
         {matched.length > 0 && (
           <div className="topic-found">
             <div className="small">
@@ -552,6 +562,11 @@ export default function TopicView({
                     onClick={() => setPicked(t.name)}
                   >
                     <span className="topic-item-name">{t.name}</span>
+                    {t.tasks.some((x) => fresh.includes(x.id)) && (
+                      <span className="badge badge-accent" title="방금 등록한 업무가 있습니다">
+                        새
+                      </span>
+                    )}
                     <span className="topic-item-n">
                       {done > 0 && <b>{done}/</b>}
                       {t.tasks.length}
@@ -663,8 +678,8 @@ export default function TopicView({
                   {wf.nodes.length === 0 && (
                     <div className="note note-info" style={{ marginBottom: 10 }}>
                       상자를 놓아 업무 흐름을 그립니다. <b>[업무로 자동 배치]</b> 를 누르면
-                      등록된 업무 {current.tasks.length}건을 시기 순으로 세워 첫 그림을 만들어
-                      줍니다. 거기서 옮기고 고치시면 됩니다.
+                      등록된 업무 {current.tasks.length}건을 시기 순으로 세우고, 업무에 적힌
+                      절차를 단계로 그려 줍니다. 거기서 옮기고 고치시면 됩니다.
                     </div>
                   )}
 
@@ -676,16 +691,25 @@ export default function TopicView({
                   />
 
                   <div className="row row-end" style={{ marginTop: 10 }}>
-                    {wfDirty && <span className="badge badge-warn">저장 안 된 변경</span>}
+                    <span className="muted small">
+                      {wfSave.state === 'saved' && wf === wfFirst
+                        ? '그리는 대로 저장됩니다. 인수인계 파일에 함께 넘어갑니다.'
+                        : SAVE_LABEL[wfSave.state]}
+                    </span>
                     <span className="spacer" />
                     <button
                       className="btn btn-sm"
-                      onClick={() => void loadFlow(current.name)}
-                      disabled={!wfDirty}
+                      title="이 주제를 열었을 때의 그림으로 돌아갑니다"
+                      onClick={() => void revertWf()}
+                      disabled={wf === wfFirst}
                     >
                       되돌리기
                     </button>
-                    <button className="btn btn-sm btn-primary" onClick={() => void saveWf()}>
+                    <button
+                      className="btn btn-sm btn-primary"
+                      onClick={() => void flushWf()}
+                      disabled={wfSave.state !== 'dirty'}
+                    >
                       저장
                     </button>
                   </div>
@@ -891,6 +915,11 @@ export default function TopicView({
                       >
                         {i.title}
                       </button>
+                      {fresh.includes(i.task!.id) && (
+                        <span className="badge badge-accent" style={{ marginLeft: 6 }}>
+                          방금 등록
+                        </span>
+                      )}
                       {i.task!.filename && (
                         <div className="item-meta">출처: {i.task!.filename}</div>
                       )}
@@ -932,8 +961,11 @@ export default function TopicView({
                           </button>
                         )}
                         {pins[String(i.task!.id)] && current.name !== UNSORTED && (
-                          <span className="badge" title="손으로 이 주제에 넣은 업무입니다">
-                            손으로 넣음
+                          <span
+                            className="badge"
+                            title="이 주제에 붙박인 업무입니다 (손으로 넣었거나, 흐름도를 저장해 둔 주제). 비슷한 업무가 늘어도 자리가 바뀌지 않습니다"
+                          >
+                            고정
                           </span>
                         )}
                       </div>

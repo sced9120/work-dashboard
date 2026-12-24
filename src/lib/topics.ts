@@ -220,6 +220,75 @@ export function groupByTopic(
   })
 }
 
+/* ---------- 저장해 둔 것이 있는 주제 붙들기 ---------- */
+
+/**
+ * 그림 · 흐름도 · 숨긴 공문은 주제 **이름**으로 저장돼 있는데, 자동 이름은 제목 낱말의
+ * 빈도로 매번 다시 정해져서 비슷한 업무를 더 넣으면 바뀐다. 이름이 바뀌면 저장해 둔 것이
+ * 사라진 것처럼 보인다. 그래서 저장해 둔 것(saved)이 있는 주제의 업무는 그 이름에 넣어 둔다.
+ *
+ * 이미 떨어져 나간 이름은 원래 업무가 뚜렷할 때만 되살린다. 저장한 것은 건드리지 않고
+ * 업무만 그 이름으로 돌려보낸다. 뚜렷하지 않으면 orphans 로 돌려주어 사람이 고르게 한다.
+ */
+export function settleTopics(
+  tasks: Task[],
+  renames: TopicRenames,
+  pins: TopicPins,
+  saved: string[]
+): { pins: TopicPins; orphans: string[]; changed: boolean } {
+  // 지워진 업무의 자리는 치운다. 남겨 두면 표가 끝없이 불어난다.
+  const alive = new Set(tasks.map((t) => String(t.id)))
+  const next: TopicPins = {}
+  for (const [id, name] of Object.entries(pins)) if (alive.has(id)) next[id] = name
+  let changed = Object.keys(next).length !== Object.keys(pins).length
+
+  const hold = (list: Task[], name: string): void => {
+    for (const t of list) {
+      if (next[String(t.id)] === name) continue
+      next[String(t.id)] = name
+      changed = true
+    }
+  }
+
+  // 1) 지금 제 주제에 붙어 있는 것은 그대로 붙든다
+  const topics = groupByTopic(tasks, renames, next)
+  const byName = new Map(topics.map((t) => [t.name, t]))
+  const lost: string[] = []
+  for (const name of saved) {
+    const t = byName.get(name)
+    if (t) hold(t.tasks, name)
+    else lost.push(name)
+  }
+
+  // 2) 떨어져 나간 이름마다, 그 이름이 제목에 든 업무를 찾는다
+  const topicOf = new Map<number, Topic>()
+  for (const t of topics) for (const x of t.tasks) topicOf.set(x.id, t)
+  const cands = new Map(tasks.map((t) => [t.id, candidates(tokenize(t.title ?? ''))]))
+  const claims = new Map<string, Task[]>()
+  const claimed = new Map<number, number>()
+  for (const name of lost) {
+    // 사람이 고쳐 붙인 이름이면 그 앞의 자동 이름으로도 찾는다
+    const names = [name, ...Object.keys(renames).filter((k) => renames[k] === name)]
+    const list = tasks.filter((t) => names.some((n) => cands.get(t.id)!.has(n) || t.title === n))
+    claims.set(name, list)
+    for (const t of list) claimed.set(t.id, (claimed.get(t.id) ?? 0) + 1)
+  }
+
+  const orphans: string[] = []
+  for (const name of lost) {
+    const list = claims.get(name)!
+    const homes = new Set(list.map((t) => topicOf.get(t.id)!))
+    const home = [...homes][0]
+    const sure =
+      homes.size === 1 && // 한 주제에 모여 있고
+      list.every((t) => !next[String(t.id)] && claimed.get(t.id) === 1) && // 사람이 넣었거나 다른 그림이 붙든 업무가 아니고
+      list.length * 2 >= home.tasks.length // 그 주제의 절반은 되어야 한다 (어쩌다 낱말만 겹친 한두 건이 아니게)
+    if (sure) hold(list, name)
+    else orphans.push(name)
+  }
+  return { pins: next, orphans, changed }
+}
+
 /* ---------- 업무분장표와 맞춰 보기 ---------- */
 
 /**

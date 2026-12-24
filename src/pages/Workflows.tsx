@@ -1,30 +1,24 @@
-import { useCallback, useEffect, useState } from 'react'
-import type { Memo, Task, Workflow } from '../../shared/types'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { Memo, Workflow } from '../../shared/types'
 import type { PageId } from '../App'
+import OrphanFlows from '../components/OrphanFlows'
 import WorkflowEditor from '../components/WorkflowEditor'
+import { useConfirm } from '../lib/confirm'
 import { flowOf, memoName, requestMemo } from '../lib/memos'
-import { useToast } from '../lib/toast'
 import { groupByTopic } from '../lib/topics'
+import { loadTopicData, wfKey, type TopicData } from '../lib/topicStore'
+import { SAVE_LABEL, useWorkflowSave } from '../lib/useWorkflowSave'
+import { parseWorkflow } from '../lib/workflow'
 
 interface Props {
   onGo: (p: PageId) => void
 }
 
-const WF_PREFIX = 'wf:'
+const WF_PREFIX = wfKey('')
 
 interface Item {
   topic: string
   wf: Workflow
-}
-
-function parseWorkflow(raw: string): Workflow | null {
-  try {
-    const v = JSON.parse(raw) as Workflow
-    if (!v || !Array.isArray(v.nodes) || !Array.isArray(v.edges) || !v.nodes.length) return null
-    return v
-  } catch {
-    return null
-  }
 }
 
 /**
@@ -34,33 +28,35 @@ function parseWorkflow(raw: string): Workflow | null {
  * 받은 사람이 "무엇이 그려져 있는지" 를 알 길이 없었다.
  */
 export default function Workflows({ onGo }: Props): JSX.Element {
-  const toast = useToast()
+  const ask = useConfirm()
   const [items, setItems] = useState<Item[]>([])
-  const [tasks, setTasks] = useState<Task[]>([])
+  const [data, setData] = useState<TopicData>({ tasks: [], renames: {}, pins: {}, orphans: [] })
   /** 자유 메모장의 자유 워크플로우 (업무 주제에 매이지 않은 것) */
   const [free, setFree] = useState<Memo[]>([])
   const [open, setOpen] = useState<string | null>(null)
-  const [draft, setDraft] = useState<Workflow | null>(null)
-  const [dirty, setDirty] = useState(false)
+  /** 펼쳤을 때의 그림 — [되돌리기] 가 돌아갈 자리 */
+  const first = useRef<Workflow | null>(null)
   const [loading, setLoading] = useState(true)
+
+  // 빈 그림은 값을 지워 둔다. 그래야 "아직 안 그림" 과 구분된다.
+  const saver = useWorkflowSave((topic, wf) =>
+    window.api.setting.set(WF_PREFIX + topic, wf.nodes.length ? JSON.stringify(wf) : '')
+  )
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const [rows, list, memos] = await Promise.all([
-        window.api.setting.byPrefix(WF_PREFIX),
-        window.api.tasks.list(),
-        window.api.memos.list()
-      ])
+      const [d, memos] = await Promise.all([loadTopicData(), window.api.memos.list()])
+      const rows = await window.api.setting.byPrefix(WF_PREFIX)
       setFree(memos.filter((m) => m.kind === 'flow'))
       const parsed: Item[] = []
       for (const r of rows) {
         const wf = parseWorkflow(r.value)
-        if (wf) parsed.push({ topic: r.key.slice(WF_PREFIX.length), wf })
+        if (wf.nodes.length) parsed.push({ topic: r.key.slice(WF_PREFIX.length), wf })
       }
       parsed.sort((a, b) => a.topic.localeCompare(b.topic, 'ko'))
       setItems(parsed)
-      setTasks(list)
+      setData(d)
     } finally {
       setLoading(false)
     }
@@ -72,17 +68,24 @@ export default function Workflows({ onGo }: Props): JSX.Element {
 
   const current = items.find((i) => i.topic === open) ?? null
 
-  const save = async (): Promise<void> => {
-    if (!open || !draft) return
-    await window.api.setting.set(WF_PREFIX + open, draft.nodes.length ? JSON.stringify(draft) : '')
-    setDirty(false)
-    await load()
-    toast('저장했습니다. 인수인계 파일에 함께 넘어갑니다.', 'ok')
+  /** [업무별] 과 같은 이름표 · 넣어 둔 표로 묶는다. 그래야 이름을 바꾼 주제의 업무도 찾는다. */
+  const topics = useMemo(() => groupByTopic(data.tasks, data.renames, data.pins), [data])
+
+  const change = (topic: string, wf: Workflow): void => {
+    setItems((prev) => prev.map((i) => (i.topic === topic ? { ...i, wf } : i)))
+    saver.change(topic, wf)
   }
 
-  const tasksOf = (topic: string): Task[] => {
-    const g = groupByTopic(tasks, {}).find((t) => t.name === topic)
-    return g?.tasks ?? []
+  const revert = async (topic: string): Promise<void> => {
+    const ok = await ask({
+      title: '펼쳤을 때의 그림으로 되돌릴까요?',
+      body: '그 뒤에 고친 것은 사라집니다.',
+      okText: '되돌리기',
+      danger: true
+    })
+    if (!ok || !first.current) return
+    change(topic, first.current)
+    await saver.flush()
   }
 
   return (
@@ -100,28 +103,45 @@ export default function Workflows({ onGo }: Props): JSX.Element {
       ) : items.length === 0 ? (
         <div className="empty">
           아직 그려 둔 워크플로우가 없습니다.
-          <div style={{ marginTop: 10 }}>
-            <button className="btn btn-sm btn-primary" onClick={() => onGo('로드맵')}>
-              [로드맵] → [업무별] 에서 그리러 가기
+          {data.tasks.length === 0 && (
+            <div className="small muted" style={{ marginTop: 6 }}>
+              먼저 공문을 올려 업무를 만들면, 그 업무의 절차로 그림을 그릴 수 있습니다.
+            </div>
+          )}
+          <div className="row" style={{ marginTop: 10, justifyContent: 'center' }}>
+            {data.tasks.length > 0 && (
+              <button className="btn btn-sm btn-primary" onClick={() => onGo('로드맵')}>
+                [로드맵] → [업무별] 에서 그리러 가기
+              </button>
+            )}
+            <button
+              className={`btn btn-sm ${data.tasks.length ? '' : 'btn-primary'}`}
+              onClick={() => onGo('학습')}
+            >
+              문서로 업무 만들기
             </button>
           </div>
         </div>
       ) : (
         <>
+          <OrphanFlows
+            orphans={data.orphans}
+            topics={topics.map((t) => t.name)}
+            before={saver.flush}
+            onAttached={async () => {
+              setOpen(null)
+              await load()
+            }}
+          />
           <div className="wfcards">
             {items.map((i) => (
               <button
                 key={i.topic}
                 className={`wfcard ${open === i.topic ? 'on' : ''}`}
                 onClick={() => {
-                  if (open === i.topic) {
-                    setOpen(null)
-                    setDraft(null)
-                    return
-                  }
-                  setOpen(i.topic)
-                  setDraft(i.wf)
-                  setDirty(false)
+                  void saver.flush()
+                  first.current = i.wf
+                  setOpen(open === i.topic ? null : i.topic)
                 }}
               >
                 <span className="wfcard-name">{i.topic}</span>
@@ -132,35 +152,38 @@ export default function Workflows({ onGo }: Props): JSX.Element {
             ))}
           </div>
 
-          {current && draft && (
+          {current && (
             <div className="card" style={{ marginTop: 14 }}>
               <div className="card-title">
                 <span>{current.topic}</span>
                 <span className="spacer" />
-                {dirty && <span className="badge badge-warn">저장 안 됨</span>}
+                <span className="muted small">
+                  {saver.state === 'saved' && current.wf === first.current
+                    ? '고치는 대로 저장됩니다'
+                    : SAVE_LABEL[saver.state]}
+                </span>
                 <button
                   className="btn btn-sm"
-                  onClick={() => {
-                    setDraft(current.wf)
-                    setDirty(false)
-                  }}
-                  disabled={!dirty}
+                  title="펼쳤을 때의 그림으로 돌아갑니다"
+                  onClick={() => void revert(current.topic)}
+                  disabled={current.wf === first.current}
                 >
                   되돌리기
                 </button>
-                <button className="btn btn-sm btn-primary" onClick={() => void save()}>
+                <button
+                  className="btn btn-sm btn-primary"
+                  onClick={() => void saver.flush()}
+                  disabled={saver.state !== 'dirty'}
+                >
                   저장
                 </button>
               </div>
 
               <WorkflowEditor
                 topic={current.topic}
-                value={draft}
-                onChange={(next) => {
-                  setDraft(next)
-                  setDirty(true)
-                }}
-                tasks={tasksOf(current.topic)}
+                value={current.wf}
+                onChange={(next) => change(current.topic, next)}
+                tasks={topics.find((t) => t.name === current.topic)?.tasks ?? []}
               />
             </div>
           )}

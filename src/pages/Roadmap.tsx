@@ -1,18 +1,20 @@
 import Icon from '../components/Icon'
 import type { IconName } from '../components/Icon'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Task, TaskInput } from '../../shared/types'
+import type { PageId } from '../App'
 import TaskForm from '../components/TaskForm'
 import RoadmapInfographic from '../components/RoadmapInfographic'
 import TopicView from '../components/TopicView'
 import { useToast } from '../lib/toast'
 import { monthLabel, monthOf, schoolOrder, sortTasks } from '../lib/util'
-import { parsePins, parseRenames, type TopicPins, type TopicRenames } from '../lib/topics'
+import { takeRoadmapTasks } from '../lib/roadmapNav'
+import { groupByTopic, type TopicPins, type TopicRenames } from '../lib/topics'
+import { loadTopicData, PIN_KEY, RENAME_KEY, type Orphan, type TopicData } from '../lib/topicStore'
 
-/** 주제 이름표는 DB 설정에 담아 인수인계 파일과 함께 넘어가게 한다. */
-const RENAME_KEY = 'topic_renames'
-/** 업무를 손으로 넣은 주제. 이것도 설정에 담겨 인수인계 파일에 함께 넘어간다. */
-const PIN_KEY = 'topic_pins'
+interface Props {
+  onGo: (p: PageId) => void
+}
 
 /** 목록에서 검색한 것을 한 주제로 묶으러 [업무별] 로 넘길 때 들고 가는 것 */
 export interface GroupSeed {
@@ -28,13 +30,19 @@ const VIEWS: { id: ViewMode; icon: IconName; hint: string }[] = [
   { id: '목록', icon: 'guide', hint: '업무 하나하나를 펼쳐 보고 고치는 곳' }
 ]
 
-export default function Roadmap(): JSX.Element {
+export default function Roadmap({ onGo }: Props): JSX.Element {
   const toast = useToast()
   const [tasks, setTasks] = useState<Task[]>([])
+  const [loaded, setLoaded] = useState(false)
   const [view, setView] = useState<ViewMode>('인포그래픽')
   const [topic, setTopic] = useState<string | null>(null)
   const [renames, setRenames] = useState<TopicRenames>({})
   const [pins, setPins] = useState<TopicPins>({})
+  /** 잇달아 고쳐도 앞의 것을 잃지 않게, 가장 최근 표를 따로 들고 있는다 */
+  const pinsRef = useRef<TopicPins>({})
+  const [orphans, setOrphans] = useState<Orphan[]>([])
+  /** 방금 등록해 넘어온 업무 */
+  const [fresh, setFresh] = useState<number[]>([])
   const [seed, setSeed] = useState<GroupSeed | null>(null)
   const [tab, setTab] = useState<number | 'all'>('all')
   const [openId, setOpenId] = useState<number | null>(null)
@@ -44,22 +52,19 @@ export default function Roadmap(): JSX.Element {
   /** 완료한 업무도 보기 — 처음엔 숨긴다 */
   const [showDone, setShowDone] = useState(false)
 
-  const load = useCallback(async () => {
-    const [list, raw, rawPins] = await Promise.all([
-      window.api.tasks.list(),
-      window.api.setting.get(RENAME_KEY, ''),
-      window.api.setting.get(PIN_KEY, '')
-    ])
-    setTasks(list)
-    setRenames(parseRenames(raw))
-    // 지워진 업무의 자리는 치운다. 남겨 두면 표가 끝없이 불어난다.
-    const alive = new Set(list.map((t) => String(t.id)))
-    const kept: TopicPins = {}
-    for (const [id, name] of Object.entries(parsePins(rawPins))) if (alive.has(id)) kept[id] = name
-    setPins(kept)
+  const load = useCallback(async (): Promise<TopicData> => {
+    const d = await loadTopicData()
+    pinsRef.current = d.pins
+    setTasks(d.tasks)
+    setRenames(d.renames)
+    setPins(d.pins)
+    setOrphans(d.orphans)
+    setLoaded(true)
+    return d
   }, [])
 
   const savePins = useCallback(async (next: TopicPins): Promise<void> => {
+    pinsRef.current = next
     setPins(next)
     await window.api.setting.set(PIN_KEY, JSON.stringify(next))
   }, [])
@@ -70,15 +75,17 @@ export default function Roadmap(): JSX.Element {
    */
   const pinTasks = useCallback(
     async (ids: number[], name: string): Promise<void> => {
-      const next = { ...pins }
+      const next = { ...pinsRef.current }
       const trimmed = name.trim()
+      // 이미 그 자리에 있으면 다시 쓰지 않는다 (그림을 저장할 때마다 불린다)
+      if (ids.every((id) => (next[String(id)] ?? '') === trimmed)) return
       for (const id of ids) {
         if (trimmed) next[String(id)] = trimmed
         else delete next[String(id)]
       }
       await savePins(next)
     },
-    [pins, savePins]
+    [savePins]
   )
 
   /**
@@ -92,13 +99,19 @@ export default function Roadmap(): JSX.Element {
     async (autoName: string, oldName: string, next: string): Promise<void> => {
       const trimmed = next.trim()
       const merged = { ...renames }
+      // 앞서 oldName 으로 바꿔 둔 이름표도 새 이름을 따라간다
+      for (const [k, v] of Object.entries(merged)) {
+        if (v !== oldName) continue
+        if (!trimmed || trimmed === k) delete merged[k]
+        else merged[k] = trimmed
+      }
       // 원래 이름으로 되돌리면 이름표를 지운다
       if (!trimmed || trimmed === autoName) delete merged[autoName]
       else merged[autoName] = trimmed
       setRenames(merged)
       await window.api.setting.set(RENAME_KEY, JSON.stringify(merged))
 
-      const movedPins = { ...pins }
+      const movedPins = { ...pinsRef.current }
       let touched = false
       for (const [id, name] of Object.entries(movedPins)) {
         if (name !== oldName) continue
@@ -108,11 +121,29 @@ export default function Roadmap(): JSX.Element {
       }
       if (touched) await savePins(movedPins)
     },
-    [renames, pins, savePins]
+    [renames, savePins]
   )
 
   useEffect(() => {
-    void load()
+    let alive = true
+    void load().then((d) => {
+      // 화면이 다시 그려지며 두 번 불려도 한 번만 가져간다
+      const ids = alive ? takeRoadmapTasks() : []
+      if (!ids.length) return
+      // 방금 등록한 업무가 가장 많이 든 주제를 연다
+      const count = (t: { tasks: Task[] }): number => t.tasks.filter((x) => ids.includes(x.id)).length
+      const best = groupByTopic(d.tasks, d.renames, d.pins).reduce<{ name: string; n: number }>(
+        (b, t) => (count(t) > b.n ? { name: t.name, n: count(t) } : b),
+        { name: '', n: 0 }
+      )
+      if (!best.n) return
+      setFresh(ids)
+      setTopic(best.name)
+      setView('업무별')
+    })
+    return () => {
+      alive = false
+    }
   }, [load])
 
   const months = useMemo(() => {
@@ -180,7 +211,18 @@ export default function Roadmap(): JSX.Element {
         ))}
       </div>
 
-      {view === '인포그래픽' && (
+      {loaded && tasks.length === 0 && (
+        <div className="empty">
+          아직 등록된 업무가 없습니다. 매뉴얼이나 공문을 올리면 AI 가 업무로 정리해 줍니다.
+          <div style={{ marginTop: 10 }}>
+            <button className="btn btn-sm btn-primary" onClick={() => onGo('학습')}>
+              문서로 업무 만들기
+            </button>
+          </div>
+        </div>
+      )}
+
+      {view === '인포그래픽' && tasks.length > 0 && (
         <RoadmapInfographic
           tasks={tasks}
           renames={renames}
@@ -192,17 +234,19 @@ export default function Roadmap(): JSX.Element {
         />
       )}
 
-      {view === '업무별' && (
+      {view === '업무별' && tasks.length > 0 && (
         <TopicView
           tasks={tasks}
           initial={topic}
           renames={renames}
           pins={pins}
+          orphans={orphans}
+          fresh={fresh}
           onRename={renameTopic}
           onPin={pinTasks}
           seed={seed}
           onSeedUsed={() => setSeed(null)}
-          onChanged={load}
+          onChanged={async () => void (await load())}
           onOpenTask={(t) => {
             setView('목록')
             setTab('all')
@@ -269,11 +313,7 @@ export default function Roadmap(): JSX.Element {
       </div>
 
       {visible.length === 0 ? (
-        <div className="empty">
-          {tasks.length === 0
-            ? '아직 등록된 업무가 없습니다. [문서로 업무 만들기]에서 매뉴얼이나 공문을 올려 보세요.'
-            : '조건에 맞는 업무가 없습니다.'}
-        </div>
+        tasks.length > 0 && <div className="empty">조건에 맞는 업무가 없습니다.</div>
       ) : (
         <div>
           {visible.map((t) => {

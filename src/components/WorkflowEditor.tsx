@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Task, WfEdge, WfNode, Workflow } from '../../shared/types'
 import { WF_KINDS } from '../../shared/types'
 import { useConfirm } from '../lib/confirm'
-import { monthOf, schoolOrder, weekOf } from '../lib/util'
+import { draftWorkflow, NODE_W, nodeHeight, uid } from '../lib/workflow'
 
 interface Props {
   /** 지금 그리고 있는 주제 */
@@ -15,20 +15,7 @@ interface Props {
   tasks?: Task[]
 }
 
-const NODE_W = 190
-const LINE_H = 19
-const PAD_Y = 18
 const GRID = 10
-
-/** 글자 수로 상자 높이를 어림한다. 상자마다 따로 재지 않아도 선이 맞는다. */
-function nodeHeight(n: WfNode): number {
-  const perLine = Math.max(8, Math.floor((n.w - 24) / 12))
-  const lines = n.text.split('\n').reduce(
-    (sum, l) => sum + Math.max(1, Math.ceil(l.length / perLine)),
-    0
-  )
-  return Math.max(46, lines * LINE_H + PAD_Y * 2)
-}
 
 /**
  * 상자 글을 상자 안에서 바로 고친다 — 따로 뜬 입력칸 없이 보이던 글 그대로, 상자는 글만큼 늘어난다.
@@ -83,52 +70,6 @@ function NodeTextEdit({
       onDoubleClick={(e) => e.stopPropagation()}
     />
   )
-}
-
-function uid(prefix: string): string {
-  return `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
-}
-
-/** 등록된 업무를 시기 순으로 세워 첫 그림을 만든다. */
-export function draftWorkflow(tasks: Task[]): Workflow {
-  const sorted = [...tasks].sort((a, b) => {
-    const om =
-      schoolOrder(monthOf(a.task_date_display)) - schoolOrder(monthOf(b.task_date_display))
-    if (om !== 0) return om
-    return weekOf(a.task_date_display) - weekOf(b.task_date_display)
-  })
-
-  const nodes: WfNode[] = []
-  const edges: WfEdge[] = []
-  let y = 40
-
-  const start: WfNode = { id: uid('n'), x: 60, y, w: NODE_W, text: '시작', kind: 'start' }
-  nodes.push(start)
-  y += nodeHeight(start) + 46
-
-  let prev = start
-  // 너무 길어지지 않게 앞쪽 12건만 세운다. 나머지는 사용자가 보태면 된다.
-  for (const t of sorted.slice(0, 12)) {
-    const when = t.task_date_display || '수시'
-    const node: WfNode = {
-      id: uid('n'),
-      x: 60,
-      y,
-      w: NODE_W,
-      text: `${when}\n${t.title}`,
-      kind: 'step'
-    }
-    nodes.push(node)
-    edges.push({ id: uid('e'), from: prev.id, to: node.id, label: '' })
-    prev = node
-    y += nodeHeight(node) + 46
-  }
-
-  const end: WfNode = { id: uid('n'), x: 60, y, w: NODE_W, text: '끝', kind: 'end' }
-  nodes.push(end)
-  edges.push({ id: uid('e'), from: prev.id, to: end.id, label: '' })
-
-  return { nodes, edges }
 }
 
 /** 상자의 네 변 */
@@ -527,13 +468,13 @@ export default function WorkflowEditor({
           {tasks.length > 0 && (
             <button
               className="btn btn-sm"
-              title="등록된 업무를 시기 순으로 세워 첫 그림을 만듭니다"
+              title="등록된 업무와 절차를 차례로 세워 첫 그림을 만듭니다"
               onClick={() =>
                 void (async () => {
                   if (value.nodes.length) {
                     const ok = await ask({
                       title: '지금 그림을 지우고 새로 그릴까요?',
-                      body: '등록된 업무를 시기 순으로 세워 첫 그림을 만듭니다.',
+                      body: '등록된 업무를 시기 순으로 세우고, 업무에 적힌 절차를 단계로 그립니다.',
                       okText: '새로 그리기',
                       danger: true
                     })

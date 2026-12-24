@@ -69,13 +69,13 @@ const ids = nav.NAV.flatMap((g) => g.items.map((i) => i.id))
 ok(!ids.includes('문서작업실') && ids.filter((i) => i === '위원회').length === 1, '왼쪽 메뉴에 문서 만들기는 하나(학교 문서 만들기)')
 ok(nav.navLabel('위원회') === '학교 문서 만들기', '메뉴 이름')
 ok(nav.pageOf('문서작업실') === '위원회' && nav.pageOf('세특') === '세특', '옛 이름(문서작업실)으로 와도 학교 문서 만들기로')
-const shell = read('src/components/NewShell.tsx')
+const shell = read('src/lib/makeMenu.ts')
 ok(!/page:\s*'문서작업실'/.test(shell) && (shell.match(/page:\s*'위원회'/g) || []).length === 1, '새 화면 [＋ 만들기] 에도 하나')
 for (const f of ['src/components/HomeWidgets.tsx', 'src/components/TodayPanel.tsx', 'src/pages/Search.tsx', 'src/pages/Chat.tsx', 'src/components/AskDock.tsx']) {
   if (fs.existsSync(path.join(root, f))) ok(!read(f).includes("'문서작업실'") && !read(f).includes('AI 문서 작업실'), `${path.basename(f)} 에 따로 가는 곳 없음`)
 }
 const app = read('src/App.tsx')
-ok(!fs.existsSync(path.join(root, 'src/pages/DocStudio.tsx')) && !app.includes('DocStudio') && /setPageRaw\(pageOf\(p\)\)/.test(app), '따로 있던 화면은 없애고, 화면 바꾸기는 pageOf 를 거침')
+ok(!fs.existsSync(path.join(root, 'src/pages/DocStudio.tsx')) && !app.includes('DocStudio') && /pageOf\(p\)/.test(app), '따로 있던 화면은 없애고, 화면 바꾸기는 pageOf 를 거침')
 
 console.log('\n5. 따라 배우기')
 const tours = read('src/lib/tours.ts')

@@ -24,7 +24,7 @@ export interface UiPrefs {
   navCollapsed: boolean
   /** 받은 테마 id. 빈칸이면 theme 그대로 */
   preset: string
-  /** 화면 구성 — 예전 화면(왼쪽 메뉴) · 새 화면(위 탭 셋 · 만들기 · 물어보기 바, 미리 써 보기) */
+  /** 화면 구성 — 예전 화면(왼쪽 메뉴) · 새 화면(위 탭 · 만들기 · 물어보기 바, 미리 써 보기) */
   shell: ShellId
   /** 글자 크기 — 화면 전체를 이 배율로 그린다(1 = 보통, 0 = 자동: 창 너비에 맞춤) */
   fontScale: number
@@ -141,7 +141,7 @@ try {
   // 저장이 막혀 있으면 고른 모양 그대로
 }
 
-// 3.6.4: 새 화면(위 탭 셋)을 기본으로 — 왼쪽 메뉴 화면은 '옛 버전 화면' 으로 설정에 남는다
+// 3.6.4: 새 화면(위 탭)을 기본으로 — 왼쪽 메뉴 화면은 '옛 버전 화면' 으로 설정에 남는다
 try {
   if (window.localStorage.getItem(NEWSHELL_KEY) !== '1') {
     window.localStorage.setItem(NEWSHELL_KEY, '1')

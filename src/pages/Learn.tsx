@@ -21,7 +21,9 @@ import {
 import ModelPicker from '../components/ModelPicker'
 import YearPicker from '../components/YearPicker'
 import StoredDocsLearn from '../components/StoredDocsLearn'
+import { requestRoadmapTasks } from '../lib/roadmapNav'
 import { requestSettingsSection } from '../lib/settingsNav'
+import { loadTopicData } from '../lib/topicStore'
 
 interface Props {
   jobTitle: string
@@ -253,7 +255,9 @@ export default function Learn({ jobTitle, onGo }: Props): JSX.Element {
     }
     const docIds = await storeOriginals()
 
-    await window.api.tasks.addMany(
+    // 흐름도를 저장해 둔 주제를 먼저 붙들어 둔다. 새 업무가 들어오면 자동 이름이 바뀔 수 있다.
+    await loadTopicData()
+    const ids = await window.api.tasks.addMany(
       chosen.map((d) => ({
         title: d.title,
         task_date_display: d.task_date_display,
@@ -278,6 +282,8 @@ export default function Learn({ jobTitle, onGo }: Props): JSX.Element {
         : `${schoolYearLabel(year)} 업무 ${chosen.length}건을 등록했습니다.`,
       'ok'
     )
+    // 방금 만든 업무의 주제를 바로 펼친다
+    requestRoadmapTasks(ids)
     onGo('로드맵')
   }
 
@@ -786,6 +792,17 @@ export default function Learn({ jobTitle, onGo }: Props): JSX.Element {
                       출처: {d.filename}
                       {d.task_date_raw ? ` · 문서상 시기: ${d.task_date_raw}` : ''}
                     </div>
+                    <label className="draft-steps">
+                      <span className="small">
+                        절차 <span className="muted">— 한 줄이 한 단계입니다</span>
+                      </span>
+                      <textarea
+                        value={d.workflow}
+                        onChange={(e) => editDraft(i, { workflow: e.target.value })}
+                        placeholder="뽑은 절차가 없습니다. 아는 대로 적어 두면 워크플로우를 그릴 때 단계로 쓰입니다."
+                        rows={Math.min(10, Math.max(2, d.workflow.split('\n').length + 1))}
+                      />
+                    </label>
                     {d.key_points && (
                       <div className="note note-warn" style={{ marginTop: 8 }}>
                         {d.key_points}

@@ -28,6 +28,7 @@ import { newChat, useChats } from './lib/chatStore'
 import { useToast } from './lib/toast'
 import { PaneActive } from './lib/pane'
 import { parentOf } from './lib/navTree'
+import { loadTopicData } from './lib/topicStore'
 import { closeWorkTab, isTaskPage, openWorkTab, useWorkTabs, TASKS } from './lib/workTabs'
 import UpBar from './components/UpBar'
 import WorkTabBar from './components/WorkTabBar'
@@ -224,6 +225,8 @@ function Shell(): JSX.Element {
     ])
     setJobTitle(job)
     setSchoolName(school)
+    // 흐름도를 저장해 둔 주제를 먼저 붙들어 둔다 — 로드맵을 열기 전에 업무가 늘어도 어긋나지 않게
+    void loadTopicData().catch(() => undefined)
   }, [])
 
   useEffect(() => {
@@ -434,7 +437,7 @@ function Shell(): JSX.Element {
       {id === '홈' && (ui.shell === 'new' ? <TodayBoard jobTitle={jobTitle} onGo={setPage} /> : <Home jobTitle={jobTitle} onGo={setPage} />)}
       {id === '달력' && <CalendarPage onGo={setPage} />}
       {id === '시간표' && <Timetable onGo={setPage} />}
-      {id === '로드맵' && <Roadmap />}
+      {id === '로드맵' && <Roadmap onGo={setPage} />}
       {id === '워크플로우' && <Workflows onGo={setPage} />}
       {id === '가이드' && <Guide />}
       {id === '도움자료' && <HelpDocs onGo={setPage} />}
