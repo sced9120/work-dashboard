@@ -218,7 +218,7 @@ function Setup({ first, start, resume, onBack, onLeave }: { first: boolean; star
               </li>
             ))}
           </ul>
-          {!done.includes('ai') && <div className="note note-info">공문을 업무로 정리하려면 AI 연결이 필요합니다. 연결하기 전에는 원문만 보관할 수 있습니다.</div>}
+          {!done.includes('ai') && <div className="note note-info">AI 를 연결하지 않아도 [빠른 정리] 로 공문의 마감 · 날짜를 뽑아 업무를 만들 수 있습니다. 연결하면 단계까지 문서에 맞춰 나눕니다.</div>}
           <div className="fr-foot">
             <span className="spacer" />
             <button type="button" className="btn" onClick={() => leave('홈')} disabled={leaving}>

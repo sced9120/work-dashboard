@@ -27,6 +27,8 @@ node tests/t_privacy_force.cjs                     # 가명처리 — '하므로
 node tests/t_topics.cjs                            # 흐름도를 저장해 둔 주제 붙들기 · 떨어진 그림 되살리기 · 자동 배치의 절차 (빌드 없이)
 node -r ./tests/hook.cjs ./tests/run_work.cjs     # 업무 · 단계 · 묶음 — 3.9.5 자료 옮기기 · 다시 켜기 · 도중 실패 · 예전 판과 함께 쓰기 · 인수인계 · 되돌리기 (앱을 자식 프로세스로 껐다 켬)
 node tests/t_work.cjs                              # 단계 나누기 · 짝짓기 · 작년 것 찾기 · 날짜 옮기기 · 흐름도 그리기 (빌드 없이)
+node tests/t_gongmun.cjs                          # 공문 · 기안문에서 날짜 · 마감 · 붙임 · 단계 뽑기, AI 날짜 확인 (빌드 없이)
+node -r ./tests/hook.cjs ./tests/run_gongmun.cjs  # 공문 · 기안문 올리기 — 종류별 지시문 · 지어낸 날짜 버리기 · 고른 파일만 자료로
 node tests/t_steps.cjs                             # 과정 줄 — 같은 일은 그 자리에서 · 새 일이 오면 앞 일은 끝 · 접은 줄 말 (빌드 없이)
 node -r ./tests/hook.cjs ./tests/run_chatsteps.cjs # 과정 줄(ai:chatStep) · 가명처리가 덜 끝나도 멈추지 않고 가려 보냄(양식 카드 · 학교 문서) · 한글 저장 기본 .hwpx
 node -r ./tests/hook.cjs ./tests/run_catalog.cjs   # 도구 모음 목록 받기

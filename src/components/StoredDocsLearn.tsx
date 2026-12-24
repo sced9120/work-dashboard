@@ -235,7 +235,7 @@ export default function StoredDocsLearn({ jobTitle, kind, model, onKind }: Props
         const text = scrub ? (await window.api.privacy.scrub(joined)).text : joined
 
         const res = await window.api.ai.analyze({
-          filename: head.filename,
+          filename: scrub ? (await window.api.privacy.scrub(head.filename)).text : head.filename,
           text,
           kind,
           jobTitle,
@@ -258,7 +258,9 @@ export default function StoredDocsLearn({ jobTitle, kind, model, onKind }: Props
         addDrafts(
           res.drafts.map((x) => ({
             ...x,
+            filename: head.filename,
             document_id: head.id,
+            ...(x.steps ? { docs: g.items.map((d) => ({ id: d.id, name: d.filename })) } : {}),
             school_year: year === FOLLOW_DOC ? head.school_year : year
           }))
         )
@@ -295,7 +297,7 @@ export default function StoredDocsLearn({ jobTitle, kind, model, onKind }: Props
         <div className="note note-warn" style={{ marginBottom: 10 }}>
           <b>고르신 것 가운데 {noticeChosen.length}개가 공문입니다.</b> 지금은
           [길라잡이·매뉴얼] 로 되어 있어 <b>파일마다 업무를 여러 건</b> 뽑습니다.
-          [개별 공문] 으로 바꾸면 문서번호가 같은 것끼리 묶어 <b>공문 한 건에 업무 하나</b>로
+          [받은 공문] 으로 바꾸면 문서번호가 같은 것끼리 묶어 <b>공문 한 건에 업무 하나</b>로
           만듭니다.
           <div className="row" style={{ marginTop: 8 }}>
             <button
@@ -303,13 +305,13 @@ export default function StoredDocsLearn({ jobTitle, kind, model, onKind }: Props
               onClick={() => onKind('개별 공문')}
               disabled={busy}
             >
-              개별 공문으로 바꾸기
+              받은 공문으로 바꾸기
             </button>
           </div>
         </div>
       )}
 
-      {kind === '개별 공문' && (
+      {kind !== '길라잡이/매뉴얼' && (
         <label className="row" style={{ gap: 6, cursor: 'pointer', marginBottom: 10 }}>
           <input
             type="checkbox"

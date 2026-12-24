@@ -241,9 +241,8 @@ export default function NewShell(props: Props): JSX.Element {
       {!tab && <UpBar page={page} onGo={go} />}
 
       <main ref={mainRef} className={`main ns-main ${page === '도우미' ? 'main-chat' : ''} ${showAsk ? 'has-ask' : ''}`}>
-        {/* 화면이 바뀔 때마다 새로 그려 들어오는 움직임을 다시 튼다 (오늘 판은 위젯이 제 자리로 펼쳐지는 움직임이 따로 있다) */}
-        {/* 작업 탭 화면은 뒤에 살려 두므로 화면이 바뀌어도 다시 만들지 않는다(움직임은 포기) */}
-        <div key={isTaskPage(page) ? 'task' : page} className={`ns-page ${page === '홈' || isTaskPage(page) ? '' : 'ns-enter'}`}>
+        {/* 여기에 key 를 달면 뒤에 살려 둔 작업 탭까지 새로 만들어져 하던 것이 사라진다 — 화면마다 새로 그리는 것은 App 의 PageGuard 가 한다 */}
+        <div className={`ns-page ${page === '홈' || isTaskPage(page) ? '' : 'ns-enter'}`}>
           {props.children}
         </div>
       </main>

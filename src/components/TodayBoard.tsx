@@ -9,6 +9,7 @@ import type { CalView } from './Calendar'
 import LastYear from './LastYear'
 import MealCard from './MealCard'
 import { Hero } from './TodayPanel'
+import { requestUpload } from '../lib/learnNav'
 import Icon from './Icon'
 import type { IconName } from './Icon'
 import {
@@ -665,11 +666,26 @@ export default function TodayBoard({ jobTitle, onGo }: Props): JSX.Element {
             {d.getMonth() + 1}월 {d.getDate()}일 {WEEK[d.getDay()]}요일 · {jobTitle}
           </p>
         </div>
-        {!narrow && !editing && (
-          <button className="btn btn-sm" onClick={() => enterEdit(null)} title="위젯을 길게 눌러도 편집이 열립니다">
-            <Icon name="grid" size={15} />
-            편집
-          </button>
+        {!editing && (
+          <div className="row">
+            <button
+              className="btn btn-sm btn-primary up-doc"
+              title="공문이나 기안문 파일을 골라 업무로 만듭니다"
+              onClick={() => {
+                requestUpload()
+                onGo('학습')
+              }}
+            >
+              <Icon name="inbox" size={15} />
+              공문 · 기안문 올리기
+            </button>
+            {!narrow && (
+              <button className="btn btn-sm" onClick={() => enterEdit(null)} title="위젯을 길게 눌러도 편집이 열립니다">
+                <Icon name="grid" size={15} />
+                편집
+              </button>
+            )}
+          </div>
         )}
       </div>
 

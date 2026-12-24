@@ -130,6 +130,7 @@ const api = {
     files: (taskId: number): Promise<TaskFile[]> => ipcRenderer.invoke('work:files', taskId),
     addDoc: (taskId: number, docId: number, name: string): Promise<TaskFile[]> => ipcRenderer.invoke('work:addDoc', taskId, docId, name),
     pickFile: (taskId: number): Promise<TaskFile[]> => ipcRenderer.invoke('work:pickFile', taskId),
+    addPicked: (taskId: number, file: string): Promise<TaskFile[]> => ipcRenderer.invoke('work:addPicked', taskId, file),
     addMade: (taskId: number, file: string): Promise<TaskFile[]> => ipcRenderer.invoke('work:addMade', taskId, file),
     removeFile: (id: number): Promise<void> => ipcRenderer.invoke('work:removeFile', id),
     openFile: (id: number): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke('work:openFile', id)

@@ -104,7 +104,7 @@ export function splitSteps(text: string): string[] {
 export const renderSteps = (steps: { title: string }[]): string => steps.map((s, i) => `${i + 1}. ${cleanLine(s.title)}`).join('\n')
 
 /** 두 글이 얼마나 비슷한가 (0~1) — 두 글자씩 겹치는 정도 */
-function likeness(a: string, b: string): number {
+export function likeness(a: string, b: string): number {
   const pairs = (s: string): string[] => {
     const t = s.replace(/\s/g, '')
     return [...Array(Math.max(0, t.length - 1)).keys()].map((i) => t.slice(i, i + 2))

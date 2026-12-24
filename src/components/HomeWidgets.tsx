@@ -475,10 +475,10 @@ export function NoticesWidget({ adding, onAdding }: { adding: boolean; onAdding:
 
 export function QuickWidget({ onGo }: { onGo: (p: PageId) => void }): JSX.Element {
   const links: { page: PageId; label: string }[] = [
-    { page: '학습', label: '공문 · 매뉴얼로 업무 목록 만들기' },
+    { page: '학습', label: '공문 · 기안문으로 업무 만들기' },
     { page: '위원회', label: '학교 문서 만들기' },
     { page: '도우미', label: '업무 도우미에게 묻기' },
-    { page: '로드맵', label: '연간 로드맵 보기' },
+    { page: '로드맵', label: '내 업무 보기' },
     { page: '데이터', label: '인수인계 파일 내보내기' }
   ]
   return (

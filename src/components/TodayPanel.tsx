@@ -1,3 +1,4 @@
+import { requestUpload } from '../lib/learnNav'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { CalEvent, Deadline } from '../../shared/types'
@@ -42,7 +43,7 @@ function dday(day: string, today: string): string {
 
 /** 빠른 이동. 앞의 셋은 자주 쓰는 것이라 채워 둔다. */
 const CHIPS: { page: PageId; label: string; on?: boolean }[] = [
-  { page: '학습', label: '공문 넣기', on: true },
+  { page: '학습', label: '공문 · 기안문 올리기', on: true },
   { page: '기한', label: '기한 넣기', on: true },
   { page: '일지', label: '일지 쓰기', on: true },
   { page: '위원회', label: '학교 문서' },
@@ -675,7 +676,12 @@ export default function TodayPanel({ onGo }: { onGo: Go }): JSX.Element {
             </div>
             <div className="td-chip-grid">
               {CHIPS.map((c) => (
-                <button key={c.page} className={`td-chip ${c.on ? 'on' : ''}`} onClick={() => onGo(c.page)}>
+                <button key={c.page} className={`td-chip ${c.on ? 'on' : ''}`}
+                  onClick={() => {
+                    if (c.page === '학습') requestUpload()
+                    onGo(c.page)
+                  }}
+                >
                   {c.label}
                 </button>
               ))}

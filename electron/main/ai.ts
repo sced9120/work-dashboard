@@ -38,6 +38,8 @@ import type { ChatSendTurn, ChatStreamReply, ChatStreamRequest } from '../../sha
 import { CHAT_IMAGE_TYPES, CHAT_MAX_BINARY, CHAT_MAX_FILE, CHAT_MAX_TEXT } from '../../shared/chat'
 import fs from 'node:fs'
 import { formatGianmun, gianmunPrompt, type GianmunRef } from '../../shared/gianmun'
+import { DRAFT, GUIDE, draftFromAi, whenOf } from '../../shared/gongmun'
+import { renderSteps } from '../../shared/work'
 
 /** 한 번에 모델에 보내는 글자 수. 긴 매뉴얼은 여러 번 나눠 보낸다. */
 const CHUNK_SIZE = 28000
@@ -82,7 +84,6 @@ function noticePrompt(
   body: string,
   part: string
 ): string {
-  const year = new Date().getFullYear()
   const who = schoolName ? `'${schoolName}'` : '우리 학교'
 
   return `당신은 대한민국 학교 행정 업무를 잘 아는 실무자입니다.
@@ -90,7 +91,7 @@ function noticePrompt(
 
 **공문 한 건은 업무 한 건입니다. 업무를 하나만 적으세요.**
 공문 안에 붙임이나 세부 항목이 여러 개 있어도 나누지 마세요.
-그것들은 따로 떨어진 일이 아니라 이 한 업무를 하는 차례이므로 "절차" 에 넣습니다.
+그것들은 따로 떨어진 일이 아니라 이 한 업무를 하는 차례이므로 "단계" 에 넣습니다.
 
 문서가 이렇게 나뉘어 올 수 있습니다.
 
@@ -99,10 +100,10 @@ function noticePrompt(
     === 프로그램이 못 읽은 붙임 (이름만 압니다) ===
 
 모두 **한 공문**입니다. 제목과 기한은 **본문**에서 찾고, 첨부는 그 업무를 하는 데
-필요한 서식·명단·안내이므로 "절차" 와 "포인트" 를 채우는 데 쓰세요.
+필요한 서식·명단·안내이므로 "단계" 와 "포인트" 를 채우는 데 쓰세요.
 
 **"못 읽은 붙임"** 은 글을 열지 못해 이름만 아는 것입니다. 그래도 우리가 채워 낼
-서식일 때가 많으므로 **절차에 그 이름을 그대로 적으세요.** 다만 그 안에 무엇이
+서식일 때가 많으므로 **단계의 "서식" 에 그 이름을 그대로 적으세요.** 다만 그 안에 무엇이
 들었는지는 모르니 **내용을 지어내지 마세요.** ("「…」 서식을 채워 …에 제출한다" 까지만)
 
 **${who} 가 할 일만 적으세요.** 이 공문은 여러 기관에 함께 보낸 것일 수 있습니다.
@@ -115,21 +116,69 @@ function noticePrompt(
 
 칸마다 이렇게 적습니다:
 - 제목 — 공문의 제목을 그대로 씁니다. 제목이 없으면 무슨 일인지 한 줄로 적습니다.
-- 시기_표시 — **학교의** 제출 기한을 찾아 "MM월 N주" 로 적습니다.
-  기준 연도는 ${year}년입니다. 기한을 알 수 없으면 "수시" 로 적습니다.
-- 시기_원본 — 문서에 적힌 날짜 표현을 그대로 옮깁니다.
+- 마감 — **학교의** 제출 기한입니다. "날짜" 와 그 날짜가 적힌 문서의 문장("근거")을 함께 적습니다.
 - 본문 — ${who} 가 무엇을 해야 하는지를 원문의 말로 적습니다. 과하게 요약하지 마세요.
-- 절차 — 담당자가 그대로 따라 할 수 있게 차례대로 번호를 붙여 적습니다.
-  **어떤 서식을(붙임 이름 그대로), 어디에, 어떻게** 내는지가 반드시 들어가야 합니다.
-  제목을 말만 바꿔 두 번 적는 것은 절차가 아닙니다.
+- 단계 — 담당자가 그대로 따라 할 수 있게 할 일을 차례대로 3~8개로 나눕니다.
+  "할일" 은 한 줄(40자 안팎)로, 번호 없이 적습니다. **어디에, 어떻게** 내는지가 들어가야 합니다.
+  "서식" 에는 그 단계에서 쓰는 붙임 이름을 문서에 적힌 그대로 적습니다. 없으면 빈 문자열입니다.
+  제목을 말만 바꿔 두 번 적는 것은 단계가 아닙니다.
+- 붙임 — 문서에 적힌 붙임 이름을 그대로 모두 적습니다.
 - 포인트 — 기한, 제출처, 제출 방법, 놓치면 안 되는 것을 짧게 적습니다.
+${DATE_RULE}
 
 규칙:
 - 반드시 아래 JSON 형식만 출력합니다. 설명 문장이나 코드블록 표시를 붙이지 마세요.
 - 문서에 없는 내용을 지어내지 마세요. 근거가 없으면 빈 문자열로 둡니다.
 
 JSON 형식:
-{"task":{"제목":"","시기_표시":"","시기_원본":"","본문":"","절차":"","포인트":""}}
+${TASK_JSON}
+
+파일명: ${filename}${part}
+
+문서 내용:
+${body}`
+}
+
+/** 날짜는 프로그램이 문서와 다시 맞춰 본다(shared/gongmun.ts draftFromAi) — 근거 문장이 있어야 화면에 보여 줄 수 있다 */
+const DATE_RULE = `
+날짜 규칙:
+- 날짜는 YYYY-MM-DD 로 적습니다. 기간이면 끝나는 날을 적습니다.
+- **문서에 적힌 날짜만** 적으세요. 문서에 없으면 빈 문자열로 둡니다. 짐작하거나 거꾸로 셈해서 채우지 마세요.
+- "근거" 에는 그 날짜가 적힌 문장을 문서에서 **글자 그대로** 옮깁니다. 날짜가 없으면 빈 문자열입니다.
+- 연도가 안 적혀 있으면 문서의 시행일과 학년도(3월~이듬해 2월)를 보고 정합니다.`
+
+const TASK_JSON = `{"task":{"제목":"","마감":{"날짜":"","근거":""},"본문":"","단계":[{"할일":"","날짜":"","근거":"","서식":""}],"붙임":[""],"포인트":""}}`
+
+/**
+ * 우리 학교가 쓴 기안문 · 계획서를 업무 한 건으로 (3.9.7~).
+ * 받은 공문과 달리 '무엇을 내라' 가 아니라 '무엇을 언제 하겠다' 가 적혀 있다 — 추진 일정이 곧 단계다.
+ */
+function planPrompt(jobTitle: string, schoolName: string, filename: string, body: string, part: string): string {
+  const who = schoolName ? `'${schoolName}'` : '우리 학교'
+  return `당신은 대한민국 학교 행정 업무를 잘 아는 실무자입니다.
+이 문서는 ${who} 의 '${jobTitle}' 담당자가 직접 쓴 기안문이나 계획서입니다. 받은 공문이 아닙니다.
+이 계획을 실제로 해 나갈 수 있게 **업무 하나**와 그 단계로 정리해 주세요. 업무를 여러 개로 나누지 마세요.
+
+문서가 "=== 본문: … ===", "=== 첨부: … ===" 로 나뉘어 있으면 모두 한 문서입니다. 계획의 알맹이는 첨부에 있을 때가 많습니다.
+"못 읽은 붙임" 은 이름만 아는 것이니 내용을 지어내지 마세요.
+
+칸마다 이렇게 적습니다:
+- 제목 — 기안문이나 계획서의 제목을 그대로 씁니다.
+- 마감 — 이 일을 끝내야 하는 날이 문서에 적혀 있으면(결과 보고 · 정산 · 제출 기한 등) "날짜" 와 그 문장("근거")을 적습니다. 없으면 둘 다 빈 문자열입니다.
+- 본문 — 목적 · 대상 · 장소 · 예산처럼 일을 하며 다시 볼 내용을 원문의 말로 적습니다.
+- 단계 — **추진 일정 · 세부 계획에 적힌 일**을 차례대로 적습니다. 준비(안내 · 신청 · 품의) → 진행 → 정산 · 결과 보고.
+  "할일" 은 한 줄(40자 안팎)로 번호 없이, "서식" 에는 그 단계에서 쓰는 붙임 이름을 적습니다.
+  문서에 없는 단계를 지어 넣지 마세요.
+- 붙임 — 문서에 적힌 붙임 이름을 그대로 모두 적습니다.
+- 포인트 — 예산 과목 · 인원 · 안전처럼 놓치면 안 되는 것을 짧게 적습니다.
+${DATE_RULE}
+
+규칙:
+- 반드시 아래 JSON 형식만 출력합니다. 설명 문장이나 코드블록 표시를 붙이지 마세요.
+- 문서에 없는 내용을 지어내지 마세요. 근거가 없으면 빈 문자열로 둡니다.
+
+JSON 형식:
+${TASK_JSON}
 
 파일명: ${filename}${part}
 
@@ -197,9 +246,8 @@ function buildPrompt(
   kind: DocKind,
   part: string
 ): string {
-  return kind === '개별 공문'
-    ? noticePrompt(jobTitle, schoolName, filename, body, part)
-    : guidePrompt(jobTitle, roster, filename, body, part)
+  if (kind === GUIDE) return guidePrompt(jobTitle, roster, filename, body, part)
+  return kind === DRAFT ? planPrompt(jobTitle, schoolName, filename, body, part) : noticePrompt(jobTitle, schoolName, filename, body, part)
 }
 
 interface RawTask {
@@ -219,6 +267,11 @@ function str(v: unknown): string {
   return String(v)
 }
 
+function ymdToday(): string {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 /** 모델이 true 를 "true"·"예" 처럼 글자로 보내오기도 한다. */
 function bool(v: unknown, dflt: boolean): boolean {
   if (typeof v === 'boolean') return v
@@ -230,7 +283,8 @@ function bool(v: unknown, dflt: boolean): boolean {
   return dflt
 }
 
-function parseTasks(raw: string, filename: string, kind: DocKind): TaskDraft[] {
+/** whole 은 AI 에 보낸 문서 전체 — 답에 적힌 날짜를 여기서 찾아 맞춰 본다 */
+function parseTasks(raw: string, filename: string, kind: DocKind, whole: string): TaskDraft[] {
   const cleaned = raw
     .replace(/^\s*```(?:json)?/i, '')
     .replace(/```\s*$/, '')
@@ -258,18 +312,22 @@ function parseTasks(raw: string, filename: string, kind: DocKind): TaskDraft[] {
 
   // 공문 한 건은 업무 한 건이므로, 제목을 못 뽑았다고 버리면 그 공문이 통째로 빠진다.
   // 그럴 때는 파일 이름을 제목으로 쓴다.
-  const fallback = kind === '개별 공문' ? filename.replace(/\.[^.]+$/, '') : '(제목 없음)'
+  const fallback = kind !== GUIDE ? filename.replace(/\.[^.]+$/, '') : '(제목 없음)'
 
   return list
     .map((item): TaskDraft => {
       const t = item as RawTask
       // 분장을 안 적었으면 모델이 "내업무" 를 빼고 보낼 수 있다. 그때는 내 일로 본다.
       const mine = bool(t.내업무, true)
+      const one = kind === GUIDE ? null : draftFromAi(item as Record<string, unknown>, str(t.절차), whole, ymdToday())
+      const flow = one?.steps ? renderSteps(one.steps) : str(t.절차)
       return {
         title: str(t.제목) || fallback,
-        task_date_display: str(t.시기_표시) || '수시',
-        task_date_raw: str(t.시기_원본),
-        workflow: str(t.절차),
+        // 공문은 시기도 문서에서 확인된 날짜로만 적는다
+        task_date_display: one ? whenOf(one.due, one.steps) : str(t.시기_표시) || '수시',
+        task_date_raw: one ? (one.due_source ?? '') : str(t.시기_원본),
+        ...(one ? { ...one, kind } : {}),
+        workflow: flow,
         draft_full: str(t.본문),
         key_points: str(t.포인트),
         filename,
@@ -298,6 +356,9 @@ function mergeToOne(drafts: TaskDraft[]): TaskDraft[] {
     out.workflow = join(out.workflow, d.workflow)
     out.key_points = join(out.key_points, d.key_points)
     if (!out.task_date_raw) out.task_date_raw = d.task_date_raw
+    if (out.steps) out.steps = [...out.steps, ...(d.steps ?? []).filter((s) => !out.steps!.some((x) => x.title === s.title))]
+    if (out.attachments) out.attachments = [...new Set([...out.attachments, ...(d.attachments ?? [])])]
+    if (!out.due && d.due) Object.assign(out, { due: d.due, due_source: d.due_source, due_check: d.due_check })
     // 앞 조각에서 기한을 못 찾았으면 뒤 조각이 찾은 것을 쓴다.
     if (out.task_date_display === '수시' && d.task_date_display !== '수시') {
       out.task_date_display = d.task_date_display
@@ -750,18 +811,18 @@ export async function analyzeDocument(
         override,
         buildPrompt(jobTitle, schoolName, roster, filename, parts[i], kind, label)
       )
-      drafts.push(...parseTasks(raw, filename, kind))
+      drafts.push(...parseTasks(raw, filename, kind, text))
     }
   } catch (e) {
     return {
       ok: false,
-      drafts: kind === '개별 공문' ? mergeToOne(drafts) : drafts,
+      drafts: kind === GUIDE ? drafts : mergeToOne(drafts),
       error: e instanceof Error ? e.message : String(e)
     }
   }
 
   // 공문은 몇 조각으로 나눠 보냈든 업무 한 건으로 돌려준다.
-  if (kind === '개별 공문') return { ok: true, drafts: mergeToOne(drafts) }
+  if (kind !== GUIDE) return { ok: true, drafts: mergeToOne(drafts) }
 
   // 같은 업무가 여러 조각에서 중복으로 나오는 경우를 정리한다.
   const seen = new Set<string>()

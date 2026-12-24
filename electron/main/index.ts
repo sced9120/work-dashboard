@@ -323,6 +323,12 @@ function registerIpc(): void {
     }
     return db.listFiles(Number(taskId))
   })
+  // 방금 [파일 고르기] 로 고른 파일만 — 화면이 보낸 다른 경로는 받지 않는다
+  ipcMain.handle('work:addPicked', (_e, taskId: number, file: string) => {
+    const full = path.resolve(String(file ?? ''))
+    if (pickedPaths.has(full)) db.addFile({ task_id: Number(taskId), step_id: 0, kind: 'file', ref_id: 0, name: path.basename(full), path: full })
+    return db.listFiles(Number(taskId))
+  })
   ipcMain.handle('work:addMade', (_e, taskId: number, file: string) => {
     if (savedPaths.has(path.resolve(String(file ?? '')))) db.addFile({ task_id: Number(taskId), step_id: 0, kind: 'made', ref_id: 0, name: path.basename(file), path: file })
     return db.listFiles(Number(taskId))
@@ -1109,7 +1115,7 @@ function registerIpc(): void {
   ipcMain.handle('files:pick', async () => {
     if (!mainWindow) return []
     const res = await dialog.showOpenDialog(mainWindow, {
-      title: '학습할 문서 고르기',
+      title: '공문 · 기안문 고르기',
       properties: ['openFile', 'multiSelections'],
       filters: [
         { name: '업무 문서', extensions: SUPPORTED_EXTENSIONS },

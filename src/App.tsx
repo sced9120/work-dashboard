@@ -498,7 +498,7 @@ function Shell(): JSX.Element {
   const pages = (
     <>
       {!isTaskPage(page) && (
-        <PageGuard key={setupEpoch} page={page} onHome={() => setPage('홈')}>
+        <PageGuard key={`${setupEpoch}:${page}`} page={page} onHome={() => setPage('홈')}>
           <Suspense fallback={<PageLoading />}>{renderPage(page)}</Suspense>
         </PageGuard>
       )}

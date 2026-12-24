@@ -11,6 +11,7 @@ import { dday, ddayTone } from '../components/StepChecklist'
 import TaskForm from '../components/TaskForm'
 import TaskView from '../components/TaskView'
 import TopicView from '../components/TopicView'
+import { requestUpload } from '../lib/learnNav'
 import { requestRoadmap, takeRoadmap, type RoadmapView } from '../lib/roadmapNav'
 import { useToast } from '../lib/toast'
 import { groupByTopic } from '../lib/topics'
@@ -135,6 +136,11 @@ export default function Roadmap({ onGo }: Props): JSX.Element {
   }, [topics, visible])
   const doneCount = tasks.filter((t) => t.is_completed === 1).length
 
+  const upload = (): void => {
+    requestUpload()
+    onGo('학습')
+  }
+
   const openBundle = (name: string): void => {
     setTopic(name)
     setOpenId(null)
@@ -180,9 +186,15 @@ export default function Roadmap({ onGo }: Props): JSX.Element {
 
   return (
     <>
-      <div className="page-head">
-        <h1>내 업무</h1>
-        <p>공문 하나가 업무 하나입니다. 업무를 누르면 할 일을 단계로 적고, 자료와 요령을 함께 모아 둘 수 있습니다.</p>
+      <div className="page-head page-head-row">
+        <div>
+          <h1>내 업무</h1>
+          <p>공문 하나가 업무 하나입니다. 업무를 누르면 할 일을 단계로 적고, 자료와 요령을 함께 모아 둘 수 있습니다.</p>
+        </div>
+        <button className="btn btn-primary up-doc" title="공문이나 기안문 파일을 골라 업무로 만듭니다" onClick={upload}>
+          <Icon name="inbox" size={15} />
+          공문 · 기안문 올리기
+        </button>
       </div>
 
       {note && (
@@ -214,8 +226,8 @@ export default function Roadmap({ onGo }: Props): JSX.Element {
         <div className="empty">
           아직 업무가 없습니다. 공문을 올려 업무로 만들거나, 직접 적어 시작하세요.
           <div className="row" style={{ marginTop: 10, justifyContent: 'center' }}>
-            <button className="btn btn-sm btn-primary" onClick={() => onGo('학습')}>
-              문서로 업무 만들기
+            <button className="btn btn-sm btn-primary" onClick={upload}>
+              공문 · 기안문 올리기
             </button>
             {view === '업무' && !adding && (
               <button className="btn btn-sm" onClick={() => setAdding(true)}>
@@ -253,7 +265,7 @@ export default function Roadmap({ onGo }: Props): JSX.Element {
                 <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} />
                 <span className="small">완료한 업무도 보기{doneCount ? ` (${doneCount})` : ''}</span>
               </label>
-              <button className="btn btn-primary" onClick={() => setAdding((v) => !v)}>
+              <button className="btn" onClick={() => setAdding((v) => !v)}>
                 {adding ? '닫기' : '＋ 업무 직접 추가'}
               </button>
             </div>

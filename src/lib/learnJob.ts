@@ -31,6 +31,8 @@ export interface LearnJob {
   failed: string[]
   /** 멈추기를 눌렀는가 */
   stopping: boolean
+  /** 이번에 시작하기 전에 이미 있던 업무 후보 수 */
+  base: number
   /** 끝난 뒤 결과를 어디서 봐야 하는지 알려 주려고 */
   finishedAt: number
 }
@@ -45,6 +47,7 @@ const EMPTY: LearnJob = {
   drafts: [],
   failed: [],
   stopping: false,
+  base: 0,
   finishedAt: 0
 }
 
@@ -78,7 +81,7 @@ export function useLearnJob(): LearnJob {
 
 /** 학습을 시작한다. 앞서 찾아 둔 것은 지우지 않고 이어 담는다. */
 export function startJob(label: string, total: number): void {
-  set({ running: true, label, total, done: 0, now: '', message: '', failed: [], stopping: false })
+  set({ running: true, label, total, done: 0, now: '', message: '', failed: [], stopping: false, base: state.drafts.length })
 }
 
 export function setProgress(patch: { done?: number; now?: string; message?: string }): void {

@@ -20,7 +20,7 @@ export const ddayTone = (ymd: string): string => {
 export const shortDate = (ymd: string): string => `${Number(ymd.slice(5, 7))}월 ${Number(ymd.slice(8, 10))}일`
 
 /** 날짜 칸 — 글쇠로 치는 도중의 값(0002-…)은 저장하지 않고, 다 적었을 때만 넘긴다 */
-function DateCell({ value, label, onSave }: { value: string; label: string; onSave: (v: string) => void }): JSX.Element {
+export function DateCell({ value, label, onSave }: { value: string; label: string; onSave: (v: string) => void }): JSX.Element {
   const [v, setV] = useState(value)
   useEffect(() => setV(value), [value])
   return (

@@ -129,6 +129,20 @@ export default function TaskView({ task, tasks, pins, backLabel, onBack, onOpen,
     toast(`'${task.title}' 을(를) 지웠습니다.`)
   }
 
+  const openFile = async (fileId: number): Promise<void> => {
+    const r = await window.api.work.openFile(fileId)
+    if (!r.ok) toast(r.message, 'err')
+  }
+  /** 보관한 글 옆에 — 올린 파일 자체를 여는 단추 */
+  const fileOf = (name: string): JSX.Element | null => {
+    const f = files.find((x) => x.kind === 'file' && x.name === name)
+    return f ? (
+      <button className="link small" onClick={() => void openFile(f.id)}>
+        파일 열기
+      </button>
+    ) : null
+  }
+
   const showDoc = async (docId: number): Promise<void> => {
     if (openDoc?.id === docId) return setOpenDoc(null)
     const d = await window.api.docs.get(docId)
@@ -381,11 +395,12 @@ export default function TaskView({ task, tasks, pins, backLabel, onBack, onOpen,
         <ul className="task-files">
           {doc && (
             <li>
-              <span className="badge badge-accent">원본 공문</span>
+              <span className="badge badge-accent">{task.task_type === '기안문/계획서' ? '원본 기안문' : '원본 공문'}</span>
               <button className="link" onClick={() => void showDoc(doc.id)}>
                 {doc.filename}
               </button>
               {doc.doc_date && <span className="muted small">{doc.doc_date}</span>}
+              {fileOf(doc.filename)}
             </li>
           )}
           {!doc && task.filename && (
@@ -397,6 +412,8 @@ export default function TaskView({ task, tasks, pins, backLabel, onBack, onOpen,
           )}
           {files
             .filter((f) => !(f.kind === 'doc' && f.ref_id === doc?.id))
+            // 같은 문서의 글과 파일이 둘 다 있으면 한 줄로
+            .filter((f) => f.kind !== 'file' || (f.name !== doc?.filename && !files.some((x) => x.kind === 'doc' && x.ref_id && x.name === f.name)))
             .map((f) => (
               <li key={f.id}>
                 <span className="badge">{KIND[f.kind] ?? '파일'}</span>
@@ -405,13 +422,12 @@ export default function TaskView({ task, tasks, pins, backLabel, onBack, onOpen,
                   onClick={() =>
                     f.kind === 'doc'
                       ? void showDoc(f.ref_id)
-                      : void window.api.work.openFile(f.id).then((r) => {
-                          if (!r.ok) toast(r.message, 'err')
-                        })
+                      : void openFile(f.id)
                   }
                 >
                   {f.name}
                 </button>
+                {f.kind === 'doc' && fileOf(f.name)}
                 <button className="icon-btn" aria-label={`${f.name} 떼기`} title="이 업무에서 떼어 냅니다. 원본은 그대로 있습니다" onClick={() => void window.api.work.removeFile(f.id).then(load)}>
                   ×
                 </button>
@@ -456,7 +472,7 @@ export default function TaskView({ task, tasks, pins, backLabel, onBack, onOpen,
           />
         </details>
         <p className="small muted" style={{ marginBottom: 0 }}>
-          구분: {task.task_type || '직접 등록'}
+          구분: {task.task_type === '개별 공문' ? '받은 공문' : task.task_type || '직접 등록'}
           {task.task_date_raw && ` · 문서상 시기: ${task.task_date_raw}`}
         </p>
       </div>

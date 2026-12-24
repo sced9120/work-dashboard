@@ -5199,3 +5199,137 @@ select.shelf-link {
   color: var(--muted);
   white-space: pre-wrap;
 }
+
+/* ---------- 문서로 업무 만들기 — 올린 파일 · 확인 화면 (3.9.7~) ---------- */
+.up-doc {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.learn-start {
+  padding: 28px 16px;
+}
+.learn-start p {
+  margin: 12px auto 0;
+  max-width: 520px;
+}
+.learn-unit .item-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.learn-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.learn-kind select {
+  width: auto;
+}
+.learn-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.learn-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.learn-more {
+  margin-top: 12px;
+}
+.learn-more summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+}
+.learn-more[open] summary {
+  margin-bottom: 10px;
+}
+.learn-check {
+  gap: 6px;
+  margin: 6px 0 10px;
+  cursor: pointer;
+}
+.learn-check input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+}
+.draft-confirm > .card {
+  margin-bottom: 12px;
+}
+.draft-cols {
+  display: grid;
+  grid-template-columns: minmax(200px, 1.3fr) minmax(220px, 1.4fr) minmax(120px, 0.7fr);
+  gap: 16px;
+}
+.draft-fill {
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.draft-step {
+  border-bottom: 1px solid var(--border);
+}
+.draft-step .step-row {
+  padding: 5px 2px;
+  border-bottom: 0;
+}
+.draft-step.off .draft-title,
+.draft-step.off .draft-date {
+  opacity: 0.5;
+}
+.draft-title {
+  flex: 1;
+  min-width: 0;
+}
+.draft-step .draft-title:not(:hover):not(:focus) {
+  border-color: transparent;
+  background: transparent;
+}
+.draft-look {
+  flex: none;
+  width: 34px;
+}
+.draft-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 0 2px 6px 38px;
+}
+.draft-check {
+  color: var(--warn);
+}
+.draft-source {
+  margin: 0 0 8px 38px;
+  padding: 7px 11px;
+  border-left: 3px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.draft-head .draft-source {
+  margin-left: 0;
+}
+.draft-foot {
+  padding: 4px 0 12px;
+}
+.draft-mini ol {
+  margin: 8px 0;
+  padding-left: 22px;
+  font-size: 13px;
+}
+@media (max-width: 760px) {
+  .draft-cols {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}

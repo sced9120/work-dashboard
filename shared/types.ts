@@ -179,9 +179,51 @@ export interface TaskDraft {
   mine?: boolean
   /** 내 일이 아니면, 문서가 적어 둔 담당 부서 */
   owner?: string
+
+  /* ---- 공문 · 기안문 한 건에서 뽑은 것 (3.9.7~, shared/gongmun.ts). 길라잡이에는 없다 ---- */
+  kind?: DocKind
+  /** AI 없이 규칙으로 뽑은 것 */
+  quick?: boolean
+  steps?: DraftStep[]
+  /** 문서에서 날짜가 적힌 줄 — 기본 틀을 바꿔도 다시 끼워 넣게 따로 둔다 (빠른 정리) */
+  dated?: DraftStep[]
+  /** 마감 YYYY-MM-DD ('' 이면 문서에 없음) 와 그 문장 */
+  due?: string
+  due_source?: string
+  due_check?: string
+  attachments?: string[]
+  /** 업무 묶음 이름 */
+  bundle?: string
+  /** 올린 파일 — 등록할 때 원문을 보관하고 업무 자료로 붙인다 */
+  originals?: DraftFile[]
+  /** 이미 보관해 둔 공문에서 뽑았으면 그 공문들 */
+  docs?: { id: number; name: string }[]
 }
 
-export type DocKind = '길라잡이/매뉴얼' | '개별 공문'
+/** 확인 화면에 보일 단계 한 줄 */
+export interface DraftStep {
+  title: string
+  due_date: string
+  /** 날짜가 적힌 문서의 문장 */
+  source: string
+  form_note: string
+  ref_date: string
+  /** 틀 · 작년 · 문서 · AI · 직접 */
+  origin: string
+  on: boolean
+  /** 날짜를 한 번 더 봐야 할 까닭 */
+  check: string
+}
+
+export interface DraftFile {
+  path: string
+  name: string
+  /** 읽어 낸 글 (못 읽었으면 빈 글) */
+  text: string
+}
+
+/** '개별 공문' 은 받은 공문 — 저장된 자료에 이 이름으로 남아 있어 그대로 쓴다 */
+export type DocKind = '길라잡이/매뉴얼' | '개별 공문' | '기안문/계획서'
 
 /* ---------- 학년도 ---------- */
 
