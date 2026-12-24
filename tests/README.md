@@ -12,6 +12,9 @@ node -r ./tests/hook.cjs ./tests/run_ocr.cjs       # 스캔 문서 → 엑셀 (O
 node -r ./tests/hook.cjs ./tests/run_vertex.cjs    # Gemini 를 Google Cloud(Vertex AI)로 — 서비스 계정 · Express
 node tests/t_gianmun.cjs                           # 받은 공문으로 기안문 — 근거 뽑기 · 지시 · 글 다듬기 (빌드 없이)
 node -r ./tests/hook.cjs ./tests/run_gianmun.cjs   # 기안문 초안(가림 확인) · 한글(.hwpx) 저장
+node tests/t_pumui.cjs                             # 물품 품의 목록 — 장바구니 글 읽기 · 단가 올림 · 합계 · 저장 전 확인 (빌드 없이)
+node -r ./tests/hook.cjs ./tests/run_pumui.cjs     # 품목내역 엑셀 저장 — 양식 모양 그대로 · 값의 자리
+node tests/t_setup.cjs                             # 처음 설정 — 마친 단계 · 다음 단계 · 이어서 하기 카드 (빌드 없이)
 node tests/t_docspec.cjs                           # 문서 작업실 설계도 — 줄 머리 · 표 합치기 · 열 너비 · 되쓰기 (빌드 없이)
 node -r ./tests/hook.cjs ./tests/run_studio.cjs    # 문서 작업실 — 자료 · 나눠 쓰기(가림) · 검사 고칠 줄 · 한글 없이 .hwpx
 node tests/t_docmerge.cjs                          # 학교 문서 만들기 + 작업실 합치기 — 양식 설계도 줄 · AI 에 넘길 글 · 메뉴 하나로 · 따라 배우기 글자 (빌드 없이)
@@ -150,6 +153,9 @@ Electron 의 Node 로 돌리려면 `ELECTRON_RUN_AS_NODE=1 node_modules/electron
 | `run_autoroute.cjs` | GPT 자동(쉬운 질문은 라우터 없이 luna · low, 업무 문서 · 어려움은 sol, 애매하면 luna 라우터 한 번, 라우터 실패 · 이상한 답 · 시간 초과면 sol · medium · 기본값, 이어 묻기, 첨부는 개수만) · Gemini 자동(3.8-flash · high / flash-lite · low / 3.6-flash · medium) · reasoning_effort · thinking 거절 시 빼고 다시 + 기억 · 자동이 아니면 안 붙음 · 대화 밖(askJson · askSeteuk)에서 자동 이름이 안 닿음 · 설정 기본 모델은 자동 불가 · 키 없음 |
 | `t_gianmun.cjs` | 기안 종류 6가지 · extractRef(기관 · 문서번호 · 시행일자 · 제목, 못 찾으면 빈 글) · 관련 줄(없는 조각 건너뜀) · 지시(관련 줄 · 지어내지 않기 · ○○) · formatGianmun(번호 띄어쓰기 · 붙임 · 끝. · 두 번 다듬어도 같음) |
 | `run_gianmun.cjs` | gianmun:draft(전화 · 이메일 가려 보냄 · 번호 다듬기 · 끝.) · gianmun:save(.hwpx 의 section0.xml 에 "1. 관련" 이 글자로 남음 · 취소 · 빈 글) |
+| `t_pumui.cjs` | 지어낸 쿠팡 장바구니 글 → 품목(옵션 없음 · 할인 없음 · 맨 끝 결제 금액 안 섞임) · 금액 못 읽은 것 · 단가 올림과 차이 · 빈 줄 · 저장 전 확인 · 저장한 표 다시 읽기 |
+| `run_pumui.cjs` | pumui:save(빈 목록 · 취소 · 부품 11개 · 칸 모양 번호 · 머리글 · 특수 문자 · 제어 문자 · 단위 기본값 · 금액 셈), 인터넷을 부르지 않음 |
+| `t_setup.cjs` | 다섯 단계 · 저장된 값으로 센 마친 단계 · 전임자 값 확인 · 이어서 할 단계 · 업데이트한 사람에게 카드 없음 · 망가진 기록 |
 | `t_docspec.cjs` | 설계도 줄 머리(제목 · # 번호는 프로그램이 · 가. 1) - · 단계 · ※ 는 앞 단계 · 흐름 · 상자 · 쪽나눔 · 그림 폭 · 서식 시작 · 바꾸기 · 붙임 이어 쓰기 · 메모는 문서 밖) · 표(^ 위 합침 · < 왼쪽 합침 · 첫열 · 비율, 수가 틀리면 알림) · 열 너비(합 · 비율 · 글 길이) · 되쓰기 그대로 · 그림 · 서식 이름 맞추기 |
 | `run_studio.cjs` | studio:add(자료 · 그림 · 빈 파일 알림 · 서식은 한글만) · studio:draft(차례 · 큰 제목 3개씩 나눠 쓰기 · 검사 = 4번, 휴대전화는 가명 · 기관 전화는 그대로 · 되돌림 · 고칠 줄 적용 · 못 찾은 줄 알림 · 진행 소식) · studio:build(한글 없이 .hwpx 만 · 그림 BinData · 표 · 합친 칸 · 쪽 번호 · 없는 서식 알림) · studio:save · studio:visual(K-EXAONE 은 그림 못 읽음) · 시험에서는 ORBIT_NO_HANCOM 으로 한글을 켜지 않음 |
 | `t_vertex.cjs` | geminiReady(key · vertex · express, 옛 설정은 key) · 주소 모양(key · vertex global · 리전 · express · 스트림 ?alt=sse · 이상한 위치는 global · 프로젝트 ID 인코딩) |

@@ -636,21 +636,6 @@ textarea {
   padding: 40px 20px;
 }
 
-.onboard-inner {
-  width: 100%;
-  max-width: 720px;
-}
-
-.onboard h1 {
-  font-size: 24px;
-  margin-bottom: 6px;
-}
-
-.onboard .lead {
-  color: var(--muted);
-  margin: 0 0 22px;
-}
-
 /* ---------- 진행 표시 ---------- */
 
 .progress {

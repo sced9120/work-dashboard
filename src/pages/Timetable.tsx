@@ -27,6 +27,7 @@ import {
 } from '../../shared/timetable'
 import type { PageId } from '../App'
 import TimetableSetup, { rulesSummary } from '../components/TimetableSetup'
+import MyNameSelect from '../components/MyNameSelect'
 import ChainList from '../components/ChainList'
 import PeerPanel from '../components/PeerPanel'
 import { findPeers, peerList } from '../../shared/ttpeers'
@@ -289,34 +290,7 @@ function MyTab({ T, onImport }: { T: TT; onImport: () => void }): JSX.Element {
           {T.base && <span className="badge badge-accent">한 주 {hoursOf(T.base)}시간</span>}
         </div>
         {T.tt ? (
-          <div className="row">
-            <select
-              value={T.me}
-              onChange={(e) =>
-                void (async () => {
-                  const name = e.target.value
-                  // 담임 칸이 있는 시간표면 우리 반도 채운다 (이미 정해 둔 것은 그대로)
-                  const home = name ? T.tt?.homerooms?.[name] : ''
-                  if (home && !T.myClass) {
-                    await window.api.setting.set(MY_CLASS_KEY, home)
-                    toast(`담임 반 ${home} 을(를) 우리 반으로 정했습니다.`, 'ok')
-                  }
-                  await T.save(TT_ME_KEY, name)
-                })()
-              }
-              style={{ width: 'auto', minWidth: 160 }}
-            >
-              <option value="">— 제 이름을 고르세요 —</option>
-              {T.tt.teachers.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-            <span className="muted small">
-              불러온 시간표에서 이 이름의 수업을 모읍니다. 이름 · 시간표는 이 PC 에만 두고 인수인계 파일에는 넣지 않습니다.
-            </span>
-          </div>
+          <MyNameSelect T={T} />
         ) : (
           <div className="note note-info">
             학교 시간표 엑셀을 불러오면 이름만 골라 내 시간표가 바로 만들어집니다.{' '}

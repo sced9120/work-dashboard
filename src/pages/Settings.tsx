@@ -10,6 +10,9 @@ import {
 import { LEVEL_KEY, SCHOOL_LEVELS } from '../../shared/helpdocs'
 import { geminiModeOf, geminiReady } from '../../shared/gemini'
 import { diffModels } from '../../shared/modelList'
+import { PROVIDERS } from '../lib/providers'
+import { pickRosterText } from '../lib/rosterFile'
+import { openLook, openSetup } from '../lib/setup'
 import NeisSettings from '../components/NeisSettings'
 import ThemeSettings from '../components/ThemeSettings'
 import ShellSettings from '../components/ShellSettings'
@@ -55,47 +58,6 @@ const DEFAULT_LOCAL: LocalSettings = {
   relay_key: ''
 }
 
-/** 서비스별 이름·키 발급처·키 생김새 · 모델 목록 · 가격 문서 */
-const PROVIDERS: Record<
-  Provider,
-  { label: string; keyUrl: string; keyHint: string; placeholder: string; modelsUrl: string; pricingUrl: string }
-> = {
-  gemini: {
-    label: 'Google Gemini',
-    keyUrl: 'https://aistudio.google.com/apikey',
-    keyHint: 'Google AI Studio(aistudio.google.com/apikey)에서 무료로 키를 만들 수 있습니다.',
-    placeholder: 'AIza…',
-    modelsUrl: 'https://ai.google.dev/gemini-api/docs/models',
-    pricingUrl: 'https://ai.google.dev/gemini-api/docs/pricing'
-  },
-  openai: {
-    label: 'OpenAI',
-    keyUrl: 'https://platform.openai.com/api-keys',
-    keyHint: 'platform.openai.com/api-keys 에서 키를 만들 수 있습니다. 사용량만큼 과금됩니다.',
-    placeholder: 'sk-…',
-    modelsUrl: 'https://developers.openai.com/api/docs/models',
-    pricingUrl: 'https://developers.openai.com/api/docs/pricing'
-  },
-  claude: {
-    label: 'Claude (Anthropic)',
-    keyUrl: 'https://console.anthropic.com/settings/keys',
-    keyHint:
-      'console.anthropic.com/settings/keys 에서 키를 만들 수 있습니다. 사용량만큼 과금됩니다.',
-    placeholder: 'sk-ant-…',
-    modelsUrl: 'https://platform.claude.com/docs/en/models/overview',
-    pricingUrl: 'https://platform.claude.com/docs/en/about-claude/pricing'
-  },
-  exaone: {
-    label: 'K-EXAONE (LG)',
-    keyUrl: 'https://docs.exaone.ai/',
-    keyHint:
-      'LG AI연구원 EXAONE API Platform(docs.exaone.ai)에서 [API Key 발급하기] 로 무료로 키를 만들 수 있습니다. 글만 읽습니다 — 사진 · 스캔 PDF 를 읽는 기능(문서 스캔 · 폴더째 정리)은 Gemini · OpenAI 로 합니다. 1초에 한 번 · 1분에 60번까지 부를 수 있습니다.',
-    placeholder: 'EXAONE API 키',
-    modelsUrl: 'https://docs.exaone.ai/ko/docs/models',
-    pricingUrl: 'https://docs.exaone.ai/ko/docs/rate-limits'
-  }
-}
-
 /**
  * 옆 메뉴 묶음. 차례가 곧 메뉴 차례다.
  * 학교 서버(CampusView) 연결이 들어오면 '나이스 연결' 아래에 { id: 'campus', … } 로 더한다.
@@ -103,7 +65,7 @@ const PROVIDERS: Record<
 const SECTIONS: { id: SettingsSection; icon: IconName; label: string; desc: string }[] = [
   { id: 'screen', icon: 'screen', label: '화면 · 테마', desc: '화면 구성 · 색 · 글자 크기' },
   { id: 'menu', icon: 'bars', label: '메뉴 · 바로가기', desc: '안 쓰는 메뉴 끄기 · 차례' },
-  { id: 'work', icon: 'school', label: '담당 업무', desc: '업무명 · 학교 · 업무분장표' },
+  { id: 'work', icon: 'school', label: '담당 업무', desc: '업무명 · 학교 · 처음 설정' },
   { id: 'neis', icon: 'meal', label: '나이스 연결', desc: '급식 · 학사일정 · 시간표' },
   { id: 'ai', icon: 'spark', label: 'AI 연결', desc: '서비스 · 키 · 모델' },
   { id: 'notify', icon: 'clock', label: '알림 · 자동 실행', desc: '기한 알림 · 켤 때 실행' },
@@ -189,23 +151,8 @@ export default function Settings({ onProfileChanged }: Props): JSX.Element {
 
   /** 업무분장표 파일에서 글을 뽑아 칸에 채운다. */
   const pickRoster = async (): Promise<void> => {
-    const picked = await window.api.files.pick()
-    if (!picked.length) return
-    setReading(true)
-    try {
-      const parts: string[] = []
-      for (const p of picked) {
-        const doc = await window.api.files.extract(p.path)
-        if (doc.error) toast(`${p.name}: ${doc.error}`, 'err')
-        else if (doc.text.trim()) parts.push(doc.text)
-      }
-      if (parts.length) {
-        setRoster((prev) => [prev, ...parts].filter(Boolean).join('\n\n'))
-        toast(`${parts.length}개 문서에서 읽어 왔습니다.`, 'ok')
-      }
-    } finally {
-      setReading(false)
-    }
+    const text = await pickRosterText(toast, setReading)
+    if (text) setRoster((prev) => [prev, text].filter(Boolean).join('\n\n'))
   }
 
   const saveLocal = async (): Promise<void> => {
@@ -485,6 +432,20 @@ export default function Settings({ onProfileChanged }: Props): JSX.Element {
                 <div className="row row-end">
                   <button className="btn btn-primary" onClick={() => void saveProfile()}>
                     저장
+                  </button>
+                </div>
+              </div>
+              <div className="card">
+                <div className="card-title">처음 설정 · 둘러보기</div>
+                <p className="hint" style={{ marginTop: 0 }}>
+                  처음 설치했을 때의 화면을 다시 엽니다. 지금 저장된 값이 채워져 있고, 정리해 둔 자료는 지우지 않습니다.
+                </p>
+                <div className="row">
+                  <button className="btn" onClick={() => openSetup()}>
+                    처음 설정 다시 하기
+                  </button>
+                  <button className="btn" onClick={() => openLook()}>
+                    둘러보기 다시 보기
                   </button>
                 </div>
               </div>

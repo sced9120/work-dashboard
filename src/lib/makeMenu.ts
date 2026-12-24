@@ -26,6 +26,7 @@ export const MAKE: { title: string; items: MakeItem[]; always?: boolean }[] = [
       { page: '위원회', icon: 'doc', label: '학교 문서 만들기', desc: '제목 · 양식 · 내용만 적으면 AI가 한글 문서로 · 서식 붙임까지' },
       { page: '발표', icon: 'screen', label: '발표자료 만들기', desc: '연수 · 협의회 슬라이드' },
       { page: '진도계획', icon: 'bars', label: '교과진도 계획', desc: '학사일정으로 주별 진도표 · 평가 계획' },
+      { page: '품의', icon: 'box', label: '물품 품의 목록', desc: '쇼핑몰 장바구니를 붙여 넣어 품목내역 엑셀로' },
       { page: '성취기준', icon: 'book', label: '성취기준 찾기', desc: '2022 개정 초 · 중 · 고 성취기준' },
       { page: 'OCR', icon: 'scan', label: '문서 스캔 · 정리', desc: '스캔 · 사진 속 표를 엑셀로' },
       { page: '변환', icon: 'file', label: 'PDF 변환', desc: '한글 · 오피스 · 사진을 한꺼번에 PDF 로' },

@@ -67,6 +67,8 @@ import type { OcrRequest } from '../../shared/ocr'
 import type { MdTable } from '../../shared/mdtable'
 import { classTimetable, clearNeisCache, mealsOn, nextMealDay, scheduleCached, schoolInfoForDocs, searchSchools, testNeis } from './neis'
 import type { TtRow } from '../../shared/timetable'
+import type { PumuiLine } from '../../shared/pumui'
+import { pumuiWorkbook } from './pumui'
 import { STD_EXAMPLE, aiReadTimetable, importTimetable, loadTimetable, rereadWithSheet, standardWorkbook } from './timetable'
 import { schoolContext } from './context'
 import { schoolPlace, searchPlaces, weatherAt } from './weather'
@@ -1306,6 +1308,23 @@ function registerIpc(): void {
     fs.writeFileSync(res.filePath, await standardWorkbook(blank ? STD_EXAMPLE : rows))
     savedPaths.add(path.resolve(res.filePath))
     return { ok: true, message: `저장했습니다: ${res.filePath}`, path: res.filePath }
+  })
+
+  /** 물품 품의 목록 → 품목내역 엑셀 (3.9.5~) */
+  ipcMain.handle('pumui:save', async (_e, lines: PumuiLine[]) => {
+    if (!mainWindow) return { ok: false, message: '창을 찾을 수 없습니다.' }
+    if (!Array.isArray(lines) || !lines.length) return { ok: false, message: '저장할 품목이 없습니다.' }
+    const d = new Date()
+    const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`
+    const target = await saveAs('품목내역 엑셀로 저장', `품목내역_${stamp}`, 'xlsx', '엑셀')
+    if (!target) return { ok: false, message: '취소했습니다.' }
+    try {
+      writeOut(target, pumuiWorkbook(lines))
+      return { ok: true, message: `저장했습니다: ${target}`, path: target }
+    } catch (e) {
+      const busy = (e as NodeJS.ErrnoException)?.code === 'EBUSY' || (e as NodeJS.ErrnoException)?.code === 'EPERM'
+      return { ok: false, message: busy ? '같은 이름의 파일이 엑셀에 열려 있습니다. 닫고 다시 저장하거나 다른 이름으로 저장해 주세요.' : e instanceof Error ? e.message : String(e) }
+    }
   })
 
   /** 화면에서 그린 그림(시간표 등)을 PNG 로 저장 */

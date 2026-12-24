@@ -2,7 +2,6 @@ import { Fragment, Suspense, lazy, useCallback, useEffect, useRef, useState } fr
 import type { UpdateInfo } from '../shared/types'
 import { ConfirmProvider, useConfirm } from './lib/confirm'
 import { ToastProvider } from './lib/toast'
-import Onboarding from './pages/Onboarding'
 import Home from './pages/Home'
 import Roadmap from './pages/Roadmap'
 import CalendarPage from './pages/CalendarPage'
@@ -30,6 +29,8 @@ import { PaneActive } from './lib/pane'
 import { parentOf } from './lib/navTree'
 import { loadTopicData } from './lib/topicStore'
 import { closeWorkTab, isTaskPage, openWorkTab, useWorkTabs, TASKS } from './lib/workTabs'
+import { useSetupEpoch, useSetupView } from './lib/setup'
+import SetupCard from './components/SetupCard'
 import UpBar from './components/UpBar'
 import WorkTabBar from './components/WorkTabBar'
 
@@ -38,6 +39,7 @@ import WorkTabBar from './components/WorkTabBar'
  * 첫 화면(홈 · 이번 주 · 달력)과 다른 곳에서 함께 쓰는 화면(로드맵 · 검색)은 처음부터 싣는다.
  * 켠 뒤 한가할 때 자주 쓰는 것부터 미리 받아 두어, 처음 열 때도 기다리지 않게 한다.
  */
+const FirstRun = lazy(() => import('./pages/FirstRun'))
 const Workflows = lazy(() => import('./pages/Workflows'))
 const Guide = lazy(() => import('./pages/Guide'))
 const Learn = lazy(() => import('./pages/Learn'))
@@ -62,6 +64,7 @@ const Homeroom = lazy(() => import('./pages/Homeroom'))
 const Standards = lazy(() => import('./pages/Standards'))
 const MakeHub = lazy(() => import('./pages/MakeHub'))
 const CoursePlan = lazy(() => import('./pages/CoursePlan'))
+const Pumui = lazy(() => import('./pages/Pumui'))
 const WARM = [() => import('./pages/Seteuk'), () => import('./pages/Chat'), () => import('./pages/Settings'), () => import('./pages/Homeroom'), () => import('./pages/Messenger')]
 function warmPages(): void {
   const idle = (cb: () => void): void => {
@@ -110,6 +113,7 @@ export type PageId =
   | '세특'
   | '성취기준'
   | '진도계획'
+  | '품의'
   /** 3.9.0~ 자료 만들기 · 기록 화면들의 윗자리 (pages/MakeHub) */
   | '만들기'
 
@@ -159,6 +163,10 @@ function Shell(): JSX.Element {
   const [learning, setLearning] = useState<PageId | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [jobTitle, setJobTitle] = useState('')
+  /** 처음 설정 · 둘러보기 — 떠 있는 동안 뒤 화면의 단축키를 받지 않는다 */
+  const setupView = useSetupView()
+  const setupEpoch = useSetupEpoch()
+  const blocked = !jobTitle || !!setupView
   const [schoolName, setSchoolName] = useState('')
   const [page, setPageRaw] = useState<PageId>('홈')
   const ask = useConfirm()
@@ -296,6 +304,7 @@ function Shell(): JSX.Element {
 
   // 뒤로 가기: Alt+← · 마우스 뒤로 단추 → 방금 있던 곳이 아니라 한 칸 위로 (3.9.0~)
   useEffect(() => {
+    if (blocked) return
     const typing = (t: EventTarget | null): boolean => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
     const onKey = (e: KeyboardEvent): void => {
       const back = (e.altKey && !e.ctrlKey && !e.metaKey && e.key === 'ArrowLeft') || e.key === 'BrowserBack'
@@ -314,10 +323,11 @@ function Shell(): JSX.Element {
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('mouseup', onMouse)
     }
-  }, [goUp])
+  }, [goUp, blocked])
 
   // Ctrl+K 는 어디서든 통합 검색, F1 은 지금 화면 따라 배우기
   useEffect(() => {
+    if (blocked) return
     const onKey = (e: KeyboardEvent): void => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault()
@@ -337,13 +347,24 @@ function Shell(): JSX.Element {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [page, ui.shell])
+  }, [page, ui.shell, blocked])
 
   if (!loaded) return <div className="onboard muted">불러오는 중…</div>
 
-  if (!jobTitle) {
-    return <Onboarding onDone={reloadProfile} />
-  }
+  const firstRun = (
+    <Suspense fallback={<PageLoading />}>
+      <FirstRun first={!jobTitle} onProfile={reloadProfile} onGo={setPage} />
+    </Suspense>
+  )
+  // 업무명이 없으면 처음 설치한 것 — 고르는 화면부터. 업무명이 있는 사람에게는 부르지 않는 한 뜨지 않는다
+  if (!jobTitle) return firstRun
+  /** 처음 설정 · 둘러보기를 다시 열면 뒤 화면은 닫지 않고 숨긴다 (하던 작업 탭이 그대로 남게) */
+  const withSetup = (shell: JSX.Element): JSX.Element => (
+    <>
+      <div style={{ display: setupView ? 'none' : 'contents' }}>{shell}</div>
+      {setupView && firstRun}
+    </>
+  )
 
   const collapsed = ui.navCollapsed
   /** 접힌 메뉴에서는 이름이 안 보이므로 마우스를 올리면 뜨게 한다 */
@@ -434,6 +455,7 @@ function Shell(): JSX.Element {
   /** 화면 하나를 그린다 — 지금 보는 화면과, 작업 탭으로 뒤에 살려 둔 화면이 같이 쓴다 */
   const renderPage = (id: PageId): JSX.Element => (
     <>
+      {id === '홈' && <SetupCard />}
       {id === '홈' && (ui.shell === 'new' ? <TodayBoard jobTitle={jobTitle} onGo={setPage} /> : <Home jobTitle={jobTitle} onGo={setPage} />)}
       {id === '달력' && <CalendarPage onGo={setPage} />}
       {id === '시간표' && <Timetable onGo={setPage} />}
@@ -463,6 +485,7 @@ function Shell(): JSX.Element {
       {id === '세특' && <Seteuk onGo={setPage} />}
       {id === '성취기준' && <Standards onGo={setPage} />}
       {id === '진도계획' && <CoursePlan onGo={setPage} />}
+      {id === '품의' && <Pumui />}
       
       {id === '만들기' && <MakeHub onGo={setPage} />}
     </>
@@ -475,7 +498,7 @@ function Shell(): JSX.Element {
   const pages = (
     <>
       {!isTaskPage(page) && (
-        <PageGuard page={page} onHome={() => setPage('홈')}>
+        <PageGuard key={setupEpoch} page={page} onHome={() => setPage('홈')}>
           <Suspense fallback={<PageLoading />}>{renderPage(page)}</Suspense>
         </PageGuard>
       )}
@@ -534,7 +557,7 @@ function Shell(): JSX.Element {
   )
 
   if (ui.shell === 'new') {
-    return (
+    return withSetup(
       <>
         <NewShell
           page={page}
@@ -560,7 +583,7 @@ function Shell(): JSX.Element {
     )
   }
 
-  return (
+  return withSetup(
     <div className={`shell ${collapsed ? 'nav-collapsed' : ''}`}>
       <nav className="sidebar" aria-label="메뉴">
         <div className="side-brand">

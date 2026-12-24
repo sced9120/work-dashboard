@@ -10,6 +10,8 @@ import GianmunCard from '../components/GianmunCard'
 import { requestMemo } from '../lib/memos'
 import { takeSearch } from '../lib/chatBridge'
 import { requestSettingsSection } from '../lib/settingsNav'
+import { findScreens } from '../lib/navTree'
+import Icon from '../components/Icon'
 
 interface Props {
   jobTitle: string
@@ -35,6 +37,8 @@ export default function Search({ jobTitle, onGo }: Props): JSX.Element {
   const [hits, setHits] = useState<SearchHit[] | null>(null)
   /** 교육청 학교업무 도움자료에서 찾은 것 */
   const [helpHits, setHelpHits] = useState<HelpHit[]>([])
+  /** 이름 · 설명에 그 낱말이 든 화면 (물품 품의 목록 · PDF 변환 …) */
+  const [screens, setScreens] = useState<ReturnType<typeof findScreens>>([])
   const [sortBy, setSortBy] = useState<SortBy>('관련도')
   const [searching, setSearching] = useState(false)
   const [docCount, setDocCount] = useState(0)
@@ -90,6 +94,7 @@ export default function Search({ jobTitle, onGo }: Props): JSX.Element {
       const [found, help] = await Promise.all([window.api.search.run(q), window.api.help.search(q)])
       setHits(found)
       setHelpHits(help)
+      setScreens(findScreens(q))
     } finally {
       setSearching(false)
     }
@@ -221,6 +226,24 @@ export default function Search({ jobTitle, onGo }: Props): JSX.Element {
 
       {hits !== null && (
         <>
+          {screens.length > 0 && (
+            <div className="card" style={{ marginBottom: 14 }}>
+              <div className="card-title">화면 바로 가기</div>
+              <div className="ns-pop-grid">
+                {screens.map((s) => (
+                  <button key={s.page} data-screen={s.page} className="ns-pop-item" onClick={() => onGo(s.page)}>
+                    <span className="ns-pop-ico">
+                      <Icon name={s.icon} size={20} />
+                    </span>
+                    <span className="ns-pop-text">
+                      <b>{s.label}</b>
+                      <small>{s.desc}</small>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="card" style={{ marginBottom: 14 }}>
             <div className="row">
               <span className="badge badge-accent">{hits.length}건</span>

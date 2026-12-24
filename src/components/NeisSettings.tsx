@@ -9,6 +9,10 @@ interface Props {
   schoolName: string
   level: string
   onApplyProfile: (name: string, level: string) => Promise<void>
+  /** 처음 설정 — 인증키(선택)는 접어 두고 학교 찾기만 앞에 보인다 */
+  brief?: boolean
+  /** 학교를 연결하거나 끊었을 때 */
+  onLinked?: (linked: boolean) => void
 }
 
 /** 나이스 학교 종류 → 설정의 학교급 */
@@ -20,7 +24,7 @@ function levelOf(kind: string): string {
  * [설정] 의 나이스 연결. 우리 학교를 찾아 연결하고, 인증키를 넣는다.
  * 인증키는 AI 키처럼 이 PC 에만(암호화) 두고, 연결한 학교는 인수인계 파일로 넘어간다.
  */
-export default function NeisSettings({ schoolName, level, onApplyProfile }: Props): JSX.Element {
+export default function NeisSettings({ schoolName, level, onApplyProfile, brief, onLinked }: Props): JSX.Element {
   const toast = useToast()
   const [school, setSchool] = useState<NeisSchool | null>(null)
   const [query, setQuery] = useState('')
@@ -74,6 +78,7 @@ export default function NeisSettings({ schoolName, level, onApplyProfile }: Prop
     setSchool(s)
     setFound(null)
     setTestMsg(null)
+    onLinked?.(true)
     toast(`${s.name} 을(를) 연결했습니다. 홈에 오늘 급식이 뜹니다.`, 'ok')
   }
 
@@ -82,6 +87,7 @@ export default function NeisSettings({ schoolName, level, onApplyProfile }: Prop
     await window.api.neis.clearCache()
     setSchool(null)
     setTestMsg(null)
+    onLinked?.(false)
   }
 
   const saveKey = async (): Promise<void> => {
@@ -107,6 +113,72 @@ export default function NeisSettings({ schoolName, level, onApplyProfile }: Prop
   const want = school ? { name: school.name, level: levelOf(school.kind) } : null
   const profileDiffers = !!want && (want.name !== schoolName.trim() || (!!want.level && want.level !== level))
 
+  /* 2. 인증키 */
+  const keyBox = (
+    <div className="field">
+      <label>2. 인증키 (선택)</label>
+      <div className="neis-need">
+        <div>
+          <b>키 없이도 되는 것</b> — 학교 찾기, 홈의 오늘 급식
+        </div>
+        <div>
+          <b>키가 있어야 되는 것</b> — 학사일정 한꺼번에 가져오기(한 번에 5건을 넘기 때문)
+        </div>
+      </div>
+      <div className="row" style={{ marginTop: 8 }}>
+        <input
+          type={showKey ? 'text' : 'password'}
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+          placeholder="발급받은 인증키를 붙여넣으세요"
+          autoComplete="off"
+          spellCheck={false}
+          style={{ flex: 1, minWidth: 220 }}
+        />
+        <button className="btn btn-sm btn-ghost" onClick={() => setShowKey((v) => !v)}>
+          {showKey ? '가리기' : '보기'}
+        </button>
+        <button className="btn btn-sm btn-primary" onClick={() => void saveKey()} disabled={key.trim() === savedKey}>
+          저장
+        </button>
+        <button className="btn btn-sm" onClick={() => void test()} disabled={testing}>
+          {testing ? '확인 중…' : '연결 확인'}
+        </button>
+      </div>
+      {testMsg && (
+        <div className={`note ${testMsg.ok ? 'note-ok' : 'note-danger'}`} style={{ marginTop: 8 }}>
+          {testMsg.message}
+        </div>
+      )}
+      <div className="hint">
+        인증키는 AI 키처럼 <b>이 PC 에만 암호화해 저장</b>하고, 인수인계 파일에는 넣지 않습니다. 연결한 학교는
+        인수인계 파일에 함께 넘어갑니다.
+      </div>
+
+      <details className="neis-howto">
+        <summary>인증키 받는 법 (무료 · 바로 발급)</summary>
+        <ol>
+          <li>
+            아래 <b>[인증키 신청 화면 열기]</b> 를 누릅니다. (교육정보 개방 포털 → 활용가이드 → 인증키 신청)
+          </li>
+          <li>
+            <b>구글 · 네이버 · 카카오</b> 계정으로 로그인합니다. 따로 회원가입하지 않아도 됩니다.
+          </li>
+          <li>
+            신청 칸에 쓰임새를 적습니다. 예) 활용 용도: <i>학교 업무용</i>, 내용: <i>학교 급식·학사일정 확인</i>
+          </li>
+          <li>
+            신청하면 <b>바로 발급</b>됩니다. <b>마이페이지 → 인증키 발급 내역</b> 에서 키를 복사합니다.
+          </li>
+          <li>위 칸에 붙여넣고 [저장] → [연결 확인].</li>
+        </ol>
+        <button className="btn btn-sm" onClick={() => void window.api.shell.open(NEIS_KEY_PAGE)}>
+          인증키 신청 화면 열기 ↗
+        </button>
+      </details>
+    </div>
+  )
+
   return (
     <div className="card">
       <div className="card-title">
@@ -122,7 +194,7 @@ export default function NeisSettings({ schoolName, level, onApplyProfile }: Prop
 
       {/* 1. 학교 */}
       <div className="field">
-        <label>1. 우리 학교</label>
+        <label>{brief ? '우리 학교' : '1. 우리 학교'}</label>
         {school ? (
           <div className="neis-school">
             <div style={{ minWidth: 0 }}>
@@ -179,7 +251,7 @@ export default function NeisSettings({ schoolName, level, onApplyProfile }: Prop
         )}
         {want && profileDiffers && (
           <div className="note note-info" style={{ marginTop: 8 }}>
-            위 [담당 업무] 의 학교명 · 학교급이 연결한 학교와 다릅니다.{' '}
+            적어 둔 학교명 · 학교급이 연결한 학교와 다릅니다.{' '}
             <button
               className="btn btn-sm"
               onClick={() =>
@@ -196,69 +268,14 @@ export default function NeisSettings({ schoolName, level, onApplyProfile }: Prop
         )}
       </div>
 
-      {/* 2. 인증키 */}
-      <div className="field">
-        <label>2. 인증키 (선택)</label>
-        <div className="neis-need">
-          <div>
-            <b>키 없이도 되는 것</b> — 학교 찾기, 홈의 오늘 급식
-          </div>
-          <div>
-            <b>키가 있어야 되는 것</b> — 학사일정 한꺼번에 가져오기(한 번에 5건을 넘기 때문)
-          </div>
-        </div>
-        <div className="row" style={{ marginTop: 8 }}>
-          <input
-            type={showKey ? 'text' : 'password'}
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-            placeholder="발급받은 인증키를 붙여넣으세요"
-            autoComplete="off"
-            spellCheck={false}
-            style={{ flex: 1, minWidth: 220 }}
-          />
-          <button className="btn btn-sm btn-ghost" onClick={() => setShowKey((v) => !v)}>
-            {showKey ? '가리기' : '보기'}
-          </button>
-          <button className="btn btn-sm btn-primary" onClick={() => void saveKey()} disabled={key.trim() === savedKey}>
-            저장
-          </button>
-          <button className="btn btn-sm" onClick={() => void test()} disabled={testing}>
-            {testing ? '확인 중…' : '연결 확인'}
-          </button>
-        </div>
-        {testMsg && (
-          <div className={`note ${testMsg.ok ? 'note-ok' : 'note-danger'}`} style={{ marginTop: 8 }}>
-            {testMsg.message}
-          </div>
-        )}
-        <div className="hint">
-          인증키는 AI 키처럼 <b>이 PC 에만 암호화해 저장</b>하고, 인수인계 파일에는 넣지 않습니다. 연결한 학교는
-          인수인계 파일에 함께 넘어갑니다.
-        </div>
-
+      {brief ? (
         <details className="neis-howto">
-          <summary>인증키 받는 법 (무료 · 바로 발급)</summary>
-          <ol>
-            <li>
-              아래 <b>[인증키 신청 화면 열기]</b> 를 누릅니다. (교육정보 개방 포털 → 활용가이드 → 인증키 신청)
-            </li>
-            <li>
-              <b>구글 · 네이버 · 카카오</b> 계정으로 로그인합니다. 따로 회원가입하지 않아도 됩니다.
-            </li>
-            <li>
-              신청 칸에 쓰임새를 적습니다. 예) 활용 용도: <i>학교 업무용</i>, 내용: <i>학교 급식·학사일정 확인</i>
-            </li>
-            <li>
-              신청하면 <b>바로 발급</b>됩니다. <b>마이페이지 → 인증키 발급 내역</b> 에서 키를 복사합니다.
-            </li>
-            <li>위 칸에 붙여넣고 [저장] → [연결 확인].</li>
-          </ol>
-          <button className="btn btn-sm" onClick={() => void window.api.shell.open(NEIS_KEY_PAGE)}>
-            인증키 신청 화면 열기 ↗
-          </button>
+          <summary>인증키도 지금 넣기 (선택 — 학사일정을 한꺼번에 가져올 때 필요)</summary>
+          {keyBox}
         </details>
-      </div>
+      ) : (
+        keyBox
+      )}
     </div>
   )
 }

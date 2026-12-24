@@ -22,6 +22,7 @@ export const TASKS: Partial<Record<PageId, TaskMeta>> = {
   위원회: { icon: 'doc', label: '학교 문서' },
   발표: { icon: 'screen', label: '발표자료' },
   진도계획: { icon: 'bars', label: '교과진도' },
+  품의: { icon: 'box', label: '물품 품의' },
   성취기준: { icon: 'book', label: '성취기준' },
   OCR: { icon: 'scan', label: '문서 스캔' },
   변환: { icon: 'file', label: 'PDF 변환' },

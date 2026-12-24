@@ -82,6 +82,7 @@ import type { XlsxPreview } from '../../shared/seteukXlsx'
 import type { SeteukReviewReply, SeteukReviewRequest } from '../../shared/seteukReview'
 import type { SeteukMapReply, SeteukMapRequest } from '../../shared/seteukMap'
 import type { SeteukSpellFix } from '../../shared/seteukSpell'
+import type { PumuiLine } from '../../shared/pumui'
 import type { SchoolTimetable, TtRow } from '../../shared/timetable'
 import type {
   ComposeResult,
@@ -518,6 +519,10 @@ const api = {
     clear: (): Promise<void> => ipcRenderer.invoke('tt:clear'),
     /** 표준 자료(교사 · 요일 · 교시 · 반 · 과목 · 블록 · 구분)를 엑셀로 저장 */
     exportStandard: (rows: TtRow[]): Promise<ActionResult> => ipcRenderer.invoke('tt:exportStandard', rows)
+  },
+  /** 물품 품의 목록을 학교 회계 시스템 품목내역 양식(엑셀)으로 저장 (3.9.5~) */
+  pumui: {
+    save: (lines: PumuiLine[]): Promise<ActionResult> => ipcRenderer.invoke('pumui:save', lines)
   },
   image: {
     savePng: (args: { name: string; dataUrl: string }): Promise<ActionResult> => ipcRenderer.invoke('image:savePng', args)

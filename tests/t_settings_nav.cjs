@@ -12,12 +12,13 @@ const fakes = {
   FeedbackCard: "export default () => '[FeedbackCard]'",
   Icon: "export default () => null",
   toast: 'export const useToast = () => () => undefined',
+  setup: 'export const openLook = () => undefined; export const openSetup = () => undefined',
   catalog: 'export const useCatalog = () => ({ catalog: { feedback: globalThis.__feedback, themes: [] } })'
 }
 const fake = {
   name: 'fake',
   setup(b) {
-    b.onResolve({ filter: /\/(components\/(NeisSettings|ThemeSettings|ShellSettings|MenuSettings|FeedbackCard|Icon)|lib\/(toast|catalog))$/ }, (a) => ({
+    b.onResolve({ filter: /\/(components\/(NeisSettings|ThemeSettings|ShellSettings|MenuSettings|FeedbackCard|Icon)|lib\/(toast|catalog|setup))$/ }, (a) => ({
       path: a.path.split('/').pop(),
       namespace: 'fake'
     }))
