@@ -1,5 +1,5 @@
 import type { PageId } from '../App'
-import { navLabel } from './nav'
+import { TABS, navLabel, tabIdOf } from './nav'
 import { getUiPrefs } from './theme'
 
 /**
@@ -71,9 +71,8 @@ const WORK_TOUR: Tour = {
   page: '로드맵',
   intro: '업무마다 할 일을 단계로 · 자료와 요령을 한곳에',
   steps: [
-    { sel: H1, title: '내 업무', body: '공문 하나가 업무 하나입니다. 해마다 되풀이되는 일(방과후학교, 학교폭력 …)은 업무 묶음으로 모입니다.' },
-    { sel: '.main .viewswitch', title: '네 가지 보기', body: '업무는 할 일 목록, 한 해 흐름은 3월부터의 그림, 묶음 자료는 묶음마다 모인 공문, 흐름도는 그려 둔 그림 모아 보기입니다. 전의 워크플로우 화면은 흐름도로 옮겼습니다.' },
-    { sel: '.main .work-group', title: '업무 묶음', body: '묶음 이름을 누르면 접히고, [공문 · 흐름도 보기] 를 누르면 그 묶음의 공문이 날짜순으로 나옵니다. 한 번 정한 묶음 이름은 저절로 바뀌지 않습니다.', optional: true },
+    { sel: H1, title: '업무', body: '공문 하나가 업무 하나입니다. 해마다 되풀이되는 일(방과후학교, 학교폭력 …)은 업무 묶음으로 모입니다. 내 업무에는 업무 · 한 해 흐름 · 기한 · 참고 자료 네 화면이 있습니다.' },
+    { sel: '.main .work-group', title: '업무 묶음', body: '묶음 이름을 누르면 접히고, [공문 · 흐름도 보기] 를 누르면 [참고 자료] 에서 그 묶음의 공문이 날짜순으로 나옵니다. 한 번 정한 묶음 이름은 저절로 바뀌지 않습니다.', optional: true },
     { sel: '.main .work-open', click: true, title: '업무를 하나 눌러 보세요', body: '오른쪽의 2/5 는 다섯 단계 가운데 둘을 마쳤다는 뜻이고, 날짜를 넣은 단계가 있으면 D-day 가 붙습니다.', optional: true },
     { sel: '.main .task-head', title: '업무 화면', body: '묶음 › 업무 이름과 남은 날, 마친 단계 수가 보입니다. 지난 학년도에 같은 일을 했으면 [작년 것 보기] 가 나옵니다.', optional: true },
     { sel: '.main .steps', title: '단계', body: '할 일을 한 줄에 하나씩 적고, 마치면 체크합니다. 줄마다 날짜와 서식을 적을 수 있고, 비어 있으면 아래 기본 틀(자료 제출 · 행사 · 위원회 …)로 채웁니다.', optional: true },
@@ -81,6 +80,23 @@ const WORK_TOUR: Tour = {
     { sel: '.main .task-points', up: '.card', title: '내 요령', body: '담당 장학사 연락처, 매년 반복되는 실수, 결재 라인처럼 다음 담당자에게 넘길 것을 적습니다. 전의 업무 가이드에 적은 것도 여기 있습니다.', optional: true },
     { sel: '.main .task-back', click: true, title: '목록으로', body: '눌러서 업무 목록으로 돌아갑니다. Alt+← 도 됩니다.', optional: true },
     { title: '업무가 비어 있다면', body: '오른쪽 위 [공문 · 기안문 올리기] 로 파일을 고르거나, [업무 직접 추가] 로 시작하세요.' }
+  ]
+}
+
+/** 참고 자료 — 묶음 자료 · 보관한 공문 · 흐름도 · 도움자료 (3.9.9~) */
+const REF_TOUR: Tour = {
+  page: '참고자료',
+  intro: '묶음마다 모인 공문 · 그려 둔 흐름도 · 교육청 학교업무 도움자료',
+  steps: [
+    { sel: H1, title: '참고 자료', body: '일하다가 찾아볼 것을 모았습니다. 할 일은 [업무] 에서 봅니다.' },
+    { sel: '.main .viewswitch', title: '네 가지', body: '묶음 자료는 업무 묶음마다 모인 공문과 흐름도, 보관한 공문은 원문 모두, 흐름도는 그려 둔 그림 모아 보기, 도움자료는 교육청이 업무마다 엮어 둔 자료 폴더입니다.' },
+    { sel: '.main .viewswitch-btn', text: '묶음 자료', click: true, title: '묶음 자료를 눌러 보세요', body: '왼쪽에서 묶음을 고르면 그 묶음의 공문 · 업무가 날짜순으로 나옵니다. 묶음 이름을 바꾸거나 업무를 다른 묶음으로 옮기는 것도 여기서 합니다.' },
+    { sel: '.main .viewswitch-btn', text: '보관한 공문', click: true, title: '보관한 공문', body: '눌러 보세요. 업무에 잇지 않은 것까지 보관한 원문이 모두 나옵니다.' },
+    { sel: '.main .viewswitch-btn', text: '도움자료', click: true, title: '도움자료', body: '눌러 보세요. 경남교육청 학교업무 도움자료의 업무별 자료 목록입니다. 맡은 업무를 골라 두면 맨 위에 모입니다.' },
+    { sel: '.main button', text: '내 업무 고르기', title: '내 업무 고르기', body: '맡은 업무를 골라 두면 이 화면과 홈, 도우미 답에 그 자료가 먼저 나옵니다.', optional: true },
+    { sel: '.main input[type="text"]', title: '찾기', body: '업무 이름이나 자료 이름으로 찾습니다. 예: 학교폭력, 생기부 정정, 체험학습 서식', optional: true },
+    { sel: '.main button', text: '중고등학교', click: true, title: '학교급 고르기', body: '눌러 보세요. 학교급마다 업무 묶음이 다릅니다.', optional: true },
+    { sel: '.main .help-item', title: '업무 한 줄', body: '누르면 자료 이름이 펼쳐지고, 자료 폴더 ↗로 교육청 누리집의 그 폴더를 엽니다. ☆을 누르면 내 업무에 들어갑니다.', optional: true }
   ]
 }
 
@@ -155,7 +171,7 @@ export const TOURS: Record<PageId, Tour> = {
     page: '기한',
     intro: '통보 · 통지 기한을 D-day로 챙기기',
     steps: [
-      { sel: H1, title: '절차 기한', body: '위에는 내 업무의 단계에 적은 마감이, 아래에는 학교폭력 · 선도처럼 날짜가 정해진 통보 · 통지가 D-day로 나옵니다. 다가오면 홈과 윈도우 알림에 뜹니다.' },
+      { sel: H1, title: '기한', body: '위에는 내 업무의 단계에 적은 마감이, 아래에는 학교폭력 · 선도처럼 날짜가 정해진 통보 · 통지가 D-day로 나옵니다. 다가오면 홈과 윈도우 알림에 뜹니다.' },
       { sel: '.main button', text: '기한 추가', click: true, title: '기한 추가를 눌러 보세요', body: '무엇을 언제까지 해야 하는지 적는 칸이 열립니다.' },
       { sel: '.main button', text: '등록', exact: true, up: '.card', title: '무엇을, 언제까지', body: '할 일과 기한 날짜, 관련 사안을 적고 등록하면 목록과 홈에 뜹니다. 지금은 연습이니 등록하지 않아도 됩니다.', optional: true },
       { sel: '.main button', text: '취소', exact: true, click: true, title: '취소로 닫기', body: '연습이 끝났으면 취소를 눌러 닫으세요.', optional: true },
@@ -187,7 +203,7 @@ export const TOURS: Record<PageId, Tour> = {
     page: '담임',
     intro: '우리 반 학생 명단 · 상담 · 출결 · 학생부를 한곳에서',
     steps: [
-      { sel: H1, title: '담임', body: '우리 반 학생 명단, 상담 기록, 출결, 학생부 분석을 한곳에 모았습니다. 위 탭의 [담임] 이나 오른쪽 위 [만들기] 에서 열고, 설정의 메뉴에서 탭을 숨길 수도 있습니다.' },
+      { sel: H1, title: '담임', body: '우리 반 학생 명단, 상담 기록, 출결, 학생부 분석을 한곳에 모았습니다. 쓰지 않으면 설정의 메뉴에서 숨길 수 있고, 숨긴 뒤에는 [만들기] 의 [기록] 에서 엽니다.' },
       { sel: '.main .memo-filter', title: '네 칸', body: '학생 명단 · 상담 기록 · 출결 · 학생부 분석을 작은 단추로 고릅니다. 마지막에 본 칸을 기억합니다. 학생부 살펴보기는 세특 작성실에서 이쪽으로 옮겼습니다.' },
       { sel: '.main .memo-filter button', text: '학생 명단', click: true, title: '학생 명단부터', body: '눌러 보세요. 번호 · 이름을 붙여 넣거나(엑셀의 두 칸도 됩니다) 한 명씩 더합니다. 학부모 연락과 메모도 적어 둡니다. 출결과 같은 명단이라 한 번만 넣으면 됩니다.' },
       { sel: '.main .memo-filter button', text: '상담 기록', click: true, title: '상담 기록', body: '눌러 보세요. 학생 × 달 표의 칸을 눌러 날짜 · 대상 · 방법 · 내용을 적습니다. 상담 예정을 넣으면 달력에도 이름 없이 번호만 적힙니다. [학부모 글] 은 AI 없이 보낼 글을 만들어 줍니다.' },
@@ -221,10 +237,10 @@ export const TOURS: Record<PageId, Tour> = {
   },
   만들기: {
     page: '만들기',
-    intro: '자료 만들기 · 기록 화면을 한곳에서 고르기',
+    intro: '문서 · 파일 도구 · 기록 화면을 한곳에서 고르기',
     steps: [
       { sel: H1, title: '만들기', body: '문서 · 발표 · 스캔 · PDF 처럼 무언가를 만드는 화면의 윗자리입니다. 안쪽 화면에서 [뒤로] 를 누르면 여기로 돌아옵니다.' },
-      { sel: '.main .make-hub-group', title: '묶음', body: '하는 일에 따라 묶어 두었습니다. 열어 둔 작업에는 ● 표시가 붙습니다.' },
+      { sel: '.main .make-hub-group', title: '묶음', body: '문서 · 파일 도구 · 기록 셋으로 묶었습니다. 열어 둔 작업에는 ● 표시가 붙습니다.' },
       { sel: '.wt-bar', title: '아래 작업 탭', body: '작업 화면을 열면 아래에 탭이 생깁니다. 다른 화면에 다녀와도 하던 것이 그대로이고, ×로 닫을 수 있습니다.', optional: true }
     ]
   },
@@ -234,7 +250,7 @@ export const TOURS: Record<PageId, Tour> = {
     steps: [
       { sel: H1, title: '자유 메모장', body: '떠오른 것을 바로 적는 메모와, 업무 묶음에 매이지 않은 자유 흐름도를 한곳에 둡니다. 적는 대로 저절로 저장됩니다.' },
       { sel: '.main .memo-new button', text: '메모', title: '새 메모', body: '누르면 빈 메모가 생기고 바로 적을 수 있습니다. 제목을 비워 두면 첫 줄이 이름이 됩니다.' },
-      { sel: '.main .memo-new button', text: '흐름도', title: '자유 흐름도', body: '시작 · 단계 · 판단 · 끝 상자를 이어 흐름도를 그립니다. [내 업무 → 흐름도] 아래에도 모여 보입니다.' },
+      { sel: '.main .memo-new button', text: '흐름도', title: '자유 흐름도', body: '시작 · 단계 · 판단 · 끝 상자를 이어 흐름도를 그립니다. [내 업무 → 참고 자료 → 흐름도] 아래에도 모여 보입니다.' },
       { sel: '.main .memo-list', title: '목록', body: '고정한 것이 맨 위, 나머지는 고친 차례입니다. 위 칸에서 찾고 메모 · 흐름도로 골라 봅니다. 통합 검색(Ctrl+K)에도 걸립니다.' },
       { sel: '.main .memo-share', title: '다음 담당자에게도 넘기기', body: '자유 메모장은 나만 보는 것이 기본입니다. 이것을 켠 메모만 인수인계 파일에 들어갑니다.', optional: true }
     ]
@@ -265,17 +281,18 @@ export const TOURS: Record<PageId, Tour> = {
     ]
   },
   가이드: WORK_TOUR,
-  도움자료: {
-    page: '도움자료',
-    intro: '교육청 학교업무 도움자료 247개 업무',
+  한해흐름: {
+    page: '한해흐름',
+    intro: '3월부터 이듬해 2월까지 업무를 한눈에',
     steps: [
-      { sel: H1, title: '학교업무 도움자료', body: '경남교육청 학교업무 도움자료의 업무별 자료 목록입니다. 내 업무를 골라 두면 맨 위에 모입니다.' },
-      { sel: '.main button', text: '내 업무 고르기', title: '내 업무 고르기', body: '맡은 업무를 골라 두면 이 화면과 홈, 도우미 답에 그 자료가 먼저 나옵니다.', optional: true },
-      { sel: '.main input[type="text"]', title: '찾기', body: '업무 이름이나 자료 이름으로 찾습니다. 예: 학교폭력, 생기부 정정, 체험학습 서식', optional: true },
-      { sel: '.main button', text: '중고등학교', click: true, title: '학교급 고르기', body: '눌러 보세요. 학교급마다 업무 묶음이 다릅니다.', optional: true },
-      { sel: '.main .help-item', title: '업무 한 줄', body: '누르면 자료 이름이 펼쳐지고, 자료 폴더 ↗로 교육청 누리집의 그 폴더를 엽니다. ☆을 누르면 내 업무에 들어갑니다.', optional: true }
+      { sel: H1, title: '한 해 흐름', body: '학년 초부터 학년 말까지 달마다 어떤 업무가 있는지 그림으로 봅니다. 업무를 등록하면 저절로 채워집니다.' },
+      { sel: '.main .info-summary', title: '한 해 요약', body: '완료한 비율, 학기별 업무 수, 가장 바쁜 달이 나옵니다.', optional: true },
+      { sel: '.main .info-month.now', title: '이번 달', body: '달마다 주별로 업무 묶음이 놓입니다. 묶음을 누르면 [참고 자료] 에서 그 묶음의 공문과 흐름도가 열립니다.', optional: true }
     ]
   },
+  참고자료: REF_TOUR,
+  // 3.9.9~ 참고 자료 안으로 — 옛 이름으로 와도 같은 안내
+  도움자료: REF_TOUR,
   학습: {
     page: '학습',
     intro: '공문 · 기안문 파일을 단계 · 날짜가 있는 업무로',
@@ -336,7 +353,7 @@ export const TOURS: Record<PageId, Tour> = {
     page: '데이터',
     intro: '다음 담당자에게 넘기기 · 받은 파일 불러오기 · 백업',
     steps: [
-      { sel: H1, title: '인수인계 · 백업', body: '다음 담당자에게 파일 하나로 넘기고, 전임자에게 받은 파일을 불러옵니다. 자동 백업도 여기서 봅니다.' },
+      { sel: H1, title: '자료 · 인수인계', body: '다음 담당자에게 파일 하나로 넘기고, 전임자에게 받은 파일을 불러옵니다. 자동 백업도 여기서 봅니다.' },
       { ...card('현재 자료'), title: '현재 자료', body: '지금 들어 있는 업무 · 공문 · 일정 수를 봅니다.', optional: true },
       { ...card('인수인계 꾸러미'), title: '인수인계 꾸러미', body: '학년도와 인계자 · 인수자를 적으면 인수인계서 초안을 엮어 줍니다.', optional: true },
       { ...card('다음 담당자에게 넘겨주기'), title: '넘겨주기', body: '인수인계 파일 내보내기를 누르면 파일 하나가 만들어집니다. 시간표 · 키 같은 개인 설정은 빠집니다.', optional: true },
@@ -443,11 +460,11 @@ export const TOURS: Record<PageId, Tour> = {
   }
 }
 
-/** 처음부터 차례로 배울 때의 순서 */
 /** 새 화면의 '오늘' 판 */
 const NEW_HOME: TourStep[] = [
-  { sel: '.ns-tabs', title: '위 탭', body: '오늘 · 이번 주(시간표 · 달력) · 내 업무(업무 · 절차 기한 · 흐름도 · 도움자료 · 인수인계) · 담임 · 세특 작성실로 나눴습니다. 탭 안의 화면은 탭 아래 작은 단추로 고릅니다.' },
-  { sel: '.ns-make', title: '＋ 만들기', body: '문서로 업무 만들기 · 학교 문서 · 발표자료 · 교과진도 계획 · 물품 품의 목록 · 성취기준 찾기 · 문서 스캔 · PDF 변환 · PDF 편집 · 도구 모음, 그리고 메모장 · 업무 일지가 여기 모여 있습니다.' },
+  { sel: '.ns-tabs', title: '위 탭', body: '오늘 · 이번 주(시간표 · 달력) · 내 업무(업무 · 한 해 흐름 · 기한 · 참고 자료) · 담임 · 세특 작성실로 나눴습니다. 탭 안의 화면은 탭 아래 작은 단추로 고릅니다.' },
+  { sel: '.ns-make', title: '＋ 만들기', body: '문서(문서로 업무 만들기 · 학교 문서 · 발표자료 · 교과진도 · 물품 품의 · 성취기준), 파일 도구(문서 스캔 · PDF 변환 · PDF 편집 · 도구 모음), 기록(메신저 정리 · 메모장 · 업무 일지) 셋으로 묶었습니다.' },
+  { sel: '.ns-data', title: '자료 · 인수인계', body: '다음 담당자에게 파일로 넘기고, 받은 파일을 불러오고, 백업을 살피는 곳입니다. 설정 바로 옆에 있습니다.', optional: true },
   { sel: '.tb-board .tw', title: '위젯', body: '위젯을 길게 누르면 편집이 열립니다. 누른 채로 끌면 옮겨지고, 다른 위젯은 비켜 갑니다. 오른쪽 단추를 눌러도 됩니다.', optional: true },
   { sel: '.td-todo', title: '오늘 할 일', body: '‘지금 · 오늘 수업’ 위젯 아래쪽입니다. 달력의 오늘 일정과 오늘이 기한인 절차가 모이고, 끝낸 것은 체크합니다. [＋ 메모 추가] 를 누르면 달력으로 가지 않고, 오른쪽 아래에서 올라오는 창에 메모 · 일정을 적습니다.', optional: true },
   { sel: '.td-top-acts button', text: '모듈', title: '칸 안의 모듈 조정', body: '[모듈] 에서 지금 수업 · 시각 · 교시 띠 · 오늘 할 일을 보이거나 숨기고, 차례(↑ ↓)와 폭(절반 · 전체)을 바꿉니다.', optional: true },
@@ -457,7 +474,8 @@ const NEW_HOME: TourStep[] = [
   { sel: '.ns-ask', title: '물어보기 바', body: '적고 Enter를 누르면 업무 도우미, 돋보기를 누르면 통합 검색입니다. 어디서든 Ctrl+K로 커서가 옵니다.' }
 ]
 
-export const TOUR_ORDER: PageId[] = ['홈', '달력', '시간표', '기한', '메신저', '일지', '메모장', '로드맵', '검색', '도우미', '도움자료', '학습', '위원회', '발표', '진도계획', '품의', '성취기준', '담임', '세특', 'OCR', '변환', 'PDF편집', '도구', '데이터', '설정']
+/** 처음부터 차례로 배울 때의 순서 */
+export const TOUR_ORDER: PageId[] = ['홈', '달력', '시간표', '기한', '메신저', '일지', '메모장', '로드맵', '한해흐름', '참고자료', '검색', '도우미', '학습', '위원회', '발표', '진도계획', '품의', '성취기준', '담임', '세특', 'OCR', '변환', 'PDF편집', '도구', '데이터', '설정']
 
 /** 왼쪽 메뉴에서 그 화면 단추 (도우미는 맨 위 ✦, 설정은 맨 아래 내 이름 칸) */
 function navSel(page: PageId): string {
@@ -474,6 +492,7 @@ function navSel(page: PageId): string {
 export function tourSteps(page: PageId): TourStep[] {
   const t = TOURS[page]
   const label = navLabel(page)
+  const tab = TABS.find((x) => x.id === tabIdOf(page))?.label
   if (getUiPrefs().shell === 'new') {
     if (page === '홈') return NEW_HOME
     return [
@@ -483,7 +502,11 @@ export function tourSteps(page: PageId): TourStep[] {
         body:
           page === '도우미'
             ? `화면 아래 물어보기 바에 적고 Enter를 누르면 업무 도우미가 열립니다. ${t.intro}.`
-            : `위 탭이나 [＋ 만들기]에서 「${label}」을(를) 누르면 이 화면이 열립니다. ${t.intro}.`,
+            : page === '데이터' || page === '설정'
+              ? `오른쪽 위의 「${label}」을(를) 누르면 이 화면이 열립니다. ${t.intro}.`
+              : page === '검색'
+                ? `아래 물어보기 바의 돋보기를 누르면 「${label}」 화면이 열립니다. ${t.intro}.`
+                : `${tab ? `위 탭 「${tab}」에서` : '[＋ 만들기]에서'} 「${label}」을(를) 누르면 이 화면이 열립니다. ${t.intro}.`,
         optional: true
       },
       ...t.steps.filter((s) => !s.sel?.startsWith('.side'))

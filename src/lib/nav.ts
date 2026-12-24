@@ -20,7 +20,6 @@ export const NAV: { section: string; items: NavItem[] }[] = [
       { id: '이번주', icon: 'event', label: '이번 주 한눈에' },
       { id: '달력', icon: 'calendar', label: '달력' },
       { id: '시간표', icon: 'clock', label: '시간표' },
-      { id: '기한', icon: 'hourglass', label: '절차 기한' },
       { id: '메신저', icon: 'chat', label: '메신저 정리' },
       { id: '일지', icon: 'pen', label: '업무 일지' },
       { id: '메모장', icon: 'note', label: '자유 메모장' }
@@ -34,13 +33,13 @@ export const NAV: { section: string; items: NavItem[] }[] = [
     ]
   },
   {
-    section: '업무 살펴보기',
+    section: '내 업무',
     items: [
-      { id: '로드맵', icon: 'bars', label: '내 업무' },
-      { id: '워크플로우', icon: 'flow', label: '업무 흐름도' },
-      { id: '검색', icon: 'search', label: '통합 검색' },
-      { id: '가이드', icon: 'guide', label: '업무 가이드' },
-      { id: '도움자료', icon: 'compass', label: '학교업무 도움자료' }
+      { id: '로드맵', icon: 'guide', label: '업무' },
+      { id: '한해흐름', icon: 'bars', label: '한 해 흐름' },
+      { id: '기한', icon: 'hourglass', label: '기한' },
+      { id: '참고자료', icon: 'compass', label: '참고 자료' },
+      { id: '검색', icon: 'search', label: '통합 검색' }
     ]
   },
   {
@@ -62,7 +61,7 @@ export const NAV: { section: string; items: NavItem[] }[] = [
 ]
 
 export const AI_ITEM: NavItem = { id: '도우미', icon: 'spark', label: '업무 도우미 (AI)' }
-export const DATA_ITEM: NavItem = { id: '데이터', icon: 'box', label: '인수인계 · 백업' }
+export const DATA_ITEM: NavItem = { id: '데이터', icon: 'box', label: '자료 · 인수인계' }
 export const SETTINGS_ITEM: NavItem = { id: '설정', icon: 'sliders', label: '설정' }
 
 /** 따라 배우기 목록처럼 메뉴를 한 줄로 늘어놓을 때 쓰는 차례 */
@@ -77,9 +76,9 @@ export const NAV_GROUPS: { section: string; items: NavItem[] }[] = [
 /**
  * 합친 화면 — 옛 화면 이름으로 와도 합친 화면을 연다.
  * AI 문서 작업실은 3.8.6 에서 학교 문서 만들기(문서를 고르면 작업 화면)로,
- * 워크플로우 · 업무 가이드는 3.9.6 에서 업무 화면(로드맵)으로 합쳤다. 메뉴는 한동안 남겨 옮긴 곳을 알린다(App.tsx setPage).
+ * 워크플로우 · 업무 가이드는 3.9.6 에서 업무 화면(로드맵)으로, 도움자료는 3.9.9 에서 참고 자료로 합쳤다. 옮긴 곳은 App.tsx setPage 가 알린다.
  */
-export const MERGED_PAGES: Partial<Record<PageId, PageId>> = { 문서작업실: '위원회', 워크플로우: '로드맵', 가이드: '로드맵' }
+export const MERGED_PAGES: Partial<Record<PageId, PageId>> = { 문서작업실: '위원회', 워크플로우: '로드맵', 가이드: '로드맵', 도움자료: '참고자료' }
 
 export function pageOf(id: PageId): PageId {
   return MERGED_PAGES[id] ?? id
@@ -122,11 +121,9 @@ export const TABS: TabDef[] = [
     label: '내 업무',
     subs: [
       { page: '로드맵', label: '업무' },
-      { page: '기한', label: '절차 기한' },
-      { page: '워크플로우', label: '흐름도' },
-      { page: '가이드', label: '업무 가이드' },
-      { page: '도움자료', label: '도움자료' },
-      { page: '데이터', label: '인수인계 · 백업' }
+      { page: '한해흐름', label: '한 해 흐름' },
+      { page: '기한', label: '기한' },
+      { page: '참고자료', label: '참고 자료' }
     ]
   },
   // 담임 — 학생 명단 · 상담 · 출결 · 학생부 분석 (안의 칸은 화면 안에서 고른다)
@@ -176,6 +173,8 @@ export interface NavPrefs {
 }
 
 const NAV_KEY = 'wd_nav'
+/** 저장 꼴 — 3.9.9 에서 메뉴를 정리하며 2 가 됐다. 없으면 그 전에 저장한 것 */
+const NAV_V = 2
 const ALL_PAGES = new Set<string>(NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id)))
 export const EMPTY_NAV: NavPrefs = { hidden: [], order: {}, links: [] }
 
@@ -191,15 +190,45 @@ export function linkUrl(raw: string): string {
   }
 }
 
+interface RawNav {
+  v?: unknown
+  hidden?: unknown
+  order?: unknown
+  links?: unknown
+}
+
+/**
+ * 3.9.8 까지 저장한 메뉴를 지금 메뉴로 옮긴다.
+ *  - 업무 살펴보기 → 내 업무. 도움자료 자리에 참고 자료, 업무 뒤에 한 해 흐름 · 기한(전에는 '오늘' 묶음)
+ *  - 업무를 꺼 둔 사람은 그 안에 있던 한 해 흐름도 끈다. 참고 자료에는 묶음 자료 · 흐름도도 들어 있어, 업무와 도움자료를 둘 다 껐을 때만 끈다
+ *  - 없어진 메뉴(워크플로우 · 업무 가이드)를 끈 것은 버린다. 화면은 업무 안에 있다
+ */
+export function upgradeNav(raw: RawNav | null): RawNav | null {
+  if (!raw || raw.v === NAV_V) return raw
+  const out: RawNav = { ...raw, v: NAV_V }
+  if (Array.isArray(raw.hidden)) {
+    const was = raw.hidden as unknown[]
+    const add = was.includes('로드맵') ? ['한해흐름', ...(was.includes('도움자료') ? ['참고자료'] : [])] : []
+    out.hidden = [...was, ...add]
+  }
+  if (raw.order && typeof raw.order === 'object') {
+    const { ['업무 살펴보기']: old, ...rest } = raw.order as Record<string, unknown>
+    out.order = Array.isArray(old)
+      ? { ...rest, '내 업무': old.flatMap((p) => (p === '로드맵' ? ['로드맵', '한해흐름', '기한'] : p === '도움자료' ? ['참고자료'] : [p])) }
+      : rest
+  }
+  return out
+}
+
 function readNav(): NavPrefs {
   try {
-    const v = JSON.parse(window.localStorage.getItem(NAV_KEY) || 'null') as Partial<NavPrefs> | null
+    const v = upgradeNav(JSON.parse(window.localStorage.getItem(NAV_KEY) || 'null') as RawNav | null)
     const pages = (a: unknown): PageId[] =>
       Array.isArray(a) ? (a.filter((x) => typeof x === 'string' && ALL_PAGES.has(x)) as PageId[]) : []
     const order: Record<string, PageId[]> = {}
     if (v?.order && typeof v.order === 'object') for (const [k, a] of Object.entries(v.order)) order[k] = pages(a)
     const links = (Array.isArray(v?.links) ? v.links : [])
-      .filter((l): l is NavLink => !!l && typeof l.id === 'string' && typeof l.name === 'string' && !!linkUrl(String(l.url)))
+      .filter((l: Partial<NavLink> | null): l is NavLink => !!l && typeof l.id === 'string' && typeof l.name === 'string' && !!linkUrl(String(l.url)))
       .map((l) => ({ id: l.id, name: l.name.slice(0, 30), url: linkUrl(l.url), icon: typeof l.icon === 'string' ? l.icon.slice(0, 8) : '', ...(typeof l.tool === 'string' ? { tool: l.tool } : {}) }))
       .slice(0, 30)
     return { hidden: pages(v?.hidden).filter((p) => !FIXED_PAGES.includes(p)), order, links }
@@ -218,7 +247,7 @@ export function getNavPrefs(): NavPrefs {
 export function setNavPrefs(patch: Partial<NavPrefs>): void {
   navPrefs = { ...navPrefs, ...patch }
   try {
-    window.localStorage.setItem(NAV_KEY, JSON.stringify(navPrefs))
+    window.localStorage.setItem(NAV_KEY, JSON.stringify({ v: NAV_V, ...navPrefs }))
   } catch {
     // 이번 실행 동안만
   }

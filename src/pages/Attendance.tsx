@@ -308,7 +308,7 @@ export default function Attendance({ onGo, embedded = false }: { onGo: (p: PageI
               <b>챙길 것 {todo.length}</b>
               <span className="muted small"> — 서류를 아직 안 받았거나 나이스에 넣지 않은 기록</span>
             </span>
-            <label className="small att-proof-days" title="서류를 받을 기한. 학교 규정에 맞춰 정하세요. 절차 기한 화면 · 기한 알림에도 같은 날짜로 나옵니다">
+            <label className="small att-proof-days" title="서류를 받을 기한. 학교 규정에 맞춰 정하세요. 기한 화면 · 기한 알림에도 같은 날짜로 나옵니다">
               서류 기한: 출결 뒤 평일
               <input
                 type="number"

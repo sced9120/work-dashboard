@@ -41,8 +41,8 @@ export default function Data({ onChanged }: Props): JSX.Element {
   return (
     <>
       <div className="page-head">
-        <h1>인수인계 · 백업</h1>
-        <p>정리한 내용을 파일 하나로 넘겨주고 받는 곳입니다.</p>
+        <h1>자료 · 인수인계</h1>
+        <p>정리한 내용을 파일 하나로 넘겨주고 받는 곳입니다. 백업과 새 학년도 정리도 여기서 합니다.</p>
       </div>
 
       <div className="card">

@@ -351,7 +351,7 @@ export default function Learn({ jobTitle, onGo }: Props): JSX.Element {
     )
     await window.api.docs.addMany(payload)
     setFiles([])
-    toast(`${schoolYearLabel(year)} 문서 ${list.length}건을 보관했습니다. [통합 검색]에서 찾을 수 있습니다.`, 'ok')
+    toast(`${schoolYearLabel(year)} 문서 ${list.length}건을 보관했습니다. [통합 검색] 이나 [참고 자료 → 보관한 공문] 에서 찾을 수 있습니다.`, 'ok')
     onGo('검색')
   }
 

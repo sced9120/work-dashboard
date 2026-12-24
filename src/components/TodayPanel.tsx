@@ -51,7 +51,7 @@ const CHIPS: { page: PageId; label: string; on?: boolean }[] = [
   { page: '위원회', label: '학교 문서' },
   { page: '발표', label: '발표자료' },
   { page: '로드맵', label: '내 업무' },
-  { page: '도움자료', label: '도움자료' },
+  { page: '참고자료', label: '참고 자료' },
   { page: '데이터', label: '인수인계' }
 ]
 
@@ -499,7 +499,7 @@ function Deadlines({ onGo, list, onChanged }: { onGo: Go; list: Due[] | null; on
       return
     }
     await window.api.deadlines.update(d.id, { done: 1 })
-    toast(`'${d.title}' 을(를) 처리한 것으로 옮겼습니다. [절차 기한]에서 되돌릴 수 있습니다.`, 'ok')
+    toast(`'${d.title}' 을(를) 처리한 것으로 옮겼습니다. [기한]에서 되돌릴 수 있습니다.`, 'ok')
     onChanged()
   }
 
@@ -566,7 +566,7 @@ function Deadlines({ onGo, list, onChanged }: { onGo: Go; list: Due[] | null; on
                 {d.sub ? ` · ${d.sub}` : ''}
                 {(list?.length ?? 0) > 3 && <span className="td-label"> · 그 밖에 {list!.length - 3}건</span>}
                 <button className="td-card-go" onClick={() => (d.task ? openTask(onGo, d.task) : onGo('기한'))}>
-                  {d.task ? '업무 열기' : '절차 기한'} <Icon name="out" size={12} />
+                  {d.task ? '업무 열기' : '기한 화면'} <Icon name="out" size={12} />
                 </button>
               </div>
             )}

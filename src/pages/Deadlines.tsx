@@ -112,7 +112,7 @@ export default function Deadlines({ onGo }: { onGo: (p: PageId) => void }): JSX.
   return (
     <>
       <div className="page-head">
-        <h1>절차 기한</h1>
+        <h1>기한</h1>
         <p>통보·통지·이행처럼 날짜를 놓치면 절차에 하자가 생기는 것들과, 내 업무의 마감을 함께 봅니다.</p>
       </div>
 
@@ -124,7 +124,7 @@ export default function Deadlines({ onGo }: { onGo: (p: PageId) => void }): JSX.
 
       <div className="note note-warn" style={{ marginBottom: 14 }}>
         절차 기한에 적은 내용은 <b>인수인계 파일에 들어가지 않습니다.</b> 사안·학생 정보가 섞이기 쉬운
-        곳이라 기본으로 빼고 내보냅니다. 필요하면 [인수인계 · 백업]에서 포함하도록 바꿀 수 있습니다.
+        곳이라 기본으로 빼고 내보냅니다. 필요하면 [자료 · 인수인계]에서 포함하도록 바꿀 수 있습니다.
       </div>
 
       {proofs.length > 0 && (

@@ -272,7 +272,7 @@ export function DeadlinesWidget({ onGo }: { onGo: (p: PageId) => void }): JSX.El
         <div className="upcoming-row" key={d.key}>
           <span className={`badge ${d.due_date < today ? 'badge-danger' : d.due_date <= addDays(today, 3) ? 'badge-warn' : ''}`}>{dday(d.due_date, today)}</span>
           <span className="upcoming-date">{md(d.due_date)}</span>
-          <button className="upcoming-title due-open" title={d.task ? '이 업무를 엽니다' : '절차 기한 화면을 엽니다'} onClick={() => (d.task ? openTask(onGo, d.task) : onGo('기한'))}>
+          <button className="upcoming-title due-open" title={d.task ? '이 업무를 엽니다' : '기한 화면을 엽니다'} onClick={() => (d.task ? openTask(onGo, d.task) : onGo('기한'))}>
             {d.title}
             {d.sub && <small className="muted"> · {d.sub}</small>}
           </button>
@@ -494,7 +494,7 @@ export function QuickWidget({ onGo }: { onGo: (p: PageId) => void }): JSX.Elemen
     { page: '학습', label: '공문 · 기안문으로 업무 만들기' },
     { page: '위원회', label: '학교 문서 만들기' },
     { page: '도우미', label: '업무 도우미에게 묻기' },
-    { page: '로드맵', label: '내 업무 보기' },
+    { page: '로드맵', label: '업무 보기' },
     { page: '데이터', label: '인수인계 파일 내보내기' }
   ]
   return (

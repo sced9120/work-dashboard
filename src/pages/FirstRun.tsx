@@ -403,7 +403,7 @@ function StepDuty({ next, skip, back }: StepProps): JSX.Element {
           <span className="muted small">한글 · 엑셀 · PDF</span>
         </div>
         <HelpPicker level={level} text={text} onText={setText} selected={picked} onSelected={setPicked} />
-        <div className="hint">적어 두면 전임자 자료 가운데 내 분장에 없는 것을 갈라서 보여 줍니다. 나중에 [설정] 과 [학교업무 도움자료] 에서 고칠 수 있습니다.</div>
+        <div className="hint">적어 두면 전임자 자료 가운데 내 분장에 없는 것을 갈라서 보여 줍니다. 나중에 [설정] 과 [참고 자료 → 도움자료] 에서 고칠 수 있습니다.</div>
       </div>
       <Foot next={() => void save()} skip={skip} back={back} canNext={!reading} busy={busy} />
     </>

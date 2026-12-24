@@ -114,7 +114,7 @@ export default function TaskFlow({ taskId, title, bundle, steps, onOpenBundle }:
           {shared.wf.nodes.length > 0 && <WorkflowEditor topic={bundle} value={shared.wf} onChange={() => undefined} readOnly />}
           {shared.text.trim() && <pre className="flow-view">{shared.text}</pre>}
           <button className="btn btn-sm" onClick={onOpenBundle}>
-            묶음 자료에서 고치기
+            참고 자료에서 고치기
           </button>
         </details>
       )}

@@ -17,7 +17,7 @@ const SURE = 0.7
 
 /**
  * 내 업무를 적으면 교육청 학교업무 도움자료 가운데 맞는 것을 찾아 고르게 한다.
- * 처음 설정과 [학교업무 도움자료] 화면이 함께 쓴다. 인터넷 없이 이 PC 안에서 찾는다.
+ * 처음 설정과 [참고 자료 → 도움자료] 화면이 함께 쓴다. 인터넷 없이 이 PC 안에서 찾는다.
  */
 export default function HelpPicker({ level, text, onText, selected, onSelected }: Props): JSX.Element {
   const [matches, setMatches] = useState<HelpMatch[] | null>(null)
@@ -78,7 +78,7 @@ export default function HelpPicker({ level, text, onText, selected, onSelected }
             <div className="help-match" key={m.line}>
               <div className="help-match-line">{m.line}</div>
               {m.hits.length === 0 ? (
-                <div className="muted small">맞는 자료를 찾지 못했습니다. [학교업무 도움자료] 에서 직접 고를 수 있습니다.</div>
+                <div className="muted small">맞는 자료를 찾지 못했습니다. [참고 자료 → 도움자료] 에서 직접 고를 수 있습니다.</div>
               ) : (
                 m.hits.map((h) => (
                   <label className="help-pick" key={h.id}>

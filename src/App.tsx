@@ -27,10 +27,11 @@ import { newChat, useChats } from './lib/chatStore'
 import { useToast } from './lib/toast'
 import { PaneActive } from './lib/pane'
 import { parentOf } from './lib/navTree'
-import { requestRoadmap } from './lib/roadmapNav'
+import { requestRef, requestRoadmap } from './lib/roadmapNav'
 import { closeWorkTab, isTaskPage, openWorkTab, useWorkTabs, TASKS } from './lib/workTabs'
 import { useSetupEpoch, useSetupView } from './lib/setup'
 import SetupCard from './components/SetupCard'
+import HandoverCard from './components/HandoverCard'
 import UpBar from './components/UpBar'
 import WorkTabBar from './components/WorkTabBar'
 
@@ -43,7 +44,8 @@ const FirstRun = lazy(() => import('./pages/FirstRun'))
 const Learn = lazy(() => import('./pages/Learn'))
 const Chat = lazy(() => import('./pages/Chat'))
 const Committee = lazy(() => import('./pages/Committee'))
-const HelpDocs = lazy(() => import('./pages/HelpDocs'))
+const References = lazy(() => import('./pages/References'))
+const YearFlow = lazy(() => import('./pages/YearFlow'))
 const Timetable = lazy(() => import('./pages/Timetable'))
 const Slides = lazy(() => import('./pages/Slides'))
 const Deadlines = lazy(() => import('./pages/Deadlines'))
@@ -88,7 +90,10 @@ export type PageId =
   /** 3.9.6~ '워크플로우' · '가이드' 는 업무 화면('로드맵') 안으로 — 이 이름으로 와도 그 화면이 열린다(nav.ts pageOf) */
   | '워크플로우'
   | '가이드'
+  /** 3.9.9~ '참고자료' 안으로 */
   | '도움자료'
+  | '참고자료'
+  | '한해흐름'
   | '학습'
   | '검색'
   | '도우미'
@@ -113,7 +118,7 @@ export type PageId =
   | '성취기준'
   | '진도계획'
   | '품의'
-  /** 3.9.0~ 자료 만들기 · 기록 화면들의 윗자리 (pages/MakeHub) */
+  /** 3.9.0~ 문서 · 파일 도구 · 기록 화면들의 윗자리 (pages/MakeHub) */
   | '만들기'
 
 function Shell(): JSX.Element {
@@ -180,8 +185,9 @@ function Shell(): JSX.Element {
   const setPage = useCallback((p: PageId): void => {
     const to = pageOf(p)
     // 옛 메뉴로 왔으면 어디로 옮겼는지 한 번 알린다
-    if (p === '워크플로우') requestRoadmap({ view: '흐름도', note: '[워크플로우] 메뉴는 [업무] 화면의 흐름도 보기로 옮겼습니다. 그려 둔 것은 모두 그대로 있습니다.' })
-    if (p === '가이드') requestRoadmap({ view: '업무', note: '[업무 가이드] 에 적어 둔 요령과 본문은 업무마다 들어 있습니다. 업무를 누르면 아래 [내 요령] 에서 보고 고칩니다.' })
+    if (p === '워크플로우') requestRoadmap({ note: '[워크플로우] 는 업무 안으로 옮겼습니다. 업무를 열어 [흐름도] 를 누르면 단계대로 그려지고, 그려 둔 것은 [참고 자료 → 흐름도] 에 모두 있습니다.' })
+    if (p === '가이드') requestRoadmap({ note: '[업무 가이드] 에 적어 둔 요령과 본문은 업무마다 들어 있습니다. 업무를 누르면 아래 [내 요령] 에서 보고 고칩니다.' })
+    if (p === '도움자료') requestRef({ view: '도움자료' })
     const r = openWorkTab(to, (x) => busyRef.current(x))
     // 탭이 여덟을 넘으면 오래 안 쓴 것부터 닫는데, 조용히 사라지면 작업을 잃은 줄 알므로 알린다
     if (r.dropped.length) toastRef.current(`열어 둔 작업이 많아 오래 안 쓴 「${r.dropped.map((d) => TASKS[d]?.label ?? d).join('」 「')}」 탭을 닫았습니다.`, 'ok')
@@ -304,7 +310,7 @@ function Shell(): JSX.Element {
     }
   }, [])
 
-  // 윈도우 기한 알림을 눌렀을 때 — 그 업무(또는 달력 · 절차 기한)를 연다
+  // 윈도우 기한 알림을 눌렀을 때 — 그 업무(또는 달력 · 기한)를 연다
   useEffect(
     () =>
       window.api.onNotifyOpen((t) => {
@@ -468,11 +474,13 @@ function Shell(): JSX.Element {
   const renderPage = (id: PageId): JSX.Element => (
     <>
       {id === '홈' && <SetupCard />}
+      {id === '홈' && <HandoverCard onGo={setPage} />}
       {id === '홈' && (ui.shell === 'new' ? <TodayBoard jobTitle={jobTitle} onGo={setPage} /> : <Home jobTitle={jobTitle} onGo={setPage} />)}
       {id === '달력' && <CalendarPage onGo={setPage} />}
       {id === '시간표' && <Timetable onGo={setPage} />}
       {id === '로드맵' && <Roadmap onGo={setPage} />}
-      {id === '도움자료' && <HelpDocs onGo={setPage} />}
+      {id === '한해흐름' && <YearFlow onGo={setPage} />}
+      {id === '참고자료' && <References onGo={setPage} />}
       {id === '검색' && <Search jobTitle={jobTitle} onGo={setPage} />}
       {id === '도우미' && <Chat jobTitle={jobTitle} onGo={setPage} />}
       {id === '학습' && <Learn jobTitle={jobTitle} onGo={setPage} />}
@@ -684,19 +692,6 @@ function Shell(): JSX.Element {
           </div>
 
           <div className="sidebar-foot">
-            {isShown(navp, DATA_ITEM.id) && (
-              <button
-                data-page={DATA_ITEM.id}
-                className={`nav-btn ${page === DATA_ITEM.id ? 'active' : ''}`}
-                onClick={() => setPage(DATA_ITEM.id)}
-                title={tip(DATA_ITEM.label)}
-              >
-                <span className="nav-icon">
-                  <Icon name={DATA_ITEM.icon} />
-                </span>
-                <span className="side-label">{DATA_ITEM.label}</span>
-              </button>
-            )}
             <button className="nav-btn side-learn" onClick={() => setLearnHub(true)} title={tip('따라 배우기 (F1)')}>
               <span className="nav-icon">
                 <Icon name="cap" />
@@ -710,6 +705,19 @@ function Shell(): JSX.Element {
                   <Icon name="chat" />
                 </span>
                 <span className="side-label">의견 보내기</span>
+              </button>
+            )}
+            {isShown(navp, DATA_ITEM.id) && (
+              <button
+                data-page={DATA_ITEM.id}
+                className={`nav-btn ${page === DATA_ITEM.id ? 'active' : ''}`}
+                onClick={() => setPage(DATA_ITEM.id)}
+                title={tip(DATA_ITEM.label)}
+              >
+                <span className="nav-icon">
+                  <Icon name={DATA_ITEM.icon} />
+                </span>
+                <span className="side-label">{DATA_ITEM.label}</span>
               </button>
             )}
             <button

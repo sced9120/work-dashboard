@@ -20,7 +20,7 @@ function fileParts(name: string): { ext: string; label: string } {
 const plainTitle = (t: string): string => t.replace(/^[\d-]+\.\s*/, '')
 
 /**
- * 교육청 학교업무 도움자료. 업무마다 업무흐름도·계획 예시·서식이 든 자료 폴더로 이어진다.
+ * 참고 자료 → 도움자료. 교육청 학교업무 도움자료 — 업무마다 업무흐름도·계획 예시·서식이 든 자료 폴더로 이어진다.
  * 목록은 프로그램 안에 들어 있고(인터넷 없이 찾기), 파일은 [자료 폴더] 를 눌러 교육청 자료실에서 받는다.
  */
 export default function HelpDocs({ onGo }: Props): JSX.Element {
@@ -178,14 +178,11 @@ export default function HelpDocs({ onGo }: Props): JSX.Element {
 
   return (
     <>
-      <div className="page-head">
-        <h1>학교업무 도움자료</h1>
-        <p>
+      <p className="hint" style={{ marginTop: 0 }}>
           교육청이 업무마다 엮어 둔 자료 폴더(업무흐름도 · 계획 예시 · 서식)의 목록입니다. 학교급 {catalog.groups.length}
           갈래, 업무 {total}개, 자료 {fileTotal.toLocaleString()}개가 들어 있습니다. 업무 도우미와 통합 검색도 이 목록에서
           맞는 자료를 함께 찾아 줍니다.
-        </p>
-      </div>
+      </p>
 
       <div className="card">
         <div className="card-title">

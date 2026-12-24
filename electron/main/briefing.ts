@@ -187,7 +187,7 @@ export function buildBriefing(input: BriefingInput): string {
   for (const name of [...drawn.keys(), ...written.keys()]) {
     if (!bundles.has(name) && (drawn.get(name) || written.get(name))) bundles.set(name, [])
   }
-  if (!bundles.size) out.push('\n(등록된 업무가 없습니다. [내 업무]에 업무와 단계를 적어 두면 여기 실립니다.)')
+  if (!bundles.size) out.push('\n(등록된 업무가 없습니다. [내 업무 → 업무]에 업무와 단계를 적어 두면 여기 실립니다.)')
 
   for (const [name, list] of bundles) {
     out.push(`\n■ ${name}${list.length ? ` (업무 ${list.length}건)` : ''}`)

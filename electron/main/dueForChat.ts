@@ -29,7 +29,7 @@ export function dueForChat(today: string): { source: { label: string; text: stri
     '하는 중인 업무:',
     ...tasks.slice(0, MAX_TASKS).map((t) => `- 업무번호 ${t.id} 「${clean(t.title)}」`),
     '',
-    '통보 · 통지 같은 [절차 기한] 은 학생 정보가 섞일 수 있어 여기 싣지 않았습니다. 그 화면에서 직접 확인하라고 알려 주세요.'
+    '통보 · 통지 같은 절차 기한은 학생 정보가 섞일 수 있어 여기 싣지 않았습니다. [기한] 화면에서 직접 확인하라고 알려 주세요.'
   ].join('\n')
   return { source: { label: '업무 단계 · 마감', text, room: 6000 }, detail: `다가오는 단계 ${steps.length}건` }
 }

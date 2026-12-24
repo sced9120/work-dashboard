@@ -302,7 +302,7 @@ export interface DatedStep {
   task_done: number
 }
 
-/** 지난 단계를 화면에 '지남' 으로 며칠까지 보일지. 더 오래된 것은 [절차 기한] 에 접어 둔다 */
+/** 지난 단계를 화면에 '지남' 으로 며칠까지 보일지. 더 오래된 것은 [기한] 화면에 접어 둔다 */
 export const LATE_DAYS = 30
 /** 지난 단계를 며칠까지 알릴지 — 옛 공문을 올렸을 때 지난 날짜가 쏟아지지 않게 */
 export const ALERT_LATE_DAYS = 3

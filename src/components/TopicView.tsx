@@ -15,7 +15,7 @@ import {
 import { flowKey, hideKey, parseIds, wfKey, type Orphan } from '../lib/topicStore'
 import { SAVE_LABEL, useWorkflowSave } from '../lib/useWorkflowSave'
 import { parseWorkflow, stepsOf } from '../lib/workflow'
-import type { GroupSeed } from '../pages/Roadmap'
+import type { GroupSeed } from '../lib/roadmapNav'
 import { monthOf, schoolOrder, todayStr, weekOf } from '../lib/util'
 import GianmunCard from './GianmunCard'
 

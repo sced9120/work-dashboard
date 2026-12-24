@@ -3,22 +3,23 @@ import type { RefObject } from 'react'
 import type { ReactNode } from 'react'
 import type { PageId } from '../App'
 import type { NavPrefs } from '../lib/nav'
-import { isShown, tabIdOf, visibleTabs, TABS } from '../lib/nav'
+import { DATA_ITEM, isShown, tabIdOf, visibleTabs, TABS } from '../lib/nav'
 import type { TabId } from '../lib/nav'
 import AskDock from './AskDock'
 import Icon from './Icon'
 import { OrbitMark } from './Brand'
 import UpBar from './UpBar'
 import WorkTabBar from './WorkTabBar'
-import { MAKE } from '../lib/makeMenu'
+import { makeGroups } from '../lib/makeMenu'
 import { isTaskPage, useWorkTabs } from '../lib/workTabs'
 
 /**
  * 새 화면 (설정 → 화면 구성 → 새 화면). 예전 화면과 같은 자료 · 같은 안쪽 화면을 쓰고, 바깥 틀만 다르다.
- *  - 위 탭: 오늘(위젯 판) · 이번 주(시간표 · 달력) · 내 업무(업무 · 기한 · 흐름도 · 가이드 · 도움자료 · 인수인계) · 담임(명단 · 상담 · 출결 · 학생부) · 세특 작성실
+ *  - 위 탭: 오늘(위젯 판) · 이번 주(시간표 · 달력) · 내 업무(업무 · 한 해 흐름 · 기한 · 참고 자료) · 담임(명단 · 상담 · 출결 · 학생부) · 세특 작성실
  *    탭 정의와 보이기는 lib/nav.ts (TABS · visibleTabs)
- *  - [＋ 만들기] 팝업: 담임, 자료 만들기 다섯 가지와 기록(메모장 · 일지)
- *  - 아래 떠 있는 물어보기 바: Enter 는 업무 도우미, 돋보기는 통합 검색 (Ctrl+K 로 커서가 온다)
+ *  - [＋ 만들기] 팝업: 문서 · 파일 도구 · 기록. 담임은 탭을 꺼 둔 사람에게만 (lib/makeMenu.ts)
+ *  - 오른쪽 위: 따라 배우기 · 의견 · 자료 · 인수인계 · 설정
+ *  - 아래 떠 있는 물어보기 바: Enter 는 업무 도우미, 돋보기는 통합 검색 (Ctrl+K 로 커서가 온다). 본문은 바 위에서 끝나 입력칸을 가리지 않는다
  * 탭 밖의 화면(만들기 · 도우미 · 검색 · 설정)은 위에 [‹ 돌아가기] 를 달아 어디서 왔는지 돌아갈 수 있게 한다.
  */
 
@@ -93,7 +94,9 @@ function useSurface(ref: RefObject<HTMLElement>, page: PageId): void {
 
 export default function NewShell(props: Props): JSX.Element {
   const { page, onGo, navp } = props
-  const tab = tabOf(page)
+  // 담임 탭을 꺼 둔 사람이 만들기에서 담임을 열면 탭 밖 화면으로 본다
+  const own = tabOf(page)
+  const tab = visibleTabs(navp).some((t) => t.id === own) ? own : null
   const [makeOpen, setMakeOpen] = useState(false)
   const mainRef = useRef<HTMLElement>(null)
   useSurface(mainRef, page)
@@ -155,7 +158,7 @@ export default function NewShell(props: Props): JSX.Element {
               data-page={t.subs[0].page}
               className={tab === t.id ? 'on' : ''}
               aria-current={tab === t.id ? 'page' : undefined}
-              onClick={() => go(lastSub.current[t.id] ?? t.subs[0].page)}
+              onClick={() => go(lastSub.current[t.id] ?? (t.subs.find((s) => isShown(navp, s.page)) ?? t.subs[0]).page)}
             >
               {t.label}
             </button>
@@ -183,6 +186,17 @@ export default function NewShell(props: Props): JSX.Element {
               <Icon name="chat" size={18} />
             </button>
           )}
+          {!showAsk && page !== '검색' && (
+            <button className="ns-icon" onClick={() => go('검색')} aria-label="통합 검색" title="통합 검색">
+              <Icon name="search" size={18} />
+            </button>
+          )}
+          {isShown(navp, '데이터') && (
+            <button data-page="데이터" className={`ns-icon ns-data ${page === '데이터' ? 'on' : ''}`} onClick={() => go('데이터')} aria-label={DATA_ITEM.label} title={DATA_ITEM.label}>
+              <Icon name={DATA_ITEM.icon} size={18} />
+              <span>{DATA_ITEM.label}</span>
+            </button>
+          )}
           <button
             data-page="설정"
             className={`ns-icon ${page === '설정' ? 'on' : ''}`}
@@ -199,14 +213,11 @@ export default function NewShell(props: Props): JSX.Element {
             <button className="link" style={{ margin: '0 0 6px auto', display: 'block' }} onClick={() => go('만들기')}>
               만들기 화면에서 모두 보기 ›
             </button>
-            {MAKE.map((g) => {
-              const items = g.always ? g.items : g.items.filter((m) => isShown(navp, m.page))
-              if (!items.length) return null
-              return (
+            {makeGroups(navp).map((g) => (
                 <div key={g.title} className="ns-pop-group">
                   <div className="ns-pop-title">{g.title}</div>
                   <div className="ns-pop-grid">
-                    {items.map((m) => (
+                    {g.items.map((m) => (
                       <button key={m.page} data-page={m.page} className={`ns-pop-item ${page === m.page ? 'on' : ''}`} onClick={() => go(m.page)}>
                         <span className="ns-pop-ico">
                           <Icon name={m.icon} size={20} />
@@ -222,8 +233,7 @@ export default function NewShell(props: Props): JSX.Element {
                     ))}
                   </div>
                 </div>
-              )
-            })}
+            ))}
           </div>
         )}
       </header>

@@ -7,13 +7,13 @@ import { useConfirm } from '../lib/confirm'
 import { flowOf, memoName, requestMemo } from '../lib/memos'
 import { groupByTopic } from '../lib/topics'
 import { loadTopicData, wfKey, type TopicData } from '../lib/topicStore'
-import { requestRoadmap } from '../lib/roadmapNav'
 import { SAVE_LABEL, useWorkflowSave } from '../lib/useWorkflowSave'
 import { parseWorkflow } from '../lib/workflow'
 
 interface Props {
   onGo: (p: PageId) => void
   onOpenBundles: () => void
+  onOpenTask: (id: number) => void
 }
 
 const WF_PREFIX = wfKey('')
@@ -29,7 +29,7 @@ interface Item {
  * 전에는 묶음을 하나씩 고른 뒤에야 볼 수 있어서, 정작 인수인계
  * 받은 사람이 "무엇이 그려져 있는지" 를 알 길이 없었다.
  */
-export default function FlowsView({ onGo, onOpenBundles }: Props): JSX.Element {
+export default function FlowsView({ onGo, onOpenBundles, onOpenTask }: Props): JSX.Element {
   const ask = useConfirm()
   const [items, setItems] = useState<Item[]>([])
   const [data, setData] = useState<TopicData>({ tasks: [], renames: {}, pins: {}, orphans: [] })
@@ -206,7 +206,7 @@ export default function FlowsView({ onGo, onOpenBundles }: Props): JSX.Element {
           </div>
           <div className="wfcards">
             {byTask.map((t) => (
-              <button key={t.id} className="wfcard" onClick={() => requestRoadmap({ ids: [t.id] })}>
+              <button key={t.id} className="wfcard" onClick={() => onOpenTask(t.id)}>
                 <span className="wfcard-name">{t.title}</span>
                 <span className="wfcard-n">상자 {t.n}</span>
               </button>

@@ -4035,6 +4035,29 @@ select {
   cursor: pointer;
   transition: background-color 160ms ease, color 160ms ease, transform 120ms ease;
 }
+/* 설정 옆 [자료 · 인수인계] — 넓은 창에서는 이름까지 */
+.ns-data {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+}
+.ns-data span {
+  display: none;
+}
+@media (min-width: 1280px) {
+  .ns-data {
+    width: auto;
+    padding: 0 12px;
+  }
+  .ns-data span {
+    display: inline;
+  }
+}
 .ns-icon:hover,
 .ns-icon.on {
   background: color-mix(in srgb, var(--text) 7%, transparent);
@@ -4197,10 +4220,6 @@ select {
   min-height: 0;
   padding-top: 18px;
 }
-.nshell > .ns-main.has-ask {
-  padding-bottom: 110px;
-}
-
 /* 아래 떠 있는 물어보기 바 */
 .ns-ask {
   position: absolute;
@@ -5834,33 +5853,32 @@ body {
 :root[data-mode='dark'] .cal-ev.deadline { background: color-mix(in srgb, #f59e0b 36%, var(--surface-solid)); color: #fde9c4; }
 
 /* ================= 업무 도우미 말상자 · 옆 대화창 (3.7) =================
- * 말상자는 평소 작게 떠 있다가(아래에서 띄움) 마우스를 올리거나 글을 치면 넓어진다.
+ * 말상자는 평소 작게 떠 있다가 마우스를 올리거나 글을 치면 넓어진다.
+ * 본문(.ns-main)은 말상자 바로 위에서 끝난다 — 떠 있는 말상자가 입력칸을 가리지 않게 (3.9.9~).
  * 넓어지면 보내기 단추 옆에 [창으로] 가 튀어나온다. 물으면 오른쪽에 대화창이 열린다. */
 .nshell > .ns-main.has-ask {
-  padding-bottom: 120px;
+  margin-bottom: 64px;
+  padding-bottom: 32px;
+}
+.nshell.has-wt > .ns-main.has-ask {
+  margin-bottom: 60px;
 }
 .ns-ask {
-  bottom: 30px;
-  width: 248px;
+  bottom: 8px;
+  width: 276px;
   padding: 5px 5px 5px 14px;
   transition: width 260ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 200ms ease, border-color 200ms ease, transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.06);
 }
 .ns-ask.wide {
   width: min(720px, calc(100% - 48px));
-  transform: translateX(-50%) translateY(-4px);
 }
 .ns-ask input[type='text'] {
   min-height: 36px;
 }
-.ns-ask:not(.wide) .ns-ask-find {
-  width: 0;
-  padding: 0;
-  overflow: hidden;
-  opacity: 0;
-}
 .ns-ask-find {
-  transition: width 200ms ease, opacity 160ms ease, background-color 140ms ease;
+  width: 36px;
+  height: 36px;
 }
 .ns-ask-go {
   width: 36px;
@@ -5908,7 +5926,7 @@ body {
   z-index: 34;
   top: 84px;
   right: 16px;
-  bottom: 104px;
+  bottom: 76px;
   width: min(420px, calc(100% - 32px));
   display: flex;
   flex-direction: column;
@@ -6020,8 +6038,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ns-ask,
-  .ns-ask-find {
+  .ns-ask {
     transition: none;
   }
   .ns-ask-win,
@@ -9406,8 +9423,8 @@ body {
 }
 
 /* 새 화면 플로팅 입력창(.ns-ask) 및 본문 여백 보정 */
-.nshell.has-wt .ns-ask { bottom: 78px; }
-.nshell.has-wt .ns-main.has-ask { padding-bottom: 120px; }
+.nshell.has-wt .ns-ask { bottom: 54px; }
+.nshell.has-wt .ask-side { bottom: 120px; }
 
 /* 위쪽 길 표시줄 보강 (.ns-crumb/.ns-back 기본 규칙 유지) */
 .ns-back {
@@ -10224,3 +10241,12 @@ body {
     padding-bottom: 16px;
   }
 }
+
+/* 참고 자료 → 보관한 공문 */
+.ref-doc { width: 100%; }
+/* 본문이 말상자 위에서 끝나므로 붙어 다니는 판도 그만큼 짧게 */
+.nshell .pe-pages { max-height: calc(100vh - 210px); }
+.nshell .cb-panel { max-height: calc(100vh - 190px); }
+/* 맨 위로 단추도 말상자 줄의 오른쪽 끝에 — 본문 칸을 가리지 않게 */
+.nshell:has(.ns-ask) ~ .scrolltop { bottom: 10px; }
+.nshell.has-wt:has(.ns-ask) ~ .scrolltop { bottom: 58px; }

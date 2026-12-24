@@ -28,7 +28,7 @@ const TODAY = (
       </ul>
     </div>
     <div className="fr-box">
-      <div className="fr-box-t">절차 기한</div>
+      <div className="fr-box-t">다가오는 기한</div>
       <ul className="fr-list">
         <li>
           <b className="fr-d">D-2</b> 방과후 강사 계약서 받기
@@ -237,7 +237,7 @@ const SCENES: { title: string; body: string; note?: string; art: JSX.Element }[]
   { title: '공문을 넣으면 업무가 됩니다', body: '공문이나 기안문 파일을 올리면 할 일을 단계로 나누고 날짜를 붙입니다. 한 화면에서 확인하고 [업무 만들기] 를 누르면 됩니다.', note: 'AI 없이도 빠른 정리로 됩니다. AI 를 쓸 때는 이름 · 연락처를 가리고 보낼 수 있습니다.', art: LEARN },
   { title: '학교 문서를 한글로', body: '제목과 내용만 적으면 계획서 · 회의록 · 안내문 초안을 한글 파일로 만듭니다. 우리 학교 양식을 넣으면 그 모양을 따릅니다.', note: 'AI 연결이 필요합니다. 빈칸 채우기는 AI 없이도 됩니다.', art: DOCS },
   { title: '담임 기록과 세특', body: '명단 · 상담 · 출결을 한곳에 적고, 관찰 기록으로 세특 초안을 받아 다듬습니다.', note: '학생 명단과 글은 이 PC 에 저장됩니다. AI 초안을 받을 때는 이름을 가려 보냅니다.', art: HOMEROOM },
-  { title: '다음 담당자에게는 파일 하나로', body: '업무가 바뀌면 정리해 둔 업무 · 공문 · 일정을 파일 하나로 내보냅니다. 받은 사람은 불러오기만 하면 됩니다.', art: HANDOVER }
+  { title: '다음 담당자에게는 파일 하나로', body: '[자료 · 인수인계] 에서 정리해 둔 업무 · 공문 · 일정을 파일 하나로 내보냅니다. 받은 사람은 불러오기만 하면 됩니다.', art: HANDOVER }
 ]
 
 interface Props {
