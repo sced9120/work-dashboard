@@ -204,7 +204,7 @@
 }
 .tour-hub-sec {
   padding: 0 4px 2px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--muted);
 }
@@ -253,7 +253,7 @@
   font-size: 13.5px;
 }
 .tour-item-body small {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -264,7 +264,7 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--accent);
 }

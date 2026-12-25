@@ -665,7 +665,7 @@ select {
 }
 .side-me-text small {
   color: var(--side-muted);
-  font-size: 11.5px;
+  font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -676,7 +676,7 @@ select {
 }
 .side-ver {
   padding: 2px 10px 0;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--side-muted);
 }
 
@@ -989,7 +989,7 @@ select {
 }
 .td-per-n,
 .td-per-t {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -1020,7 +1020,7 @@ select {
   text-overflow: ellipsis;
 }
 .td-per-b small {
-  font-size: 11px;
+  font-size: 12px;
   opacity: 0.8;
   white-space: nowrap;
   overflow: hidden;
@@ -1053,7 +1053,7 @@ select {
   border: 0;
   align-items: center;
   writing-mode: vertical-rl;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.25em;
   color: var(--muted);
   background: var(--surface-2);
@@ -1105,7 +1105,7 @@ select {
   padding: 0 8px;
   border: 1px solid var(--border-strong);
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
 }
@@ -1261,7 +1261,7 @@ select {
   border: 1px solid var(--border-strong);
   border-radius: 999px;
   font-family: inherit;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -1457,7 +1457,7 @@ select {
 }
 .td-meal-k span {
   margin-left: 6px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 400;
   opacity: 0.72;
 }
@@ -1582,7 +1582,7 @@ select {
   border-radius: 999px;
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 .theme-card .card-title .muted {
@@ -1870,7 +1870,7 @@ select {
   border-radius: 999px;
   background: var(--danger);
   color: #fff;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 .tool-desc {
@@ -1983,7 +1983,7 @@ select {
 }
 .menu-name small {
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2155,7 +2155,7 @@ select {
   color: var(--muted);
 }
 .memo-item-meta small {
-  font-size: 11px;
+  font-size: 12px;
 }
 .memo-share-dot {
   width: 7px;
@@ -2293,7 +2293,7 @@ select {
   border-radius: 50%;
   background: var(--surface-solid);
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1;
   cursor: pointer;
 }
@@ -2313,7 +2313,7 @@ select {
   border-radius: 999px;
   background: var(--chip);
   color: var(--on-chip);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   line-height: 1.6;
   vertical-align: 1px;
@@ -2576,7 +2576,7 @@ select {
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 .ocr-file-name {
@@ -2698,7 +2698,7 @@ select {
 }
 .chat-side-group {
   margin: 10px 4px 4px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--muted);
 }
@@ -2751,7 +2751,7 @@ select {
   background: transparent;
   cursor: pointer;
   padding: 4px 3px;
-  font-size: 11px;
+  font-size: 12px;
   opacity: 0;
 }
 .chat-side-item:hover .chat-side-act,
@@ -2868,7 +2868,7 @@ select {
 }
 .chat-stopped {
   margin-top: 6px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted);
 }
 .chat-acts {
@@ -2882,7 +2882,7 @@ select {
   color: var(--muted);
   border-radius: 6px;
   padding: 2px 7px;
-  font-size: 11.5px;
+  font-size: 12px;
   cursor: pointer;
 }
 .chat-act:hover:not(:disabled) {
@@ -3077,7 +3077,7 @@ select {
   color: var(--muted);
   cursor: pointer;
   padding: 4px 9px 4px 4px;
-  font-size: 11px;
+  font-size: 12px;
 }
 .ocr-tab-x:hover {
   color: var(--danger);
@@ -3510,7 +3510,7 @@ select {
 .chat-foot-hint {
   text-align: center;
   margin: 6px 0 0;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 @media (max-width: 900px) {
   .chat-suggest {
@@ -3602,14 +3602,14 @@ select {
   border-radius: 999px;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  font-size: 11.5px;
+  font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   vertical-align: middle;
 }
 .batch-st {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--muted);
 }
@@ -3689,7 +3689,7 @@ select {
 .batch-len {
   display: inline-block;
   margin-left: 6px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
 }
@@ -3803,7 +3803,7 @@ select {
   color: #9a3412;
 }
 .ttb-was {
-  font-size: 11px;
+  font-size: 12px;
   opacity: 0.75;
 }
 .ttb-mark {
@@ -3814,7 +3814,7 @@ select {
   border-radius: 7px;
   background: #f97316;
   color: #fff;
-  font-size: 9.5px;
+  font-size: 11px;
   font-style: normal;
   font-weight: 700;
   line-height: 15px;
@@ -3822,7 +3822,7 @@ select {
 }
 .ttb-date {
   margin-left: 4px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 500;
   opacity: 0.7;
   font-variant-numeric: tabular-nums;
@@ -3937,7 +3937,7 @@ select {
   letter-spacing: -0.01em;
 }
 .ns-brand-text small {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -5008,7 +5008,7 @@ select {
   margin-left: 6px;
   padding: 1px 6px;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   vertical-align: 1px;
   background: var(--accent-soft);
@@ -5066,7 +5066,7 @@ select {
   line-height: 1.35;
   white-space: nowrap;
 }
-.wx-hour small { font-size: 11px; color: var(--muted); }
+.wx-hour small { font-size: 12px; color: var(--muted); }
 .wx-hour b { font-weight: 600; font-variant-numeric: tabular-nums; }
 .wx-hour .wx-pop { font-style: normal; color: #2563eb; }
 .wx-tomorrow { color: var(--muted); }
@@ -5117,7 +5117,7 @@ select {
   color: var(--muted);
   cursor: pointer;
   padding: 0 2px;
-  font-size: 11px;
+  font-size: 12px;
   opacity: 0;
 }
 .dd-row:hover .dd-x, .dd-x:focus-visible { opacity: 1; }
@@ -5349,7 +5349,7 @@ body {
 :root[data-theme='orbit'] .side-brand-text small {
   font-family: var(--font-brand);
   font-weight: 800;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.02em;
   color: var(--hand-ink);
 }
@@ -5371,7 +5371,7 @@ body {
   font-weight: 600;
 }
 :root[data-theme='orbit'] .sidebar .nav-section {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.04em;
 }
@@ -5618,7 +5618,7 @@ body {
 }
 .tt-lock {
   font-style: normal;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   margin-right: 4px;
   padding: 0 5px;
@@ -5716,7 +5716,7 @@ body {
 .att-table-wrap { overflow-x: auto; }
 .att-table { border-collapse: collapse; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .att-table th, .att-table td { border-bottom: 1px solid var(--border); padding: 0; text-align: center; min-width: 26px; height: 30px; }
-.att-table th { font-weight: 600; color: var(--muted); font-size: 11.5px; }
+.att-table th { font-weight: 600; color: var(--muted); font-size: 12px; }
 .att-table .att-name { text-align: left; white-space: nowrap; padding: 0 10px 0 2px; position: sticky; left: 0; background: var(--surface); z-index: 1; min-width: 96px; }
 .att-table th.today, .att-table td.today { background: color-mix(in srgb, var(--hand, #e07a3f) 8%, transparent); }
 .att-table .att-sum { font-weight: 600; color: var(--text-2); min-width: 34px; }
@@ -5794,8 +5794,8 @@ body {
 .wk-day { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
 .wk-day-label { display: flex; flex-direction: column; line-height: 1.3; }
 .wk-day-label b { font-family: var(--font-display, inherit); font-weight: 400; font-size: 16px; }
-.wk-day-label small { color: var(--muted); font-size: 11.5px; }
-.wk-day.today .wk-day-label b { color: var(--hand, #e07a3f); }
+.wk-day-label small { color: var(--muted); font-size: 12px; }
+.wk-day.today .wk-day-label b { color: var(--hand-ink, #a9501f); }
 .wk-day-items { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .wk-item {
   display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 6px; margin: 0 -6px;
@@ -5804,7 +5804,7 @@ body {
 .wk-item:hover { background: var(--surface-2); }
 .wk-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wk-time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.wk-tag { flex: none; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--surface-3); color: var(--text-2); }
+.wk-tag { flex: none; padding: 1px 7px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--surface-3); color: var(--text-2); }
 .wk-tag.k-기한 { background: var(--hand-soft, #f7e3d5); color: var(--hand-ink, #a9501f); }
 .wk-tag.k-학사 { background: none; box-shadow: inset 0 0 0 1px var(--border); color: var(--muted); }
 .wk-tag.k-dday { background: none; color: var(--hand, #e07a3f); box-shadow: inset 0 0 0 1px currentColor; }
@@ -5813,7 +5813,7 @@ body {
 /* 작은 한 주 시간표 */
 .mtt { width: 100%; border-collapse: separate; border-spacing: 3px; table-layout: fixed; font-size: 12px; }
 .mtt th { font-weight: 600; color: var(--muted); font-size: 11.5px; padding: 2px 0; }
-.mtt thead th small, .mtt tbody th small { display: block; font-weight: 400; font-size: 10px; opacity: 0.8; }
+.mtt thead th small, .mtt tbody th small { display: block; font-weight: 400; font-size: 11px; opacity: 0.8; }
 .mtt tbody th { width: 34px; text-align: center; }
 .mtt thead th.today { color: var(--hand-ink, #a9501f); }
 .mtt td {
@@ -5822,7 +5822,7 @@ body {
 }
 .mtt td.has { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); }
 .mtt td span { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mtt td small { display: block; font-size: 10.5px; color: var(--muted); }
+.mtt td small { display: block; font-size: 11px; color: var(--muted); }
 .mtt td.today { background: color-mix(in srgb, var(--hand, #e07a3f) 9%, transparent); }
 .mtt td.today.has { background: color-mix(in srgb, var(--hand, #e07a3f) 14%, var(--surface)); }
 .mtt td.past { opacity: 0.5; }
@@ -6090,7 +6090,7 @@ body {
   padding: 0 6px;
   margin-right: 4px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -6300,7 +6300,7 @@ body {
   margin-top: 4px;
   padding: 1px 8px;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -7079,7 +7079,7 @@ body {
 }
 
 .stk-fields label > span {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--muted);
 }
@@ -7579,7 +7579,7 @@ body {
   padding: 0 8px;
   border: 1px solid var(--border-strong);
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.7;
   color: var(--text);
 }
@@ -7673,7 +7673,7 @@ body {
 .cb-tools select, .cb-tools input { width: auto; }
 .cb-grid-wrap { overflow-x: auto; }
 .cb-grid { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.cb-grid th { font-weight: 600; font-size: 11.5px; color: var(--muted); padding: 2px; text-align: center; }
+.cb-grid th { font-weight: 600; font-size: 12px; color: var(--muted); padding: 2px; text-align: center; }
 .cb-grid td { padding: 2px; text-align: center; border-top: 1px solid var(--border); }
 .cb-grid .cb-name { position: sticky; left: 0; background: var(--surface); text-align: left; white-space: nowrap; min-width: 96px; z-index: 1; padding-right: 8px; }
 .cb-sumrow th { font-weight: 500; padding-bottom: 6px; }
@@ -7712,7 +7712,7 @@ body {
 .stk-intro-row { align-items: center; gap: 10px; flex-wrap: wrap; }
 .stk-intro-row .btn-primary { min-height: 38px; padding: 0 18px; font-size: 14px; }
 .stk-intro-row .link { color: var(--muted); text-decoration: underline; }
-.stk-first .stk-first-demo { margin-top: 10px; font-size: 12px; opacity: 0.85; }
+.stk-first .stk-first-demo { margin-top: 10px; font-size: 12.5px; }
 .batch-bytes { white-space: nowrap; }
 .ocr-agree-benefit { margin: 8px 0 4px; }
 
@@ -8501,7 +8501,7 @@ body {
 }
 .td-todos .td-what small {
   margin-left: 8px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted);
 }
 .td-todos li.done .td-what,
@@ -8874,7 +8874,7 @@ body {
 }
 .stk-fs .btn small {
   margin-left: 1px;
-  font-size: 11px;
+  font-size: 12px;
 }
 :root .stk-table .stk-under {
   flex-wrap: wrap;
@@ -9178,7 +9178,7 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   transform: translateY(2px);
 }
@@ -9514,7 +9514,7 @@ body {
   flex: 0 0 auto;
   margin-left: 6px;
   color: var(--accent);
-  font-size: 11px;
+  font-size: 12px;
   font-style: normal;
   font-weight: 600;
   line-height: 1;
@@ -10105,7 +10105,7 @@ body {
   font-size: 13px;
 }
 .fr-strip small {
-  font-size: 11px;
+  font-size: 12px;
 }
 .fr-strip .on {
   background: var(--surface-2);
@@ -10250,3 +10250,91 @@ body {
 /* 맨 위로 단추도 말상자 줄의 오른쪽 끝에 — 본문 칸을 가리지 않게 */
 .nshell:has(.ns-ask) ~ .scrolltop { bottom: 10px; }
 .nshell.has-wt:has(.ns-ask) ~ .scrolltop { bottom: 58px; }
+
+/* ================= 가독성 (3.9.10) =================
+ * 기준: 글자와 바탕의 대비 4.5:1 이상 · 누르는 자리 24px 이상(WCAG 2.2 AA) · 글자 12px 이상(좁은 표 안은 11px).
+ */
+
+/* ---- 글꼴 고르기 ---- */
+.font-picks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px;
+}
+.font-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-2);
+  color: var(--text);
+  text-align: left;
+}
+button.font-pick { cursor: pointer; }
+button.font-pick:hover { border-color: var(--border-strong); }
+.font-pick.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.font-sample { font-size: 20px; line-height: 1.5; }
+.font-local { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.font-local select { width: auto; min-width: 280px; max-width: 100%; }
+
+/* ---- 글 ---- */
+/* 가는 글꼴(배움체 L)이 작은 글자에서 흐려 보이던 것 — 본문을 한 단계 굵게. 설정에서 '가늘게' 로 되돌린다 */
+:root[data-weight='clear'] body { font-weight: 500; }
+/* 한글은 낱말 가운데서 줄을 바꾸지 않는다. 띄어쓰기 없이 긴 글만 끊는다 */
+body { word-break: keep-all; overflow-wrap: break-word; }
+textarea, .slide-thumb, .gianmun-text { word-break: normal; }
+/* 넓은 창에서 안내 글 한 줄이 너무 길어지지 않게 */
+.page-head p { max-width: 860px; }
+.hint, .theme-desc { line-height: 1.6; }
+
+/* ---- 입력칸: 종류를 적은 칸(찾기 · 숫자 · 날짜)이 브라우저 기본 모양으로 보이던 것 ---- */
+:where(input[type='search'], input[type='number'], input[type='date'], input[type='time'], input[type='url'], input[type='email'], input:not([type])) {
+  min-height: 34px;
+  padding: 6px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--field-bg);
+}
+:where(input[type='search'], input:not([type])) { width: 100%; }
+::placeholder { color: var(--muted); opacity: 1; }
+
+/* ---- 색 ---- */
+.badge-accent { color: var(--accent-strong); }
+:root[data-theme='orbit'][data-mode='light'] .badge-accent { color: #954518; }
+.ns-ask-go, .ns-make { color: var(--on-accent); }
+/* 지난달 · 다음 달 칸과 마친 일 — 통째로 흐리게 하는 대신 바탕과 글자색으로 */
+.cal-cell.out { opacity: 1; background: var(--surface-3); }
+.cal-cell.out .cal-num:not(.sun) { color: var(--muted); }
+.cal-ev.done, .cal-chip.done { opacity: 1; }
+.cal-ev.done { background: transparent; color: var(--muted); font-weight: 400; }
+:root[data-mode='dark'] .info-month.now .info-node { color: var(--on-accent); }
+.toast.ok { background: #166534; color: #fff; }
+.toast.err { background: #b91c1c; color: #fff; }
+:root[data-theme='orbit'][data-mode='light'] .stk-intro-row .btn-primary { background: #b4531a; }
+
+/* ---- 누르는 자리 ---- */
+.ns-named { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; font: inherit; font-size: 13px; font-weight: 500; }
+.ns-named span { display: none; }
+@media (min-width: 1280px) {
+  .ns-named:not(.wide) { width: auto; padding: 0 12px; }
+  .ns-named:not(.wide) span { display: inline; }
+}
+@media (min-width: 1500px) {
+  .ns-named.wide { width: auto; padding: 0 12px; }
+  .ns-named.wide span { display: inline; }
+}
+button.link { padding-block: 3px; margin-block: -3px; }
+.ns-trail button.link { padding-block: 0; margin-block: 0; }
+.due-open, .td-open { min-height: 26px; }
+.td-ghost, .td-agenda-h .td-ghost, .cal-viewtoggle button, .tool-groups button, .memo-filter button { min-height: 28px; }
+.hw-btn { min-width: 28px; min-height: 28px; }
+.ocr-tab-x { min-width: 26px; min-height: 26px; }
+.wt-x { opacity: .62; }
+:root[data-mode='light'] .wk-tag.k-기한 { color: #954518; }
+.cal-ev.done, .cal-cell.today .cal-ev.done { color: var(--text-2); }
+.ns-trail button.link, .stk-intro-row .link { min-width: 28px; justify-content: center; }
+/* 단추 · 입력칸 속 글자도 본문과 같은 굵기로 (브라우저는 단추만 가늘게 되돌려 놓는다) */
+:where(button, input, select, textarea) { font-weight: inherit; }
+.wx-pick { padding-inline: 4px; }

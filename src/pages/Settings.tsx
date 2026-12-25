@@ -63,7 +63,7 @@ const DEFAULT_LOCAL: LocalSettings = {
  * 학교 서버(CampusView) 연결이 들어오면 '나이스 연결' 아래에 { id: 'campus', … } 로 더한다.
  */
 const SECTIONS: { id: SettingsSection; icon: IconName; label: string; desc: string }[] = [
-  { id: 'screen', icon: 'screen', label: '화면 · 테마', desc: '화면 구성 · 색 · 글자 크기' },
+  { id: 'screen', icon: 'screen', label: '화면 · 테마', desc: '화면 구성 · 색 · 글꼴 · 글자 크기' },
   { id: 'menu', icon: 'bars', label: '메뉴 · 바로가기', desc: '안 쓰는 메뉴 끄기 · 차례' },
   { id: 'work', icon: 'school', label: '담당 업무', desc: '업무명 · 학교 · 처음 설정' },
   { id: 'neis', icon: 'meal', label: '나이스 연결', desc: '급식 · 학사일정 · 시간표' },

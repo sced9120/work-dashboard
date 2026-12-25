@@ -213,7 +213,11 @@ function PlacePicker({
   const [list, setList] = useState<WeatherPlace[] | null>(null)
   const [note, setNote] = useState('')
   const ref = useRef<HTMLInputElement>(null)
-  useEffect(() => ref.current?.focus(), [])
+  // [지역 바꾸기]로 연 때만 커서를 둔다 — 홈을 열 때마다 커서를 가져가지 않게
+  useEffect(() => {
+    if (onCancel) ref.current?.focus()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const find = async (): Promise<void> => {
     if (!q.trim() || busy) return

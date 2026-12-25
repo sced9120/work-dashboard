@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from 'react'
 import type { CatalogResult, CatalogTheme } from '../../shared/catalog'
 import { THEME_VARS, sanitizeCatalog } from '../../shared/catalog'
+import { cleanFontName, fontStack, okFont } from '../../shared/fonts'
+import type { FontId, WeightId } from '../../shared/fonts'
 
 /**
  * 화면 테마 (모양 · 밝기 · 왼쪽 메뉴 접기).
@@ -28,6 +30,11 @@ export interface UiPrefs {
   shell: ShellId
   /** 글자 크기 — 화면 전체를 이 배율로 그린다(1 = 보통, 0 = 자동: 창 너비에 맞춤) */
   fontScale: number
+  /** 화면 글꼴 (shared/fonts.ts). custom 이면 fontName 의 이 PC 글꼴 */
+  font: FontId
+  fontName: string
+  /** 본문 굵기 — 또렷하게(중간 굵기, 기본) · 가늘게(3.9.9 까지의 굵기) */
+  weight: WeightId
 }
 
 /** 고를 수 있는 글자 크기 */
@@ -86,7 +93,7 @@ const NEWSHELL_KEY = 'wd_ui_newshell'
 const AUTOZOOM_KEY = 'wd_ui_autozoom'
 /** 새 디자인(HSOrbit, 3.6.2)으로 한 번 바꿨는지 — 그 뒤에는 고른 테마를 그대로 둔다 */
 const ORBIT_KEY = 'wd_ui_orbit'
-const DEFAULTS: UiPrefs = { theme: 'orbit', mode: 'system', navCollapsed: false, preset: '', shell: 'new', fontScale: 0 }
+const DEFAULTS: UiPrefs = { theme: 'orbit', mode: 'system', navCollapsed: false, preset: '', shell: 'new', fontScale: 0, font: 'keris', fontName: '', weight: 'clear' }
 
 function read(): UiPrefs {
   try {
@@ -97,7 +104,10 @@ function read(): UiPrefs {
       navCollapsed: typeof v?.navCollapsed === 'boolean' ? v.navCollapsed : DEFAULTS.navCollapsed,
       preset: typeof v?.preset === 'string' ? v.preset : '',
       shell: v?.shell === 'classic' ? 'classic' : 'new',
-      fontScale: okScale(v?.fontScale)
+      fontScale: okScale(v?.fontScale),
+      font: v?.font === 'custom' && !cleanFontName(v.fontName) ? 'keris' : okFont(v?.font),
+      fontName: cleanFontName(v?.fontName),
+      weight: v?.weight === 'thin' ? 'thin' : 'clear'
     }
   } catch {
     return { ...DEFAULTS }
@@ -186,6 +196,13 @@ export function applyTheme(): void {
   root.dataset.theme = p ? p.base : prefs.theme
   root.dataset.mode = mode
   root.dataset.shell = prefs.shell
+  root.dataset.weight = prefs.weight
+  // 글꼴 — 기본이 아니면 본문 · 제목을 고른 글꼴로 (화면 구석구석이 이 두 값을 물려받는다)
+  const stack = fontStack(prefs.font, prefs.fontName)
+  for (const k of ['--font-ui', '--font-display']) {
+    if (stack) root.style.setProperty(k, stack)
+    else root.style.removeProperty(k)
+  }
   if (p) root.dataset.preset = p.id
   else delete root.dataset.preset
   root.style.colorScheme = mode

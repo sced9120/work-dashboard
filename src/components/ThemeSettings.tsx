@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react'
 import type { CatalogTheme } from '../../shared/catalog'
 import { useCatalog } from '../lib/catalog'
+import FontSettings from './FontSettings'
 import { FONT_SCALES, MODES, THEMES, choosePreset, resolvedMode, setUiPrefs, useUiPrefs } from '../lib/theme'
 
 /** 받은 테마 미리보기 — 그 모양(base)의 미리보기에 색만 바꿔 칠한다 */
@@ -117,6 +118,8 @@ export default function ThemeSettings(): JSX.Element {
           내 시간표 그림과 발표자료 미리보기는 출력물 모양을 그대로 보여 주려고 늘 원래 색으로 둡니다.
         </div>
       </div>
+
+      <FontSettings />
 
       <div className="field theme-field">
         <label>글자 크기</label>

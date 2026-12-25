@@ -178,12 +178,14 @@ export default function NewShell(props: Props): JSX.Element {
             {(props.ocrBusy || props.convertBusy) && <i className="nav-busy" aria-label={props.ocrBusy ? '읽는 중' : '바꾸는 중'} />}
             {!props.ocrBusy && !props.convertBusy && props.newTools && <i className="nav-new" aria-label="새 도구" />}
           </button>
-          <button className="ns-icon" onClick={props.onLearn} aria-label="따라 배우기 (F1)" title="따라 배우기 (F1)">
+          <button className="ns-icon ns-named wide" onClick={props.onLearn} aria-label="따라 배우기 (F1)" title="따라 배우기 (F1)">
             <Icon name="cap" size={18} />
+            <span>따라 배우기</span>
           </button>
           {props.feedback && (
-            <button className="ns-icon" onClick={props.onFeedback} aria-label="의견 · 오류 보내기" title="의견 · 오류 보내기">
+            <button className="ns-icon ns-named wide" onClick={props.onFeedback} aria-label="의견 · 오류 보내기" title="의견 · 오류 보내기">
               <Icon name="chat" size={18} />
+              <span>의견</span>
             </button>
           )}
           {!showAsk && page !== '검색' && (
@@ -192,19 +194,20 @@ export default function NewShell(props: Props): JSX.Element {
             </button>
           )}
           {isShown(navp, '데이터') && (
-            <button data-page="데이터" className={`ns-icon ns-data ${page === '데이터' ? 'on' : ''}`} onClick={() => go('데이터')} aria-label={DATA_ITEM.label} title={DATA_ITEM.label}>
+            <button data-page="데이터" className={`ns-icon ns-named ns-data ${page === '데이터' ? 'on' : ''}`} onClick={() => go('데이터')} aria-label={DATA_ITEM.label} title={DATA_ITEM.label}>
               <Icon name={DATA_ITEM.icon} size={18} />
               <span>{DATA_ITEM.label}</span>
             </button>
           )}
           <button
             data-page="설정"
-            className={`ns-icon ${page === '설정' ? 'on' : ''}`}
+            className={`ns-icon ns-named ${page === '설정' ? 'on' : ''}`}
             onClick={() => go('설정')}
             aria-label="설정"
             title="설정"
           >
             <Icon name="sliders" size={18} />
+            <span>설정</span>
           </button>
         </div>
 
