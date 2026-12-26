@@ -39,6 +39,10 @@ export interface CampusAlert {
   key: string
   id: string
   title: string
+  /** 새 소식의 내용 ('내일 3교시 …') */
+  note: string
+  /** 서버가 알려 주는 소식(시간표 바뀜 · 곧 수업). 할 일이 아니라서 items 에 없고, [확인] 하면 끝난다 */
+  news: boolean
   owner: string
   dateText: string
   when: string
@@ -174,7 +178,7 @@ export function readView(v: unknown, prev: CampusView = EMPTY_VIEW): CampusView 
       }))
       .filter((i) => i.id && i.title && /^\d{4}-\d{2}-\d{2}$/.test(i.date)),
     alerts: arr(r.alerts)
-      .map((a) => ({ key: str(a.key), id: str(a.id), title: str(a.title), owner: str(a.owner), dateText: str(a.dateText), when: str(a.when), over: a.over === true, acked: a.acked === true }))
+      .map((a) => ({ key: str(a.key), id: str(a.id), title: str(a.title), note: str(a.note, 1000), news: a.news === true, owner: str(a.owner), dateText: str(a.dateText), when: str(a.when), over: a.over === true, acked: a.acked === true }))
       .filter((a) => a.key && a.title),
     people: Array.isArray(r.people)
       ? arr(r.people)
@@ -216,15 +220,20 @@ export const campusToday = (items: CampusItem[], today: string): CampusItem[] =>
 /** 달력 · 다가올 일에 넣을 것 — 내가 할 것과 내가 만든 것 가운데 안 끝난 것 */
 export const campusOpen = (items: CampusItem[]): CampusItem[] => items.filter((i) => !i.closed && !(i.receiving && i.done) && (i.receiving || i.own))
 
+/** 아직 확인하지 않은 새 소식 */
+export const campusNews = (alerts: CampusAlert[]): CampusAlert[] => alerts.filter((a) => a.news && !a.acked)
+
 /** 알림 글. 이미 보인 것(shown)과 [확인] 한 것은 뺀다 */
 export function campusNotice(alerts: CampusAlert[], shown: Set<string>): { keys: string[]; title: string; body: string } | null {
   const fresh = alerts.filter((a) => !a.acked && !shown.has(a.key))
   if (!fresh.length) return null
   const keys = fresh.map((a) => a.key)
+  const what = fresh.every((a) => a.news) ? '학교 새 소식' : fresh.some((a) => a.news) ? '학교 알림' : '학교 기한 알림'
+  if (fresh.length === 1 && fresh[0].news) return { keys, title: `${what} — ${fresh[0].title}`, body: fresh[0].note || fresh[0].dateText }
   if (fresh.length === 1) return { keys, title: `학교 기한 알림 — ${fresh[0].when}`, body: `${fresh[0].title}\n${fresh[0].dateText} · ${fresh[0].owner}` }
   const lines = fresh.slice(0, 4).map((a) => `· ${a.title} (${a.when})`)
   if (fresh.length > 4) lines.push(`· 그 밖에 ${fresh.length - 4}건`)
-  return { keys, title: `학교 기한 알림 ${fresh.length}건`, body: lines.join('\n') }
+  return { keys, title: `${what} ${fresh.length}건`, body: lines.join('\n') }
 }
 
 /** 보내기 전에 살핀다 (서버도 다시 살핀다) */

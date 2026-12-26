@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { CampusCollection, CampusDraft, CampusItem, CampusPerson } from '../../shared/campus'
-import { CAMPUS_LEADS, CAMPUS_LIMITS, draftError, leadLabel } from '../../shared/campus'
+import { CAMPUS_LEADS, CAMPUS_LIMITS, campusNews, draftError, leadLabel } from '../../shared/campus'
 import type { PageId } from '../App'
 import { campusAt, useCampus } from '../lib/campus'
 import { requestSettingsSection } from '../lib/settingsNav'
@@ -59,6 +59,7 @@ export default function CampusBoard({ onGo }: { onGo: (p: PageId) => void }): JS
   const over = (i: CampusItem): boolean => (tab === '받은 것' ? i.done : i.closed)
   const list = all.filter((i) => showDone || !over(i))
   const hidden = all.length - all.filter((i) => !over(i)).length
+  const news = campusNews(c.alerts)
   const alertOf = (id: string): string[] => c.alerts.filter((a) => a.id === id && !a.acked).map((a) => a.key)
 
   const openDraft = (i?: CampusItem): void =>
@@ -100,6 +101,33 @@ export default function CampusBoard({ onGo }: { onGo: (p: PageId) => void }): JS
               }
             }}
           />
+        )}
+        {news.length > 0 && (
+          <section aria-label="학교 새 소식">
+            <div className="row">
+              <b>새 소식 {news.length}</b>
+              <span className="spacer" />
+              {news.length > 1 && (
+                <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => void act('ack', { keys: news.map((a) => a.key) })}>
+                  모두 확인
+                </button>
+              )}
+            </div>
+            <div className="step-dues">
+              {news.map((a) => (
+                <div key={a.key} className="step-due campus-row">
+                  <span className="campus-what">
+                    <b>{a.title}</b>
+                    {a.note && <small>{a.note}</small>}
+                    <small className="muted">{a.dateText}</small>
+                  </span>
+                  <button className="btn btn-sm" disabled={busy} aria-label={`${a.title} 확인`} title="확인하면 다시 알리지 않습니다" onClick={() => void act('ack', { keys: [a.key] })}>
+                    확인
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
         )}
         <div className="theme-seg campus-tabs" role="group" aria-label="보기">
           {(['받은 것', '보낸 것'] as const).map((t) => (
