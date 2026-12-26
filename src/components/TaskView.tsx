@@ -11,6 +11,7 @@ import { useConfirm } from '../lib/confirm'
 import { useToast } from '../lib/toast'
 import type { TopicPins } from '../lib/topics'
 import { SAVE_LABEL, useWorkflowSave } from '../lib/useWorkflowSave'
+import { openBundle } from '../lib/originals'
 import GianmunCard from './GianmunCard'
 import Icon from './Icon'
 import StepChecklist, { dday, ddayTone, shortDate } from './StepChecklist'
@@ -303,6 +304,7 @@ export default function TaskView({ task, tasks, pins, backLabel, onBack, onOpen,
           docId={gianmun.id}
           docName={gianmun.name}
           start={gianmun.step && { title: docTitleOf(task.title, gianmun.step), kind: guessGianmunKind(gianmun.step.title), extra: docNoteOf(task.title, gianmun.step) }}
+          task={{ id, title: task.title, stepId: gianmun.step?.id, stepTitle: gianmun.step?.title }}
           onClose={() => setGianmun(null)}
           onSaved={(p) => void window.api.work.addMade(id, p, gianmun.step?.id).then(setFiles)}
         />
@@ -396,6 +398,11 @@ export default function TaskView({ task, tasks, pins, backLabel, onBack, onOpen,
         <div className="card-title">
           <span>자료</span>
           <span className="spacer" />
+          {docs.length > 0 && (
+            <button className="btn btn-sm btn-primary" title="공문 본문과 첨부를 원래 모양으로 보고, 묻거나 기안문 · 첨부 문서를 씁니다" onClick={() => openBundle({ docId: docs[0].id, task: { id, title: task.title } })}>
+              원본 · 첨부 보기
+            </button>
+          )}
           <button className="btn btn-sm" onClick={() => void (async () => (setWantGianmun(null), setPicking(picking ? null : { docs: await window.api.docs.list(), q: '' })))()}>
             보관한 공문 붙이기
           </button>

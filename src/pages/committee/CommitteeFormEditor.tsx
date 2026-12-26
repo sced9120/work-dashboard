@@ -1,5 +1,6 @@
 /* 학교 문서 만들기 — 만들기 — 문서 종류 직접 만들기(편집기) (Committee.tsx 에서 나눔, 3.8.0) */
 import Mono from '../../components/Mono'
+import BusyButton from '../../components/BusyButton'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { DocField, DocForm } from '../../../shared/docforms'
 import {
@@ -159,9 +160,9 @@ export default function CommitteeFormEditor({ c }: { c: CommitteeState }): JSX.E
               <button className="btn btn-ghost" onClick={() => setFormEditor(null)}>
                 취소
               </button>
-              <button className="btn btn-primary" onClick={() => void saveCustomForm()}>
+              <BusyButton className="btn btn-primary" onRun={() => saveCustomForm()}>
                 서식 저장
-              </button>
+              </BusyButton>
             </div>
           </div>
         )}

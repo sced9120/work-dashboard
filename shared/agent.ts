@@ -13,6 +13,7 @@ import type { CalEventInput, TaskInput } from './types'
 import { findTask } from './work'
 import { ATT_REASONS, ATT_TYPES } from './attendance'
 import type { AttReason, AttType } from './attendance'
+import { FLOW_CLOSE, FLOW_OPEN, readFlow, type FlowRead } from './flowspec'
 
 /**
  * 도우미가 "이 양식에 맞춰 한글 파일로 만들까요?" 하고 내미는 부탁.
@@ -315,6 +316,8 @@ export interface SplitAnswer {
   doc?: DocRequest
   /** 답에 붙은 문서 묶음 모두 — 두 문서를 한꺼번에 부탁받으면 둘 */
   docs: DocRequest[]
+  /** 말로 부탁한 워크플로우 (3.9.11~) */
+  flow?: FlowRead
 }
 
 /** 한 답에 문서 묶음은 이만큼까지 */
@@ -378,7 +381,9 @@ export function splitAnswer(answer: string): SplitAnswer {
     if (doc && docs.length < MAX_DOCS) docs.push(doc)
     rest = d.text
   }
-  const a = cut(rest, OPEN, CLOSE)
+  const f = cut(rest, FLOW_OPEN, FLOW_CLOSE)
+  const flow = f.body === null ? undefined : readFlow(f.body)
+  const a = cut(f.text, OPEN, CLOSE)
   let actions: AgentAction[] = []
   if (a.body !== null) {
     try {
@@ -387,7 +392,7 @@ export function splitAnswer(answer: string): SplitAnswer {
       // 깨진 묶음은 없는 셈 친다. 말만 보여 주면 사람이 다시 부탁할 수 있다.
     }
   }
-  return { text: a.text.trim(), actions, docs, ...(docs[0] ? { doc: docs[0] } : {}) }
+  return { text: a.text.trim(), actions, docs, ...(docs[0] ? { doc: docs[0] } : {}), ...(flow ? { flow } : {}) }
 }
 
 /** 도우미에게 알려 줄 한글 파일 만드는 법. forms 는 쓸 수 있는 양식 이름들 */

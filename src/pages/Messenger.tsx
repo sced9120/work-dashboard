@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import BusyButton from '../components/BusyButton'
 import type { ModelChoice } from '../../shared/types'
 import { geminiReady } from '../../shared/gemini'
 import { keyReady } from '../../shared/subscription'
@@ -279,9 +280,9 @@ export default function Messenger({ onGo }: { onGo: (p: PageId) => void }): JSX.
                 <button className="btn btn-ghost" onClick={() => (setTodos(null), setAtts([]))}>
                   버리기
                 </button>
-                <button className="btn btn-primary" onClick={() => void apply()} disabled={!nOn}>
+                <BusyButton className="btn btn-primary" onRun={() => apply()} disabled={!nOn}>
                   고른 {nOn}건 넣기
-                </button>
+                </BusyButton>
               </div>
             </>
           )}

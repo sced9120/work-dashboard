@@ -1,0 +1,255 @@
+/**
+ * 학교 서버(캠퍼스뷰) 연결 — 1분마다 기한 알림을 받아 윈도우 알림으로 띄운다.
+ *
+ * 연결 열쇠와 받은 내용은 userData/campus.json 에 암호화해 둔다. DB 에 넣지 않으므로 인수인계 파일 · 백업으로
+ * 넘어가지 않는다. 서버로 보내는 것은 연결할 때의 PC 이름과, 선생님이 누른 확인 · 완료 · 만들기 · 이수증 제출뿐이다.
+ */
+
+import { app, dialog, safeStorage, type BrowserWindow } from 'electron'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import type { CampusCollection, CampusResult, CampusState, CampusView } from '../../shared/campus'
+import { EMPTY_VIEW, campusNotice, parseConnect, readCollections, readView } from '../../shared/campus'
+import { httpFetch } from './http'
+import { showNotice } from './notify'
+import { encryptionAvailable } from './secrets'
+
+const EVERY_MS = 60_000
+const TIMEOUT = 15_000
+const UPLOAD_TIMEOUT = 180_000
+const MAX_PDF = 20 * 1024 * 1024
+/** 선생님이 누를 수 있는 일 (서버의 /api/agent/<이름>) */
+const ACTIONS = ['ack', 'done', 'save', 'close', 'delete']
+
+interface Saved {
+  server: string
+  token: string
+  at: number
+  view: CampusView
+}
+
+let saved: Saved | null = null
+let error = ''
+let timer: NodeJS.Timeout | null = null
+let emit: (s: CampusState) => void = () => undefined
+/** 연결이 바뀌면 오른다 — 앞 연결의 늦은 답이 새 연결을 덮지 않게 */
+let gen = 0
+/** 고친 때마다 오른다 — 고치기 전에 물어 둔 답이 고친 것을 되돌리지 않게 */
+let edits = 0
+const shown = new Set<string>()
+
+class CampusError extends Error {
+  constructor(
+    message: string,
+    readonly status = 0
+  ) {
+    super(message)
+  }
+}
+
+const file = (): string => path.join(app.getPath('userData'), 'campus.json')
+
+function readFile(): Saved | null {
+  try {
+    const raw = JSON.parse(fs.readFileSync(file(), 'utf-8')) as { enc?: string; plain?: Saved }
+    const v = raw.enc ? (JSON.parse(safeStorage.decryptString(Buffer.from(raw.enc, 'base64'))) as Saved) : raw.plain
+    return v?.server && v.token ? { server: v.server, token: v.token, at: Number(v.at) || 0, view: readView(v.view) } : null
+  } catch {
+    return null
+  }
+}
+
+function writeFile(): void {
+  if (!saved) return fs.rmSync(file(), { force: true })
+  // 교직원 명단은 저장하지 않는다. 필요할 때 서버에서 받는다
+  const s: Saved = { ...saved, view: { ...saved.view, people: [] } }
+  const out = encryptionAvailable() ? { enc: safeStorage.encryptString(JSON.stringify(s)).toString('base64') } : { plain: s }
+  const tmp = `${file()}.tmp`
+  fs.writeFileSync(tmp, JSON.stringify(out), 'utf-8')
+  fs.renameSync(tmp, file())
+}
+
+export function campusState(): CampusState {
+  return { ...(saved?.view ?? EMPTY_VIEW), connected: !!saved, server: saved?.server ?? '', at: saved?.at ?? 0, error }
+}
+
+async function call(server: string, token: string, route: string, body?: unknown, timeout = TIMEOUT): Promise<unknown> {
+  const ctrl = new AbortController()
+  const t = setTimeout(() => ctrl.abort(), timeout)
+  let res: Response
+  let data: unknown = null
+  try {
+    res = await httpFetch(`${server}/api/agent/${route}`, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json', Origin: server })
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      credentials: 'omit',
+      redirect: 'error',
+      signal: ctrl.signal
+    })
+    data = await res.json().catch(() => null)
+  } catch {
+    throw new CampusError('학교 서버에 닿지 않습니다. 학교 안에서만 연결되며, 서버 PC 가 꺼져 있을 수도 있습니다.')
+  } finally {
+    clearTimeout(t)
+  }
+  if (!res.ok) throw new CampusError((data as { error?: string } | null)?.error?.slice(0, 300) || `학교 서버가 요청을 받지 않았습니다. (${res.status})`, res.status)
+  if (!data || typeof data !== 'object') throw new CampusError('캠퍼스뷰 서버가 아닌 것 같습니다. 주소를 확인해 주세요.')
+  return data
+}
+
+/** 서버가 이 PC 의 연결을 끊었으면(웹에서 끊음 · 비밀번호 바뀜) 갖고 있던 것을 지운다 */
+function dropIfOut(e: unknown): string {
+  const msg = e instanceof Error ? e.message : String(e)
+  if (e instanceof CampusError && e.status === 401) {
+    gen++
+    saved = null
+    writeFile()
+    stop()
+    // 조용히 끊기면 알림이 오는 줄 알고 기한을 놓친다
+    showNotice('학교 서버 연결이 끊어졌습니다', '이제 학교 기한 알림이 오지 않습니다. [설정 → 학교 서버]에서 다시 연결해 주세요.')
+  }
+  error = msg
+  return msg
+}
+
+function take(data: unknown): void {
+  if (!saved) return
+  saved = { ...saved, at: Date.now(), view: readView(data, saved.view) }
+  error = ''
+  writeFile()
+  const n = campusNotice(saved.view.alerts, shown)
+  if (n && showNotice(n.title, n.body)) n.keys.forEach((k) => shown.add(k))
+}
+
+export async function campusRefresh(): Promise<CampusState> {
+  if (!saved) return campusState()
+  const [mine, before, { server, token }] = [gen, edits, saved]
+  try {
+    const data = await call(server, token, 'me')
+    if (mine === gen && before === edits) take(data)
+  } catch (e) {
+    if (mine === gen) dropIfOut(e)
+  }
+  if (mine === gen || !saved) emit(campusState())
+  return campusState()
+}
+
+function stop(): void {
+  if (timer) clearInterval(timer)
+  timer = null
+}
+
+function start(): void {
+  stop()
+  timer = setInterval(() => void campusRefresh(), EVERY_MS)
+  timer.unref?.()
+}
+
+export function startCampus(onChange: (s: CampusState) => void): void {
+  emit = onChange
+  saved = readFile()
+  if (!saved) return
+  start()
+  void campusRefresh()
+}
+
+export async function campusConnect(text: string): Promise<CampusResult<CampusState>> {
+  const p = parseConnect(text)
+  if ('error' in p) return { ok: false, error: p.error }
+  try {
+    const r = (await call(p.server, '', 'connect', { code: p.code, name: os.hostname().slice(0, 40) })) as { token?: string }
+    if (typeof r.token !== 'string' || !r.token) return { ok: false, error: '캠퍼스뷰 서버가 아닌 것 같습니다. 주소를 확인해 주세요.' }
+    const old = saved
+    gen++
+    shown.clear()
+    saved = { server: p.server, token: r.token, at: 0, view: EMPTY_VIEW }
+    writeFile()
+    start()
+    if (old) void call(old.server, old.token, 'disconnect', {}).catch(() => undefined)
+    return { ok: true, data: await campusRefresh() }
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+/** 서버에 닿지 않아도 이 PC 에서는 끊는다. told 가 false 면 서버의 PC 목록에는 남아 있다 */
+export async function campusDisconnect(): Promise<{ told: boolean }> {
+  const old = saved
+  gen++
+  saved = null
+  error = ''
+  stop()
+  writeFile()
+  emit(campusState())
+  if (!old) return { told: true }
+  return call(old.server, old.token, 'disconnect', {}).then(
+    () => ({ told: true }),
+    (e: unknown) => ({ told: e instanceof CampusError && e.status === 401 })
+  )
+}
+
+export async function campusAct(action: string, body: unknown): Promise<CampusResult<CampusState>> {
+  if (!saved) return { ok: false, error: '학교 서버에 연결되어 있지 않습니다.' }
+  if (!ACTIONS.includes(action)) return { ok: false, error: '할 수 없는 일입니다.' }
+  const mine = gen
+  edits++
+  try {
+    const data = await call(saved.server, saved.token, action, body ?? {})
+    edits++
+    if (mine === gen) take(data)
+    emit(campusState())
+    return { ok: true, data: campusState() }
+  } catch (e) {
+    const out = e instanceof CampusError && e.status === 401
+    const msg = mine === gen && (out || !(e instanceof CampusError) || !e.status) ? dropIfOut(e) : (e as Error).message
+    emit(campusState())
+    return { ok: false, error: msg }
+  }
+}
+
+/* ---------- 연수 이수증 ---------- */
+
+async function training<T>(run: (s: Saved) => Promise<T>): Promise<CampusResult<T>> {
+  if (!saved) return { ok: false, error: '학교 서버에 연결되어 있지 않습니다.' }
+  const mine = gen
+  try {
+    return { ok: true, data: await run(saved) }
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    if (mine === gen && e instanceof CampusError && e.status === 401) {
+      dropIfOut(e)
+      emit(campusState())
+    }
+    return { ok: false, error: msg }
+  }
+}
+
+const collections = async (s: Saved): Promise<CampusCollection[]> => readCollections(await call(s.server, s.token, 'training/me'))
+
+export const campusTraining = (): Promise<CampusResult<CampusCollection[]>> => training(collections)
+
+/** 이수증 PDF 를 골라 낸다. 고르기를 그만두면 null */
+export function campusSubmit(win: BrowserWindow | null, id: string, courses: string[]): Promise<CampusResult<CampusCollection[] | null>> {
+  return training(async (s) => {
+    if (!courses.length) throw new Error('이수한 연수를 하나 이상 체크해 주세요.')
+    const opts = { title: '이수증 PDF 고르기', properties: ['openFile' as const], filters: [{ name: 'PDF', extensions: ['pdf'] }] }
+    const pick = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+    if (pick.canceled || !pick.filePaths[0]) return null
+    if (fs.statSync(pick.filePaths[0]).size > MAX_PDF) throw new Error('20MB 이하의 PDF 만 낼 수 있습니다.')
+    const blob = fs.readFileSync(pick.filePaths[0])
+    if (blob.subarray(0, 5).toString('latin1') !== '%PDF-') throw new Error('PDF 파일이 아닙니다.')
+    await call(s.server, s.token, 'training/upload', { id, courses, file: blob.toString('base64') }, UPLOAD_TIMEOUT)
+    return collections(s)
+  })
+}
+
+export const campusUnsubmit = (fileId: string): Promise<CampusResult<CampusCollection[]>> =>
+  training(async (s) => {
+    await call(s.server, s.token, 'training/delete', { fileId })
+    return collections(s)
+  })

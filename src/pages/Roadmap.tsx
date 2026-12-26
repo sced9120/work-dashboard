@@ -8,6 +8,7 @@ import Icon from '../components/Icon'
 import { dday, ddayTone } from '../components/StepChecklist'
 import TaskForm from '../components/TaskForm'
 import TaskView from '../components/TaskView'
+import { morphTitle } from '../lib/morph'
 import WorkEmpty from '../components/WorkEmpty'
 import { requestUpload } from '../lib/learnNav'
 import { navLabel } from '../lib/nav'
@@ -90,11 +91,17 @@ export default function Roadmap({ onGo }: Props): JSX.Element {
 
   const opened = tasks.find((t) => t.id === openId) ?? null
 
+  /** 누른 업무의 제목이 업무 화면의 제목 자리로 이어진다 */
+  const titleOf = (id: number | null) => (): HTMLElement | null => document.querySelector(`.work-open[data-task="${id}"] .work-title-text`)
+  const openTask = (id: number): void => morphTitle(titleOf(id), () => setOpenId(id))
   const back = useCallback((): void => {
-    setOpenId(null)
-    setFrom(null)
-    if (from) onGo(from)
-  }, [from, onGo])
+    if (from) {
+      setOpenId(null)
+      setFrom(null)
+      return onGo(from)
+    }
+    morphTitle(titleOf(openId), () => setOpenId(null))
+  }, [from, onGo, openId])
   // 업무를 닫거나 옮겨 갈 때마다 다시 읽는다 — 앞 화면이 미뤄 둔 저장을 마친 뒤(화면이 사라진 다음)라야 옛 글이 돌아오지 않는다
   useEffect(() => void load(), [openId, load])
 
@@ -307,10 +314,10 @@ export default function Roadmap({ onGo }: Props): JSX.Element {
                       return (
                         <li key={t.id} className="work-row">
                           <input type="checkbox" checked={t.is_completed === 1} aria-label={`${t.title} 완료`} onChange={() => void toggle(t)} />
-                          <button className="work-open" onClick={() => setOpenId(t.id)}>
+                          <button className="work-open" data-task={t.id} onClick={() => openTask(t.id)}>
                             <span className="work-when">{t.task_date_display || '수시'}</span>
                             <span className={`work-title ${t.is_completed === 1 ? 'check-done' : ''}`}>
-                              {t.title}
+                              <span className="work-title-text">{t.title}</span>
                               {c?.next_title && t.is_completed !== 1 && <span className="work-next">다음: {c.next_title}</span>}
                             </span>
                             {fresh.includes(t.id) && <span className="badge badge-accent">새</span>}

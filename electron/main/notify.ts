@@ -64,6 +64,13 @@ function show(title: string, body: string, target: NotifyTarget): void {
   shown.show()
 }
 
+/** 학교 서버(캠퍼스뷰)의 기한 알림 — 누르면 기한 화면을 연다. 띄웠으면 true */
+export function showNotice(title: string, body: string): boolean {
+  if (!Notification.isSupported()) return false
+  show(title, body, { page: '기한' })
+  return true
+}
+
 function targetOf(items: DueItem[]): NotifyTarget {
   const tasks = [...new Set(items.map((i) => i.task ?? 0))]
   if (tasks.length === 1 && tasks[0]) return { page: '로드맵', task: tasks[0] }

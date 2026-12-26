@@ -6,6 +6,7 @@ import type { HelpHit } from '../../shared/helpdocs'
 import type { PageId } from '../App'
 import { useToast } from '../lib/toast'
 import ModelPicker from '../components/ModelPicker'
+import { openBundle } from '../lib/originals'
 import GianmunCard from '../components/GianmunCard'
 import { requestRoadmapTasks } from '../lib/roadmapNav'
 import { requestMemo } from '../lib/memos'
@@ -348,6 +349,9 @@ export default function Search({ jobTitle, onGo }: Props): JSX.Element {
                             onClick={() => void showDoc(h.id)}
                           >
                             {openDoc?.id === h.id ? '원문 닫기' : '원문 보기'}
+                          </button>
+                          <button className="btn btn-sm btn-ghost" title="본문과 첨부 파일을 원래 모양으로 봅니다" onClick={() => openBundle({ docId: h.id })}>
+                            원본 · 첨부
                           </button>
                           <button
                             className="btn btn-sm btn-ghost"

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import BusyButton from './BusyButton'
 import type { Task, TaskInput } from '../../shared/types'
 
 export const BLANK: TaskInput = {
@@ -143,13 +144,13 @@ export default function TaskForm({ task, onSave, onCancel, saveLabel, head, bund
             취소
           </button>
         )}
-        <button
+        <BusyButton
           className="btn btn-primary"
-          onClick={() => void submit()}
+          onRun={() => submit()}
           disabled={busy || !value.title.trim()}
         >
           {saveLabel ?? '저장'}
-        </button>
+        </BusyButton>
       </div>
     </div>
   )

@@ -8,6 +8,7 @@ const ok = (c, m) => {
 }
 ok(f.okFont('malgun') === 'malgun' && f.okFont('custom') === 'custom' && f.okFont('x') === 'keris' && f.okFont(undefined) === 'keris', '모르는 글꼴은 기본으로')
 ok(f.fontStack('keris') === null, '기본 글꼴은 스타일 파일 그대로')
+ok(f.numStack('keris') === null && f.numStack('santteut').startsWith("'Orbit Digits', ") && f.numStack('malgun') === f.fontStack('malgun'), '자릿수를 맞출 숫자 글꼴')
 ok(f.fontStack('malgun').startsWith("'Malgun Gothic', 'Pretendard Variable'"), '없는 글자는 프리텐다드가 받친다')
 ok(f.fontStack('custom', '나눔고딕').startsWith("'나눔고딕', "), '이 PC 글꼴')
 ok(f.fontStack('custom', '') === null && f.fontStack('custom', '";{}') === null, '이름이 비면 기본으로')

@@ -1,3 +1,4 @@
+import type { DocBundle, FilePreview } from '../../shared/bundle'
 import type { SubProvider, SubStatus } from '../../shared/subscription'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type {
@@ -40,6 +41,7 @@ import type { DatedStep, StepCount, StepInput, StepPatch, TaskFile, TaskStep, Wo
 import type { HelpCatalog, HelpHit, HelpMatch } from '../../shared/helpdocs'
 import type { NeisDay, NeisLesson, NeisMealDay, NeisResult, NeisSchool } from '../../shared/neis'
 import type { IcsEvent } from '../../shared/ics'
+import type { CampusCollection, CampusResult, CampusState } from '../../shared/campus'
 import type { WeatherPlace, WeatherResult } from '../../shared/weather'
 import type { CurriculumCheck, CurriculumQuery, CurriculumResult, CurriculumSubject, Standard } from '../../shared/curriculum'
 import type { InboxItem, MsgResult } from '../../shared/messenger'
@@ -146,6 +148,19 @@ const api = {
     attach: (from: string, to: string): Promise<void> => ipcRenderer.invoke('bundles:attach', from, to),
     remove: (name: string): Promise<number> => ipcRenderer.invoke('bundles:remove', name)
   },
+  /** 공문 원본 파일 · 본문과 첨부 묶음 (3.9.11~) */
+  origin: {
+    /** 방금 고른 파일들을 이 공문의 원본으로 보관. 못 한 것의 까닭을 돌려준다 */
+    keep: (headId: number, files: { path: string; docId: number }[]): Promise<string[]> => ipcRenderer.invoke('origin:keep', headId, files),
+    bundle: (docId: number): Promise<DocBundle | null> => ipcRenderer.invoke('origin:bundle', docId),
+    /** 파일을 골라 이 공문에 넣는다 */
+    pick: (docId: number): Promise<{ added: number; errors: string[] }> => ipcRenderer.invoke('origin:pick', docId),
+    open: (fileId: number): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke('origin:open', fileId),
+    remove: (fileId: number): Promise<void> => ipcRenderer.invoke('origin:remove', fileId),
+    preview: (fileId: number): Promise<FilePreview> => ipcRenderer.invoke('origin:preview', fileId),
+    chatFiles: (docId: number, names?: string[]): Promise<{ attachments: ChatAttachment[]; skipped: string[] }> => ipcRenderer.invoke('origin:chatFiles', docId, names),
+    toForm: (fileId: number): Promise<{ id: number; message: string }> => ipcRenderer.invoke('origin:toForm', fileId)
+  },
   docs: {
     list: (): Promise<Doc[]> => ipcRenderer.invoke('docs:list'),
     get: (id: number): Promise<DocFull | null> => ipcRenderer.invoke('docs:get', id),
@@ -173,6 +188,21 @@ const api = {
       ipcRenderer.invoke('events:addMany', list)
   },
   /** 구글 캘린더 — 비공개 iCal 주소로 받아 보기 · .ics 로 보내기 */
+  campus: {
+    state: (): Promise<CampusState> => ipcRenderer.invoke('campus:state'),
+    refresh: (): Promise<CampusState> => ipcRenderer.invoke('campus:refresh'),
+    connect: (text: string): Promise<CampusResult<CampusState>> => ipcRenderer.invoke('campus:connect', text),
+    disconnect: (): Promise<{ told: boolean }> => ipcRenderer.invoke('campus:disconnect'),
+    act: (action: 'ack' | 'done' | 'save' | 'close' | 'delete', body: unknown): Promise<CampusResult<CampusState>> => ipcRenderer.invoke('campus:act', action, body),
+    training: (): Promise<CampusResult<CampusCollection[]>> => ipcRenderer.invoke('campus:training'),
+    submit: (id: string, courses: string[]): Promise<CampusResult<CampusCollection[] | null>> => ipcRenderer.invoke('campus:submit', id, courses),
+    unsubmit: (fileId: string): Promise<CampusResult<CampusCollection[]>> => ipcRenderer.invoke('campus:unsubmit', fileId),
+    onChanged: (cb: (s: CampusState) => void): (() => void) => {
+      const handler = (_e: unknown, s: CampusState): void => cb(s)
+      ipcRenderer.on('campus:changed', handler)
+      return () => ipcRenderer.removeListener('campus:changed', handler)
+    }
+  },
   gcal: {
     events: (from: string, to: string): Promise<{ ok: boolean; events: IcsEvent[]; error?: string }> =>
       ipcRenderer.invoke('gcal:events', from, to),
@@ -429,6 +459,10 @@ const api = {
     presets: (): Promise<ChatPreset[]> => ipcRenderer.invoke('chats:presets'),
     savePresets: (list: ChatPreset[]): Promise<ChatPreset[]> => ipcRenderer.invoke('chats:savePresets', list),
     pick: (): Promise<string[]> => ipcRenderer.invoke('chat:pick'),
+    paste: (mime: string, data: Uint8Array): Promise<{ attachment?: ChatAttachment; error?: string }> => ipcRenderer.invoke('chat:paste', mime, data),
+    search: (q: string): Promise<{ id: string; snippet: string }[]> => ipcRenderer.invoke('chats:search', q),
+    backups: (): Promise<{ file: string; kind: string; at: number; count: number }[]> => ipcRenderer.invoke('chats:backups'),
+    restore: (file: string): Promise<ActionResult> => ipcRenderer.invoke('chats:restore', file),
     attach: (paths: string[]): Promise<{ attachments: ChatAttachment[]; errors: string[] }> => ipcRenderer.invoke('chat:attach', paths)
   },
   ai: {
@@ -625,7 +659,8 @@ const api = {
   },
   clipboard: {
     read: (): Promise<string> => ipcRenderer.invoke('clipboard:read'),
-    write: (text: string): Promise<void> => ipcRenderer.invoke('clipboard:write', text)
+    write: (text: string): Promise<void> => ipcRenderer.invoke('clipboard:write', text),
+    writeRich: (html: string, text: string): Promise<void> => ipcRenderer.invoke('clipboard:writeRich', html, text)
   },
   /** 학교 한글 양식 */
   hwp: {
@@ -677,7 +712,9 @@ const api = {
   /** 받은 공문으로 기안문 쓰기 */
   gianmun: {
     draft: (args: GianmunDraftRequest): Promise<GianmunDraftReply> => ipcRenderer.invoke('gianmun:draft', args),
-    save: (args: { name?: string; text: string }): Promise<GianmunSaveReply> => ipcRenderer.invoke('gianmun:save', args)
+    save: (args: { name?: string; text: string }): Promise<GianmunSaveReply> => ipcRenderer.invoke('gianmun:save', args),
+    /** 한글로 짠 쪽 모양 (한글이 없으면 why 에 까닭) */
+    preview: (text: string): Promise<{ pdf?: Uint8Array; why: string }> => ipcRenderer.invoke('gianmun:preview', text)
   },
   /** 발표자료(PPT) */
   slides: {
@@ -695,7 +732,7 @@ const api = {
     list: (): Promise<StudioSource[]> => ipcRenderer.invoke('studio:list'),
     add: (asForm: boolean): Promise<{ added: StudioSource[]; errors: string[] }> => ipcRenderer.invoke('studio:add', asForm),
     /** 보관한 공문을 근거 자료로 (업무의 [문서 만들기]). 0 이면 앞서 이렇게 넣은 것을 뺀다 */
-    addDoc: (docId: number): Promise<StudioSource[]> => ipcRenderer.invoke('studio:addDoc', docId),
+    addDoc: (docId: number, names?: string[]): Promise<StudioSource[]> => ipcRenderer.invoke('studio:addDoc', docId, names),
     remove: (id: string): Promise<void> => ipcRenderer.invoke('studio:remove', id),
     scanBytes: (id: string): Promise<Uint8Array | null> => ipcRenderer.invoke('studio:scanBytes', id),
     draft: (args: { req: StudioRequest; model?: ModelChoice }): Promise<StudioDraft> => ipcRenderer.invoke('studio:draft', args),

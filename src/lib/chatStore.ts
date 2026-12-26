@@ -3,6 +3,7 @@ import type { ChatAttachment, ChatMeta, ChatMode, ChatMsgBase, ChatPreset, ChatR
 import { BUILTIN_PRESETS, chatTitle } from '../../shared/chat'
 import type { DocRequest, PlanItem } from '../../shared/agent'
 import { buildPlan, placeSteps, splitAnswer } from '../../shared/agent'
+import { asksFlow, basisOf, flowBlock, flowNudge, resolveBasis, type FlowPlan, type FlowRead } from '../../shared/flowspec'
 import { eventsChanged } from './events'
 import { ATT_RECORDS_KEY, defaultProof, readRecords, upsertRecords } from '../../shared/attendance'
 import type { AttRecord } from '../../shared/attendance'
@@ -29,11 +30,22 @@ export interface ChatDoc {
   saved?: string
 }
 
+/** 도우미가 그린 워크플로우 */
+export interface ChatFlow {
+  plan: FlowPlan
+  /** 길이 끊긴 그림이라 한 줄로 폈는지 */
+  line?: boolean
+  /** 저장한 자유 메모장 흐름도 */
+  memo?: number
+}
+
 /** 화면에 그리는 한 마디. 업무 도우미 답에는 근거 · 일감 · 한글 파일 카드가 붙는다 */
 export interface Msg extends ChatMsgBase {
   sources?: string[]
   /** 근거로 실은 학교업무 도움자료의 자료 폴더 */
   links?: { title: string; url: string }[]
+  /** 근거로 실은 보관 공문 (3.9.11~) */
+  origins?: { id: number; label: string }[]
   /** 도우미가 내민 일감. 사람이 누르기 전에는 아무 일도 일어나지 않는다. */
   plan?: PlanItem[]
   /** 어느 것을 넣을지 — 처음에는 모두 켜 둔다 */
@@ -45,6 +57,14 @@ export interface Msg extends ChatMsgBase {
   doc?: ChatDoc
   /** 도우미가 내민 한글 파일들 — 한 답에 여러 개 */
   docs?: ChatDoc[]
+  /** 도우미가 그린 워크플로우 (3.9.11~) */
+  flow?: ChatFlow
+  /** 같은 자리에서 받은 다른 답들 — 받은 차례대로 (3.9.11~). 화면에서 넘겨 본다 */
+  alts?: Msg[]
+  /** 지금 보이는 답이 몇 번째로 받은 것인지 (0부터) */
+  altAt?: number
+  /** 이 답을 받을 때의 질문 — 질문을 고쳐 다시 받으면 답을 넘길 때 질문도 함께 바뀐다 */
+  q?: string
   /** 이 답을 만든 과정 (3.8.6~) — 답 위에 "과정 n단계" 로 접혀 있다 */
   steps?: WorkStep[]
 }
@@ -301,7 +321,7 @@ export function liveText(rec: Rec | undefined, text: string): string {
 /** 보낼 대화 — 오류 · 빈 답은 빼고 */
 function sendable(messages: Msg[]): ChatSendTurn[] {
   return messages
-    .filter((m) => !m.error && (m.role === 'user' || m.content.trim() || docsOf(m).length))
+    .filter((m) => !m.error && (m.role === 'user' || m.content.trim() || docsOf(m).length || m.flow))
     .map((m) => ({ role: m.role, content: withDocs(m), ...(m.attachments?.length ? { attachments: m.attachments } : {}) }))
 }
 
@@ -311,6 +331,7 @@ function sendable(messages: Msg[]): ChatSendTurn[] {
  */
 function withDocs(m: Msg): string {
   const docs = docsOf(m)
+  if (m.role === 'assistant' && m.flow) return `${m.content}\n\n[이 답에서 그린 흐름도 — 화면에 그림으로 보였습니다]\n${flowBlock(m.flow.plan)}`.trim()
   if (m.role !== 'assistant' || !docs.length) return m.content
   const blocks = docs.map((d) => {
     const body = d.req.content.length > 4000 ? `${d.req.content.slice(0, 4000)}\n…(뒤는 줄임)` : d.req.content
@@ -329,9 +350,14 @@ const CLAIMS_DOC = /(준비했|만들겠|만들어\s*드리|만들도록|작성�
 const NUDGE = '방금 답에는 한글 파일 묶음(<<<문서 … 문서>>>)이 없어 화면에 파일 카드가 뜨지 않았습니다. ' +
   '부탁받은 문서마다 묶음을 하나씩 붙여 다시 답해 주세요. 앞의 설명은 한두 줄이면 됩니다.'
 
+/** 두 번 받은 것 가운데 나은 흐름 — 문제없는 것, 그다음 읽을 수 있는 것 */
+const betterFlow = (a?: FlowRead, b?: FlowRead): FlowRead | undefined => (b?.plan && (!b.problems.length || !a?.plan) ? b : (a ?? b))
+
 export interface SendResult {
   ok: boolean
   error?: string
+  /** 새 답을 못 받아 앞의 답을 되돌려 놓았는지 */
+  kept?: boolean
   /** 묻지 않고 바로 넣었으면 몇 건 */
   inserted?: Inserted
 }
@@ -343,7 +369,43 @@ export interface Inserted {
   steps: number
 }
 
-async function ask(id: string, rec: Rec, ctx: { jobTitle: string; model: ModelChoice | null }): Promise<SendResult> {
+/** 다시 받기 전의 답들 */
+interface Before {
+  /** 되돌릴 대화 — 새 답을 못 받으면 이것으로 */
+  messages: Msg[]
+  /** 받은 차례대로 */
+  versions: Msg[]
+}
+
+/** 한 자리에 남겨 두는 답의 수 */
+const ALT_KEEP = 10
+
+/** 이 답과, 같은 자리에서 받은 다른 답들을 받은 차례대로 */
+function versionsOf(m: Msg): Msg[] {
+  const { alts, altAt, ...self } = m
+  if (!alts?.length) return [self]
+  const at = Math.min(altAt ?? alts.length, alts.length)
+  return [...alts.slice(0, at), self, ...alts.slice(at)]
+}
+
+/** 이 자리의 답 수와 지금 번호 (1부터) */
+export const altInfo = (m: Msg): { n: number; at: number } => ({ n: (m.alts?.length ?? 0) + 1, at: (m.altAt ?? 0) + 1 })
+
+/** 다른 답으로 넘겨 본다 — 다음 질문에는 지금 보이는 답이 실린다 */
+export function showAlt(id: string, index: number, to: number): void {
+  const r = state.recs[id]
+  const m = r?.messages[index]
+  if (!r || !m || state.live[id]) return
+  const all = versionsOf(m)
+  if (to < 0 || to >= all.length) return
+  const next: Msg = { ...all[to], alts: all.filter((_, i) => i !== to), altAt: to }
+  const messages = r.messages.map((x, i) => (i === index ? next : i === index - 1 && x.role === 'user' && next.q !== undefined ? { ...x, content: next.q } : x))
+  const rec = { ...r, messages }
+  putRec(rec)
+  if (isSaved(id)) void persist(rec)
+}
+
+async function ask(id: string, rec: Rec, ctx: { jobTitle: string; model: ModelChoice | null }, before?: Before): Promise<SendResult> {
   const reqId = uid()
   set({ live: { ...state.live, [id]: { reqId, text: '', steps: [] } } })
   const files = formFilesOf(rec)
@@ -375,13 +437,37 @@ async function ask(id: string, rec: Rec, ctx: { jobTitle: string; model: ModelCh
   if (!res.ok) {
     reply = { role: 'assistant', content: res.error ?? '답변을 만들지 못했습니다.', error: true }
   } else if (cur.mode === 'free') {
-    reply = { role: 'assistant', content: res.answer || '(답을 받기 전에 멈췄습니다)', ...(res.routed?.label ? { routed: res.routed.label } : {}), ...(res.stopped ? { stopped: true } : {}) }
+    reply = { role: 'assistant', content: res.answer || '(답을 받기 전에 멈췄습니다)', ...(res.dropped ? { dropped: res.dropped } : {}), ...(res.routed?.label ? { routed: res.routed.label } : {}), ...(res.stopped ? { stopped: true } : {}) }
   } else {
     let split = splitAnswer(res.answer)
     // 문서를 부탁받고(또는 만든다고 말하고) 묶음을 빠뜨렸으면 한 번만 다시 받는다
     const lastUser = [...cur.messages].reverse().find((m) => m.role === 'user')?.content ?? ''
     const askedDoc = WANTS_DOC.test(lastUser) && MAKE_VERB.test(lastUser)
-    if (!res.stopped && !split.docs.length && !split.actions.length && (askedDoc || CLAIMS_DOC.test(split.text))) {
+    const wantsFlow = asksFlow(lastUser)
+    if (!res.stopped && (split.flow ? split.flow.problems.length > 0 : wantsFlow && !split.docs.length && !split.actions.length)) {
+      // 흐름도가 없거나 길이 끊겼으면 까닭을 알려 주고 한 번만 다시 받는다
+      stepLive(id, { id: 'retry', label: '흐름도를 검사하고 한 번 더 받는 중', state: 'run', detail: split.flow?.problems[0] ?? '그림이 빠짐' })
+      try {
+        set({ live: { ...state.live, [id]: { ...(state.live[id] ?? { reqId, steps: [] }), text: split.text } } })
+        const again = await window.api.ai.chatStream({
+          reqId: uid(),
+          mode: rec.mode,
+          jobTitle: ctx.jobTitle,
+          instruction: rec.instruction,
+          history: [...sendable(rec.messages), { role: 'assistant', content: res.answer || '(빈 답)' }, { role: 'user', content: flowNudge(split.flow?.problems ?? []) }],
+          // 자료는 처음 질문으로 찾아야 근거 번호가 그대로 맞는다
+          query: lastUser,
+          formFiles: files.map((f) => f.name),
+          ...(ctx.model ? { model: ctx.model } : {})
+        })
+        if (again.ok) split = { ...split, flow: betterFlow(split.flow, splitAnswer(again.answer).flow) }
+      } catch {
+        // 다시 받기에 실패하면 첫 답대로 둔다
+      }
+      const good = !!split.flow?.plan && !split.flow.problems.length
+      stepLive(id, { id: 'retry', label: good ? '흐름도를 다시 받아 검사를 마침' : split.flow?.plan ? '길이 끊긴 곳이 있어 한 줄로 그림' : '흐름도 없이 첫 답대로 둠', state: good ? 'done' : 'warn' })
+    } else if (split.flow) stepLive(id, { id: 'flow', label: '흐름도의 길이 다 이어지는지 검사함', state: 'done' })
+    else if (!res.stopped && !split.docs.length && !split.actions.length && (askedDoc || CLAIMS_DOC.test(split.text))) {
       // 다시 받는 요청의 과정 줄은 따로 보이지 않고, 이 한 줄로 갈음한다
       stepLive(id, { id: 'retry', label: '한글 파일 묶음이 빠져 한 번 더 받는 중', state: 'run' })
       let gotDocs = false
@@ -393,6 +479,7 @@ async function ask(id: string, rec: Rec, ctx: { jobTitle: string; model: ModelCh
           jobTitle: ctx.jobTitle,
           instruction: rec.instruction,
           history: [...sendable(rec.messages), { role: 'assistant', content: res.answer || '(빈 답)' }, { role: 'user', content: NUDGE }],
+          query: lastUser,
           formFiles: files.map((f) => f.name),
           ...(ctx.model ? { model: ctx.model } : {})
         })
@@ -431,23 +518,47 @@ async function ask(id: string, rec: Rec, ctx: { jobTitle: string; model: ModelCh
         detail: asked ? `양식 ${asked}개 중 ${hit}개 찾음` : `${docs.length}개 · .hwpx`
       })
     }
-    const empty = !answer && !plan.length && !docs.length && !res.stopped
+    let flow: ChatFlow | undefined
+    if (split.flow?.plan && !res.stopped) {
+      const ups = cur.messages.flatMap((m) => (m.attachments ?? []).map((a) => a.name))
+      const known = cur.messages.flatMap((m) => (m.flow ? basisOf(m.flow.plan).names : []))
+      flow = { plan: resolveBasis(split.flow.plan, res.sources, ups, known), ...(split.flow.problems.length ? { line: true } : {}) }
+    }
+    const empty = !answer && !plan.length && !docs.length && !flow && !res.stopped
     reply = {
       role: 'assistant',
       content: empty
         ? '답이 비어 있습니다. 아래 [다시 받기] 를 눌러 주세요.'
-        : answer || (plan.length ? '이렇게 넣을까요?' : docs.length ? `한글 파일 ${docs.length}개를 만들어 볼게요.` : res.stopped ? '(답을 받기 전에 멈췄습니다)' : ''),
+        : answer || (plan.length ? '이렇게 넣을까요?' : flow ? '이렇게 그려 보았습니다.' : docs.length ? `한글 파일 ${docs.length}개를 만들어 볼게요.` : res.stopped ? '(답을 받기 전에 멈췄습니다)' : ''),
       sources: res.sources,
       ...(res.routed?.label ? { routed: res.routed.label } : {}),
+      ...(res.dropped ? { dropped: res.dropped } : {}),
       ...(res.links?.length ? { links: res.links } : {}),
+      ...(res.docs?.length ? { origins: res.docs } : {}),
       ...(plan.length ? { plan, picked: plan.map((p) => !p.bad) } : {}),
       ...(docs.length ? { docs } : {}),
+      ...(flow ? { flow } : {}),
       ...(res.stopped ? { stopped: true } : {}),
       ...(empty ? { error: true } : {})
     }
   }
   const steps = reply.error ? failSteps(stepsNow()) : finishSteps(stepsNow())
   if (steps.length) reply = { ...reply, steps }
+  if (before?.versions.length) {
+    // 새 답을 못 받았으면 앞의 답을 그대로 되돌려 놓는다
+    if (reply.error || (res.stopped && !res.answer.trim())) {
+      const live = { ...state.live }
+      delete live[id]
+      state = { ...state, live }
+      const back = { ...cur, messages: before.messages }
+      putRec(back)
+      await persist(back)
+      return { ok: false, kept: true, error: `${reply.error ? reply.content : '답을 받기 전에 멈췄습니다.'} 앞의 답은 그대로 두었습니다.` }
+    }
+    const q = [...cur.messages].reverse().find((m) => m.role === 'user')?.content ?? ''
+    const alts = before.versions.slice(-(ALT_KEEP - 1))
+    reply = { ...reply, q, alts, altAt: alts.length }
+  }
   const next: Rec = { ...cur, messages: [...cur.messages, reply], updated: new Date().toISOString() }
   const live = { ...state.live }
   delete live[id]
@@ -483,16 +594,47 @@ export async function sendChat(id: string, text: string, attachments: ChatAttach
   return ask(id, next, ctx)
 }
 
-/** 마지막 답을 다시 받는다 */
-export async function regenerate(id: string, ctx: { jobTitle: string; model: ModelChoice | null }): Promise<SendResult> {
+/** 마지막 답을 다시 받는다 — 앞의 답은 넘겨 볼 수 있게 남긴다. text 를 주면 마지막 질문을 고쳐 묻는다 */
+export async function regenerate(id: string, ctx: { jobTitle: string; model: ModelChoice | null }, text?: string): Promise<SendResult> {
   const r = state.recs[id]
   if (!r || state.live[id]) return { ok: false }
   const msgs = [...r.messages]
-  while (msgs.length && msgs[msgs.length - 1].role === 'assistant') msgs.pop()
-  if (!msgs.length) return { ok: false }
-  const next = { ...r, messages: msgs }
+  const old: Msg[] = []
+  while (msgs.length && msgs[msgs.length - 1].role === 'assistant') old.unshift(msgs.pop()!)
+  const user = msgs.pop()
+  if (!user) return { ok: false }
+  const versions = old
+    .filter((m) => !m.error)
+    .flatMap(versionsOf)
+    .map((m) => ({ ...m, q: m.q ?? user.content }))
+  const next = { ...r, messages: [...msgs, text === undefined ? user : { ...user, content: text }] }
   putRec(next)
-  return ask(id, next, ctx)
+  return ask(id, next, ctx, { messages: r.messages, versions })
+}
+
+/**
+ * 보낸 질문을 고쳐 다시 묻는다. 마지막 질문이면 앞의 질문 · 답을 넘겨 볼 수 있게 남기고,
+ * 그 뒤로 이어진 이야기가 있으면 고치기 전 대화를 목록에 따로 남긴 뒤 그 자리부터 다시 묻는다.
+ */
+export async function editQuestion(id: string, index: number, text: string, ctx: { jobTitle: string; model: ModelChoice | null }): Promise<SendResult & { copied?: boolean }> {
+  const r = state.recs[id]
+  const q = text.trim()
+  const user = r?.messages[index]
+  if (!r || !user || user.role !== 'user' || state.live[id] || (!q && !user.attachments?.length)) return { ok: false }
+  if (!r.messages.slice(index + 1).some((m) => m.role === 'user')) return regenerate(id, ctx, q)
+  const copy: Rec = { ...r, id: uid(), title: `${r.title} (고치기 전)` }
+  const err = await persist(copy)
+  if (err) return { ok: false, kept: true, error: `고치기 전 대화를 남기지 못해 그만두었습니다. ${err}` }
+  const next: Rec = { ...r, messages: [...r.messages.slice(0, index), { ...user, content: q }], updated: new Date().toISOString() }
+  putRec(next)
+  await persist(next)
+  return { ...(await ask(id, next, ctx)), copied: true }
+}
+
+/** 백업에서 대화를 되살린 뒤 목록을 다시 읽는다 */
+export async function refreshChats(): Promise<void> {
+  const [metas, presets] = await Promise.all([window.api.chats.list(), window.api.chats.presets()])
+  set({ metas, presets })
 }
 
 export function stopChat(id: string): void {

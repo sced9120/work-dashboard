@@ -12,6 +12,8 @@ import type { PageId } from '../App'
 import { queueChat } from '../lib/chatBridge'
 import { nowInfo, useTimetable } from '../lib/timetable'
 import { eventsChanged, useEventsChanged } from '../lib/events'
+import { campusToday } from '../../shared/campus'
+import { useCampus } from '../lib/campus'
 import { checkStep, openTask } from '../lib/dueSteps'
 import { pendingSteps, stepOver } from '../../shared/work'
 import EventDock from './EventDock'
@@ -91,7 +93,7 @@ function ClockModule(): JSX.Element {
 interface Todo {
   key: string
   id: number
-  kind: '일정' | '기한' | '단계'
+  kind: '일정' | '기한' | '단계' | '학교'
   time: string
   title: string
   note: string
@@ -100,13 +102,21 @@ interface Todo {
   school: boolean
   /** 단계면 그 업무 */
   task?: number
+  /** 학교 서버(캠퍼스뷰)의 기한이면 그 번호 */
+  campus?: string
 }
 
 /** 오늘 할 일 모듈 — 달력과 같은 자료를 읽고 쓴다 */
 function TodoModule({ onGo }: { onGo: Go }): JSX.Element {
   const toast = useToast()
   const today = ymd(new Date())
-  const [list, setList] = useState<Todo[] | null>(null)
+  const [mine, setList] = useState<Todo[] | null>(null)
+  const campus = useCampus()
+  const list =
+    mine && [
+      ...campusToday(campus.items, today).map((i): Todo => ({ key: `c${i.id}`, id: 0, kind: '학교', time: i.date < today ? '지남' : i.time, title: i.title, note: i.owner, done: i.done, school: false, campus: i.id })),
+      ...mine
+    ]
   const [adding, setAdding] = useState(false)
 
   const load = useCallback(() => {
@@ -134,6 +144,11 @@ function TodoModule({ onGo }: { onGo: Go }): JSX.Element {
   useEventsChanged(load)
 
   const toggle = async (t: Todo): Promise<void> => {
+    if (t.campus) {
+      const r = await window.api.campus.act('done', { id: t.campus, done: !t.done })
+      if (!r.ok) toast(r.error, 'err')
+      return
+    }
     const done = t.done ? 0 : 1
     // 먼저 그리고 저장한다. 줄의 차례는 바꾸지 않는다 (누른 자리 밑에서 줄이 움직이지 않게)
     setList((l) => l?.map((x) => (x.key === t.key ? { ...x, done: !!done } : x)) ?? l)
@@ -187,12 +202,16 @@ function TodoModule({ onGo }: { onGo: Go }): JSX.Element {
                   <button type="button" className="td-open" title="이 업무를 엽니다" onClick={() => openTask(onGo, t.task!)}>
                     {t.title}
                   </button>
+                ) : t.campus ? (
+                  <button type="button" className="td-open" title="기한 화면을 엽니다" onClick={() => onGo('기한')}>
+                    {t.title}
+                  </button>
                 ) : (
                   t.title
                 )}
                 {t.note && <small>{t.note.split('\n')[0]}</small>}
               </span>
-              <span className="td-tag">{t.school ? '학사일정' : t.kind === '기한' ? '절차 기한' : t.kind === '단계' ? '내 업무' : '달력'}</span>
+              <span className="td-tag">{t.school ? '학사일정' : t.kind === '기한' ? '절차 기한' : t.kind === '단계' ? '내 업무' : t.campus ? '학교 알림' : '달력'}</span>
             </li>
           ))}
         </ul>

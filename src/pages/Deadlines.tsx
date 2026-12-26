@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import BusyButton from '../components/BusyButton'
 import type { Deadline, DeadlineInput } from '../../shared/types'
 import { BLANK_DEADLINE, DEADLINE_PRESETS } from '../../shared/types'
 import { useToast } from '../lib/toast'
 import type { PageId } from '../App'
+import CampusBoard from '../components/CampusBoard'
 import { DateCell } from '../components/StepChecklist'
 import { checkStep, openTask } from '../lib/dueSteps'
 import { eventsChanged, useEventsChanged } from '../lib/events'
@@ -115,6 +117,8 @@ export default function Deadlines({ onGo }: { onGo: (p: PageId) => void }): JSX.
         <h1>기한</h1>
         <p>통보·통지·이행처럼 날짜를 놓치면 절차에 하자가 생기는 것들과, 내 업무의 마감을 함께 봅니다.</p>
       </div>
+
+      <CampusBoard onGo={onGo} />
 
       <StepDues steps={steps} onGo={onGo} />
 
@@ -235,9 +239,9 @@ export default function Deadlines({ onGo }: { onGo: (p: PageId) => void }): JSX.
               <button className="btn btn-ghost" onClick={() => setAdding(false)}>
                 취소
               </button>
-              <button className="btn btn-primary" onClick={() => void add()}>
+              <BusyButton className="btn btn-primary" onRun={() => add()}>
                 등록
-              </button>
+              </BusyButton>
             </div>
           </div>
         )}

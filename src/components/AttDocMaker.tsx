@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import BusyButton from './BusyButton'
 import type { AttRecord, Roster } from '../../shared/attendance'
 import { ATT_DOC_FIELDS, autoMap, docFileName, fillArgs, fillCellLines, fmtDay, groupAbsences, isLineSpot, itemValues, lineSpotKind, onlyTable, pickVariant, slotKey, tableOf } from '../../shared/attdoc'
 import type { AttDocMap } from '../../shared/attdoc'
@@ -199,9 +200,9 @@ export default function AttDocMaker({ records, roster, month }: { records: AttRe
             <b className="small">칸 연결</b>
             <span className="small muted">{savedMap ? '저장해 둔 연결입니다.' : '라벨을 보고 짐작한 것입니다. 틀린 칸을 고치고 저장하세요.'}</span>
             <span className="spacer" />
-            <button className="btn btn-sm" onClick={() => void saveMap()} disabled={!targets.length}>
+            <BusyButton className="btn btn-sm" onRun={() => saveMap()} disabled={!targets.length}>
               연결 저장
-            </button>
+            </BusyButton>
           </div>
           {lineSpots.length > 0 && (
             <label className="small att-doc-lines">

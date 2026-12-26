@@ -24,10 +24,18 @@ async function storeOriginals(files: { f: DraftFile; kind: DocKind; year: number
  * 확인한 것을 업무로 등록한다. 원문을 보관하고(keep), 공문 · 기안문이면 올린 파일을 그 업무의 자료로 붙인다.
  * also 는 업무로 고르지 않았지만 원문은 함께 보관할 것.
  */
-export async function saveDrafts(list: TaskDraft[], opt: { year: number; keep: boolean; also?: TaskDraft[] }): Promise<{ ids: number[]; docs: number }> {
+export async function saveDrafts(list: TaskDraft[], opt: { year: number; keep: boolean; also?: TaskDraft[] }): Promise<{ ids: number[]; docs: number; lost: string[] }> {
   const stored = opt.keep
     ? await storeOriginals([...list, ...(opt.also ?? [])].flatMap((d) => (d.originals ?? []).map((f) => ({ f, kind: d.kind ?? GUIDE, year: d.kind && d.kind !== GUIDE ? yearOfDraft(d, opt.year) : opt.year }))))
     : new Map<string, number>()
+  // 올린 파일 자체도 — 나중에 원래 모양으로 열어 본다 (3.9.11~). 글을 못 읽은 첨부도 함께
+  const lost: string[] = []
+  if (opt.keep)
+    for (const d of [...list, ...(opt.also ?? [])]) {
+      const all = d.originals ?? []
+      const head = all.map((f) => stored.get(f.path) ?? 0).find(Boolean)
+      if (head) lost.push(...(await window.api.origin.keep(head, all.map((f) => ({ path: f.path, docId: stored.get(f.path) ?? 0 })))))
+    }
   const headDoc = (d: TaskDraft): number => d.document_id ?? stored.get(d.originals?.[0]?.path ?? '') ?? 0
   const ids = await window.api.tasks.addMany(
     list.map((d) => ({
@@ -53,5 +61,5 @@ export async function saveDrafts(list: TaskDraft[], opt: { year: number; keep: b
     for (const x of docs) if (x.id && x.id !== head) await window.api.work.addDoc(ids[i], x.id, x.name)
     for (const f of d.originals ?? []) await window.api.work.addPicked(ids[i], f.path)
   }
-  return { ids, docs: stored.size }
+  return { ids, docs: stored.size, lost: [...new Set(lost)] }
 }

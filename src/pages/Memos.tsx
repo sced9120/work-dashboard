@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { PageId } from '../App'
+import BusyButton from '../components/BusyButton'
+import FlowAsk from '../components/FlowAsk'
 import type { Memo, MemoPatch, Workflow } from '../../shared/types'
 import { BLANK_WORKFLOW } from '../../shared/types'
 import Icon from '../components/Icon'
@@ -29,7 +32,7 @@ function when(stamp: string): string {
   return `${Number(stamp.slice(5, 7))}월 ${Number(stamp.slice(8, 10))}일`
 }
 
-export default function Memos(): JSX.Element {
+export default function Memos({ onGo }: { onGo: (p: PageId) => void }): JSX.Element {
   const toast = useToast()
   const ask = useConfirm()
   const [list, setList] = useState<Memo[]>([])
@@ -187,12 +190,12 @@ export default function Memos(): JSX.Element {
       <div className="memo-wrap">
         <div className="card memo-list">
           <div className="memo-new">
-            <button className="btn btn-sm btn-primary" onClick={() => void create('memo')}>
+            <BusyButton className="btn btn-sm btn-primary" onRun={() => create('memo')}>
               <Icon name="plus" size={14} /> 메모
-            </button>
-            <button className="btn btn-sm" onClick={() => void create('flow')}>
+            </BusyButton>
+            <BusyButton className="btn btn-sm" onRun={() => create('flow')}>
               <Icon name="plus" size={14} /> 흐름도
-            </button>
+            </BusyButton>
           </div>
           <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="메모 찾기" />
           <div className="memo-filter" role="radiogroup" aria-label="종류">
@@ -252,13 +255,14 @@ export default function Memos(): JSX.Element {
                 회의 중 받아 적기, 할 일 · 아이디어 정리처럼 아무 글이나 좋습니다. 흐름이 있는 일은 흐름도로 그려 두세요.
               </p>
               <div className="row">
-                <button className="btn btn-primary btn-sm" onClick={() => void create('memo')}>
+                <BusyButton className="btn btn-primary btn-sm" onRun={() => create('memo')}>
                   <Icon name="plus" size={14} /> 새 메모
-                </button>
-                <button className="btn btn-sm" onClick={() => void create('flow')}>
+                </BusyButton>
+                <BusyButton className="btn btn-sm" onRun={() => create('flow')}>
                   <Icon name="plus" size={14} /> 새 자유 흐름도
-                </button>
+                </BusyButton>
               </div>
+              <FlowAsk onGo={onGo} />
             </div>
           ) : (
             <>
@@ -308,6 +312,8 @@ export default function Memos(): JSX.Element {
                   placeholder="여기에 적으세요. 적는 대로 저장됩니다."
                 />
               ) : (
+                <>
+                {!flow.nodes.length && <FlowAsk onGo={onGo} />}
                 <WorkflowEditor
                   topic={draft.title.trim() || '자유 흐름도'}
                   value={flow}
@@ -317,6 +323,7 @@ export default function Memos(): JSX.Element {
                     schedule(current.id, { content })
                   }}
                 />
+                </>
               )}
               {current.share ? (
                 <p className="hint" style={{ marginBottom: 0 }}>

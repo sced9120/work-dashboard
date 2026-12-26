@@ -16,6 +16,7 @@ import type {
 import { findIdNumbers, findNameCandidates, forceMask, maskStrict, maskText, scrubPersonal, unmaskText } from './anonymize'
 import type { WorkStep } from '../../shared/steps'
 import { actionGuide, docGuide } from '../../shared/agent'
+import { flowGuide } from '../../shared/flowspec'
 import type { ComposeResult, ComposeReview, DocItem } from '../../shared/hwpform'
 import { checkAgainstForm, findingLine, findingsText, parseInspection, type FormPara } from '../../shared/hwpfit'
 import { parseComposed } from '../../shared/hwpform'
@@ -45,6 +46,7 @@ import { renderSteps } from '../../shared/work'
 const CHUNK_SIZE = 28000
 const MAX_CHUNKS = 8
 
+/** 나눠 보낼 토막들. 한도를 넘은 뒤쪽은 빠지므로, 부르는 쪽이 담긴 길이를 재어 알린다 */
 function chunk(text: string): string[] {
   if (text.length <= CHUNK_SIZE) return [text]
   const out: string[] = []
@@ -799,6 +801,8 @@ export async function analyzeDocument(
   override?: ModelChoice
 ): Promise<AnalyzeResult> {
   const parts = chunk(text)
+  const read = parts.reduce((n, p) => n + p.length, 0)
+  const cut = read < text.length ? { cut: { read, total: text.length } } : {}
   const drafts: TaskDraft[] = []
 
   try {
@@ -822,7 +826,7 @@ export async function analyzeDocument(
   }
 
   // 공문은 몇 조각으로 나눠 보냈든 업무 한 건으로 돌려준다.
-  if (kind !== GUIDE) return { ok: true, drafts: mergeToOne(drafts) }
+  if (kind !== GUIDE) return { ok: true, drafts: mergeToOne(drafts), ...cut }
 
   // 같은 업무가 여러 조각에서 중복으로 나오는 경우를 정리한다.
   const seen = new Set<string>()
@@ -833,7 +837,7 @@ export async function analyzeDocument(
     return true
   })
 
-  return { ok: true, drafts: unique }
+  return { ok: true, drafts: unique, ...cut }
 }
 
 /** 검색 결과 요약에 넘길 근거 한 건 */
@@ -847,6 +851,20 @@ export interface SourceItem {
    * 넉넉히 실어야 한다.
    */
   room?: number
+  /** 개인정보가 없는 자료(급식 · 시간표). 이름 · 연락처를 가리지 않고 그대로 싣는다 */
+  open?: boolean
+}
+
+/**
+ * 보관 자료를 AI 에 싣기 전에 — 정한 길이로 자르고 이름 · 연락처 · 학번을 가린다 (3.9.11~).
+ * 잘랐으면 AI 가 뒤가 더 있는 줄 알게 끝에 적는다.
+ */
+function sourceBody(s: SourceItem, room: number): { label: string; body: string; hid: number } {
+  const cut = s.text.slice(0, room)
+  const more = s.text.length > room ? '\n(… 길어서 여기까지만 실었습니다)' : ''
+  if (s.open) return { label: s.label, body: cut + more, hid: 0 }
+  const r = scrubPersonal(cut)
+  return { label: scrubPersonal(s.label).text, body: r.text + more, hid: r.hits.reduce((n, h) => n + h.n, 0) }
 }
 
 /** 근거로 넘기는 글의 총량 상한. 넘으면 앞쪽부터 잘라 담는다. */
@@ -872,8 +890,8 @@ export async function answerFromSources(
   for (let i = 0; i < sources.length; i++) {
     if (used >= ANSWER_BUDGET) break
     const room = ANSWER_BUDGET - used
-    const body = sources[i].text.slice(0, Math.min(room, 6000))
-    blocks.push(`[${i + 1}] ${sources[i].label}\n${body}`)
+    const { label, body } = sourceBody(sources[i], Math.min(room, 6000))
+    blocks.push(`[${i + 1}] ${label}\n${body}`)
     used += body.length
   }
 
@@ -1067,11 +1085,13 @@ export async function draftGianmun(
   content: string,
   kind: string,
   ref: Partial<GianmunRef>,
-  extra = ''
+  extra = '',
+  /** 앞서 쓴 기안문 — 이어서 쓸 때 (계획 → 결과 보고 …) */
+  prev = ''
 ): Promise<{ ok: boolean; text: string; sentToAi: string; error?: string }> {
   const body = scrubPersonal(String(content ?? '')).text
   const add = scrubPersonal(String(extra ?? '')).text
-  const { system, user } = gianmunPrompt(kind, ref, body, add)
+  const { system, user } = gianmunPrompt(kind, ref, body, add, scrubPersonal(String(prev ?? '')).text)
   const sent = `${system}
 
 ${user}`
@@ -1486,7 +1506,7 @@ ${input.material.trim().slice(0, 24000) || '(따로 준 자료가 없습니다. 
 /* ---------- 업무 도우미 · 일반 대화 (받는 대로 보여 준다) ---------- */
 
 /** 업무 도우미가 함께 실어 보내는 근거 글의 총량 상한 */
-const CHAT_BUDGET = 20000
+const CHAT_BUDGET = 28000
 /** 기억하는 최근 마디 수. 너무 길면 느리고 비싸다. */
 const CHAT_HISTORY = 16
 /** 한 번 답을 기다리는 최대 시간 */
@@ -1505,6 +1525,14 @@ export interface RichTurn {
 }
 
 const BIN_MIME = new Set(['application/pdf', ...Object.values(CHAT_IMAGE_TYPES)])
+
+/** 대화가 길어 AI 에 보내지 않는 앞 마디 수 */
+export const droppedTurns = (history: ChatSendTurn[]): number => {
+  const all = (Array.isArray(history) ? history : []).filter((t) => t && (t.role === 'user' || t.role === 'assistant'))
+  let from = Math.max(0, all.length - CHAT_HISTORY)
+  while (from && from < all.length && all[from].role !== 'user') from++
+  return from
+}
 
 /**
  * 화면이 보낸 대화를 모델에 보낼 모양으로. 올린 파일은 그 마디에 함께 싣는다 — 다음 질문에서도 AI 가 파일을 볼 수 있게.
@@ -1584,15 +1612,18 @@ const HWP_RULE =
   '한글 · 문서(보고서 · 공문 · 안내문)로 달라고 하면 # 제목, ## 소제목, 목록, 표를 갖춘 깔끔한 Markdown 으로 답하세요. 답 아래 [한글로 저장] 단추가 그 답을 한글 파일로 만들어 주므로 "한글 파일은 만들 수 없다" 고 하지 말고, 답 끝에 한 번만 그 단추를 알려 주세요. 불필요한 이모지는 쓰지 않습니다.'
 
 /** 업무 도우미 지침 — 근거를 예산 안에서 담고, 실제로 담긴 것만 출처로 남긴다 */
-export function workSystem(jobTitle: string, mine: string, sources: SourceItem[], today: string, forms: string[]): { system: string; used: string[] } {
+export function workSystem(jobTitle: string, mine: string, sources: SourceItem[], today: string, forms: string[]): { system: string; used: string[]; hid: number } {
   let used = 0
+  let hid = 0
   const blocks: string[] = []
   const usedLabels: string[] = []
   for (let i = 0; i < sources.length; i++) {
     if (used >= CHAT_BUDGET) break
     const room = Math.min(CHAT_BUDGET - used, sources[i].room ?? 5000)
-    const body = sources[i].text.slice(0, room)
-    blocks.push(`[${usedLabels.length + 1}] ${sources[i].label}\n${body}`)
+    const r = sourceBody(sources[i], room)
+    const body = r.body
+    hid += r.hid
+    blocks.push(`[${usedLabels.length + 1}] ${r.label}\n${body}`)
     usedLabels.push(sources[i].label)
     used += body.length
   }
@@ -1609,6 +1640,7 @@ export function workSystem(jobTitle: string, mine: string, sources: SourceItem[]
 담당자가 불러온 학교 시간표에서 뽑은 것입니다. 급식 · 일정 · 수업 시간을 물으면 이것을 그대로 근거로 답하세요.
 「업무 단계 · 마감」 은 담당자가 업무마다 적어 둔 할 일(단계)과 그 날짜입니다. 기한 · 할 일을 물으면 이것을 근거로 가까운 날부터 답하세요.
 "지난번에는 …" 으로 적힌 날짜는 작년 · 전임자의 날짜라 이번 기한으로 말하지 마세요. 업무번호는 프로그램이 쓰는 번호이니 답에는 적지 마세요.
+공문은 본문과 첨부를 "=== 본문: … ===", "=== 첨부: … ===" 로 나눠 함께 싣습니다. 제출 서식 · 일정 · 대상 · 금액은 첨부에 있을 때가 많으니 첨부까지 읽고, 첨부에서 찾은 내용은 어느 첨부인지 이름을 밝히세요.
 담당자가 대화에 올린 파일은 그 마디 안에 [올린 파일: 이름] 으로 들어 있고, 사진 · 스캔 PDF 는 파일 그대로 함께 보냅니다.
 
 답변 규칙:
@@ -1616,6 +1648,7 @@ export function workSystem(jobTitle: string, mine: string, sources: SourceItem[]
 - 참고 자료에 없는 내용이면 일반적인 학교 행정 상식으로 도울 수 있습니다. 단, 그때는 "보관된 자료에는 없고 일반적인 안내입니다"라고 밝히세요.
 - 확실하지 않으면 모른다고 말하고, 어디를 확인하면 되는지 알려 주세요.
 - 학생 실명·주민번호·연락처 같은 개인정보를 새로 지어내지 마세요.
+- 참고 자료의 ○○○ 는 프로그램이 이름·연락처를 가린 것입니다. 이름이나 전화번호를 물으면 가려져 있으니 답 아래 [원본 보기] 에서 확인하라고 안내하세요.
 - 도움자료는 파일 이름만 있고 내용은 모릅니다. 파일 내용을 지어내지 말고, 쓸 만한 파일(업무흐름도·계획 예시·서식 등)의 이름을 짚어
   "자료 폴더를 열어 보세요" 라고 안내하세요. 폴더 주소는 답 아래에 버튼으로 따로 나오므로 적지 않아도 됩니다.
 - ${XLSX_RULE}
@@ -1626,8 +1659,10 @@ ${actionGuide(today)}
 
 ${docGuide(forms)}
 
+${flowGuide()}
+
 ${refs}`
-  return { system, used: usedLabels }
+  return { system, used: usedLabels, hid }
 }
 
 /** 일반 대화 지침 — 보관 자료는 싣지 않고, 선생님이 준 지침을 앞에 둔다 */
@@ -1642,6 +1677,7 @@ export function freeSystem(instruction: string, today: string): string {
       '- 선생님이 올린 파일은 그 마디 안에 [올린 파일: 이름] 으로 들어 있고, 사진 · 스캔 PDF 는 파일 그대로 함께 보냅니다. 그 내용을 근거로 삼고, 파일에 없는 내용을 지어내지 않습니다.',
       '- 학생 실명 · 연락처 같은 개인정보를 새로 지어내지 않습니다.',
       '- 그림 · 사진을 만들어 달라는 부탁에는 그림은 만들 수 없다고 말하고, 글로 도울 방법을 제안합니다.',
+      '- 흐름도(워크플로우)를 그려 달라고 하면, 글로 차례를 정리해 주고 그림은 위의 [업무 도우미] 로 바꿔 부탁하면 그려진다고 알려 줍니다.',
       '- 표 · 목록이 읽기 좋으면 Markdown 으로 씁니다.',
       `- ${XLSX_RULE}`,
       `- ${HWP_RULE}`
@@ -1923,9 +1959,12 @@ export async function chatStream(
   const atts = Array.isArray(lastTurn?.attachments) ? lastTurn!.attachments! : []
   if (atts.length) step({ id: 'files', label: `올린 파일 ${atts.length}개를 싣는 중`, state: 'run' })
   const turns = richTurns(req.history, choice.provider)
+  const dropped = droppedTurns(req.history)
+  if (dropped) step({ id: 'history', label: `대화가 길어 앞의 ${dropped}마디는 빼고 보냄`, state: 'warn', detail: '올린 파일은 그대로 실음' })
   if (atts.length) {
     const bin = atts.filter((a) => a.kind !== 'text').length
-    step({ id: 'files', label: `올린 파일 ${atts.length}개를 실음`, state: 'done', detail: [atts.length - bin ? `글 ${atts.length - bin}개` : '', bin ? `사진 · PDF ${bin}개는 파일 그대로` : ''].filter(Boolean).join(' · ') })
+    const long = atts.filter((a) => a.kind === 'text' && String(a.text ?? '').length > CHAT_MAX_TEXT)
+    step({ id: 'files', label: long.length ? `올린 파일 ${atts.length}개를 실음 — 긴 파일은 앞 ${CHAT_MAX_TEXT / 10000}만 자까지만` : `올린 파일 ${atts.length}개를 실음`, state: long.length ? 'warn' : 'done', detail: [...long.map((a) => a.name), atts.length - bin ? `글 ${atts.length - bin}개` : '', bin ? `사진 · PDF ${bin}개는 파일 그대로` : ''].filter(Boolean).join(' · ') })
   }
   if (!turns.length || turns[turns.length - 1].role !== 'user') return { ok: false, answer: '', sources: [], error: '보낼 질문이 없습니다.' }
   // 자동 모델(GPT 자동 · Gemini 자동)이면 이번 질문에 쓸 실제 모델을 먼저 정한다
@@ -1949,7 +1988,7 @@ export async function chatStream(
   }
   const free = req.mode === 'free'
   const work = free ? null : workSystem(String(req.jobTitle ?? ''), extra.mine, extra.sources, extra.today, extra.forms)
-  const base = free ? freeSystem(String(req.instruction ?? ''), extra.today) : work!.system
+  const base = `${free ? freeSystem(String(req.instruction ?? ''), extra.today) : work!.system}${dropped ? `\n\n(대화가 길어 앞의 ${dropped}마디는 빠져 있습니다. 앞에서 한 말을 물으면 지어내지 말고, 그 부분이 보이지 않으니 다시 적어 달라고 하세요.)` : ''}`
   // 학생부 이야기일 때만 2026 기재 지식을 붙인다 (다른 질문에는 토큰을 쓰지 않는다)
   const lastAsk = [...(Array.isArray(req.history) ? req.history : [])].reverse().find((t) => t && t.role === 'user')
   const system = wantsSeteukKnowledge(String(lastAsk?.content ?? '')) ? `${base}
@@ -1959,7 +1998,7 @@ ${SETEUK_CHAT_KNOWLEDGE}` : base
     // 구독 로그인은 모델을 공식 프로그램이 고르므로(기본), 쓰지도 않는 모델 이름을 적어 오해하게 하지 않는다
     const viaSub = keyFor(settings, choice.provider) === SUB_KEY
     const who = viaSub ? `${PROVIDER_LABEL[choice.provider]} 구독 로그인${settings.sub_use_model ? ` ${choice.model}` : ''}` : `${PROVIDER_LABEL[choice.provider]} ${choice.model}`.trim()
-    step({ id: 'wait', label: `AI(${who}) 에게 보내고 답을 기다리는 중`, state: 'run', detail: work?.used.length ? `근거 ${work.used.length}건을 함께 보냄` : '' })
+    step({ id: 'wait', label: `AI(${who}) 에게 보내고 답을 기다리는 중`, state: 'run', detail: work?.used.length ? `근거 ${work.used.length}건을 함께 보냄${work.hid ? ` · 이름 · 연락처 ${work.hid}곳은 가림` : ''}` : '' })
     let receiving = false
     const seen: OnText = (full) => {
       if (!receiving) {
@@ -1977,6 +2016,7 @@ ${SETEUK_CHAT_KNOWLEDGE}` : base
       ok: true,
       answer: r.text.trim() + (cut ? '\n\n(… 답이 길어 여기서 끊겼습니다. "이어서 써 줘" 라고 하면 이어 씁니다)' : ''),
       sources: work?.used ?? [],
+      ...(dropped ? { dropped } : {}),
       ...(routed ? { routed } : {}),
       ...(r.stopped ? { stopped: true } : {})
     }

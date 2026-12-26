@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import BusyButton from './BusyButton'
 import { answersToTables } from '../../shared/mdtable'
 import { geminiApiReady as geminiReady } from '../../shared/gemini'
 import { fmtBytes } from '../../shared/ocr'
@@ -404,9 +405,9 @@ export default function SeteukImport({ students, actId = '', columns = [], onApp
             </label>
           )}
           <div className="row">
-            <button className="btn btn-primary btn-sm" onClick={() => void apply()} disabled={!found.hits.length || shrinking}>
+            <BusyButton className="btn btn-primary btn-sm" onRun={() => apply()} disabled={!found.hits.length || shrinking}>
               {shrinking ? '요점 뽑는 중…' : `${found.hits.length}명의 관찰 기록에 넣기`}
-            </button>
+            </BusyButton>
             <span className="small muted">{split ? '이미 적힌 글은 지우지 않고 뒤에 이어 붙입니다. 칸 이름이 같은 문항은 그 칸에, 나머지는 첫 칸에 넣습니다.' : '이미 적힌 관찰 기록은 지우지 않고 뒤에 줄을 바꿔 붙입니다.'}</span>
           </div>
         </div>

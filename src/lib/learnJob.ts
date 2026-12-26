@@ -98,6 +98,10 @@ export function addFailure(line: string): void {
   set({ failed: [...state.failed, line] })
 }
 
+/** 너무 길어 뒤쪽을 못 읽었을 때 — 빠진 줄 모르고 넘어가지 않게 */
+export const cutNote = (label: string, c: { read: number; total: number }): string =>
+  `${label} — 길어서 앞 ${c.read.toLocaleString()}자까지만 읽었습니다(전체 ${c.total.toLocaleString()}자). 뒤쪽은 파일을 나눠 다시 올려 주세요`
+
 export function finishJob(): void {
   set({ running: false, now: '', message: '', stopping: false, finishedAt: Date.now() })
 }

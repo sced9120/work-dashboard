@@ -320,7 +320,7 @@ export default function CommitteeWorkspace({ c }: { c: CommitteeState }): JSX.El
       const res = await window.api.studio.save(format)
       if (res.ok && res.path) {
         setSavedPath(res.path)
-        if (link) {
+        if (link?.taskId) {
           const files = await window.api.work.addMade(link.taskId, res.path, link.stepId)
           const on = files.some((f) => f.path === res.path)
           setSavedTo(on ? link.taskId : 0)

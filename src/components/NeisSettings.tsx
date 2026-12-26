@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import BusyButton from './BusyButton'
 import type { NeisSchool } from '../../shared/neis'
 import { NEIS_KEY_PAGE, NEIS_PORTAL, NEIS_SCHOOL_KEY } from '../../shared/neis'
 import { SCHOOL_LEVELS } from '../../shared/helpdocs'
@@ -138,9 +139,9 @@ export default function NeisSettings({ schoolName, level, onApplyProfile, brief,
         <button className="btn btn-sm btn-ghost" onClick={() => setShowKey((v) => !v)}>
           {showKey ? '가리기' : '보기'}
         </button>
-        <button className="btn btn-sm btn-primary" onClick={() => void saveKey()} disabled={key.trim() === savedKey}>
+        <BusyButton className="btn btn-sm btn-primary" onRun={() => saveKey()} disabled={key.trim() === savedKey}>
           저장
-        </button>
+        </BusyButton>
         <button className="btn btn-sm" onClick={() => void test()} disabled={testing}>
           {testing ? '확인 중…' : '연결 확인'}
         </button>
@@ -241,9 +242,9 @@ export default function NeisSettings({ schoolName, level, onApplyProfile, brief,
                       {s.address ? ` · ${s.address}` : ''}
                     </div>
                   </div>
-                  <button className="btn btn-sm btn-primary" onClick={() => void link(s)}>
+                  <BusyButton className="btn btn-sm btn-primary" onRun={() => link(s)}>
                     이 학교로 연결
-                  </button>
+                  </BusyButton>
                 </div>
               </div>
             ))}

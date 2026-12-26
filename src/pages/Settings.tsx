@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import BusyButton from '../components/BusyButton'
 import type { LocalSettings, Provider } from '../../shared/types'
 import {
   addModel as addToLists,
@@ -13,6 +14,7 @@ import { diffModels } from '../../shared/modelList'
 import { PROVIDERS } from '../lib/providers'
 import { pickRosterText } from '../lib/rosterFile'
 import { openLook, openSetup } from '../lib/setup'
+import CampusSettings from '../components/CampusSettings'
 import NeisSettings from '../components/NeisSettings'
 import ThemeSettings from '../components/ThemeSettings'
 import ShellSettings from '../components/ShellSettings'
@@ -60,13 +62,13 @@ const DEFAULT_LOCAL: LocalSettings = {
 
 /**
  * 옆 메뉴 묶음. 차례가 곧 메뉴 차례다.
- * 학교 서버(CampusView) 연결이 들어오면 '나이스 연결' 아래에 { id: 'campus', … } 로 더한다.
  */
 const SECTIONS: { id: SettingsSection; icon: IconName; label: string; desc: string }[] = [
   { id: 'screen', icon: 'screen', label: '화면 · 테마', desc: '화면 구성 · 색 · 글꼴 · 글자 크기' },
   { id: 'menu', icon: 'bars', label: '메뉴 · 바로가기', desc: '안 쓰는 메뉴 끄기 · 차례' },
   { id: 'work', icon: 'school', label: '담당 업무', desc: '업무명 · 학교 · 처음 설정' },
   { id: 'neis', icon: 'meal', label: '나이스 연결', desc: '급식 · 학사일정 · 시간표' },
+  { id: 'campus', icon: 'inbox', label: '학교 서버', desc: '캠퍼스뷰 기한 알림 · 이수증' },
   { id: 'ai', icon: 'spark', label: 'AI 연결', desc: '서비스 · 키 · 모델' },
   { id: 'notify', icon: 'clock', label: '알림 · 자동 실행', desc: '기한 알림 · 켤 때 실행' },
   { id: 'feedback', icon: 'chat', label: '의견 보내기', desc: '불편한 점 · 오류 · 바라는 기능' }
@@ -430,9 +432,9 @@ export default function Settings({ onProfileChanged }: Props): JSX.Element {
                 </div>
 
                 <div className="row row-end">
-                  <button className="btn btn-primary" onClick={() => void saveProfile()}>
+                  <BusyButton className="btn btn-primary" onRun={() => saveProfile()}>
                     저장
-                  </button>
+                  </BusyButton>
                 </div>
               </div>
               <div className="card">
@@ -460,6 +462,18 @@ export default function Settings({ onProfileChanged }: Props): JSX.Element {
                   await window.api.setting.set('school_name', name)
                   await window.api.setting.set(LEVEL_KEY, lv)
                   await onProfileChanged()
+                }}
+              />
+            </div>
+            <div className="set-panel" hidden={active !== 'campus'}>
+              <CampusSettings
+                alwaysOn={local.keep_in_tray && local.open_at_login}
+                onAlwaysOn={async () => {
+                  const on = { keep_in_tray: true, open_at_login: true, start_hidden: true }
+                  setLocal((l) => ({ ...l, ...on }))
+                  // 다른 칸에서 저장하지 않은 값은 건드리지 않게 저장된 값 위에 얹는다
+                  await window.api.local.save({ ...(await window.api.local.load()), ...on })
+                  toast('컴퓨터를 켤 때 시계 옆에 함께 켜집니다. [알림 · 자동 실행]에서 바꿀 수 있습니다.', 'ok')
                 }}
               />
             </div>
@@ -773,9 +787,9 @@ export default function Settings({ onProfileChanged }: Props): JSX.Element {
                   <button className="btn" onClick={() => void test()} disabled={testing}>
                     {testing ? '확인 중…' : '연결 테스트'}
                   </button>
-                  <button className="btn btn-primary" onClick={() => void saveLocal()}>
+                  <BusyButton className="btn btn-primary" onRun={() => saveLocal()}>
                     저장
-                  </button>
+                  </BusyButton>
                 </div>
               </div>
             </div>
@@ -868,9 +882,9 @@ export default function Settings({ onProfileChanged }: Props): JSX.Element {
                   <button className="btn" onClick={() => void window.api.notify.checkNow()}>
                     지금 시험해 보기
                   </button>
-                  <button className="btn btn-primary" onClick={() => void saveLocal()}>
+                  <BusyButton className="btn btn-primary" onRun={() => saveLocal()}>
                     저장
-                  </button>
+                  </BusyButton>
                 </div>
               </div>
             </div>

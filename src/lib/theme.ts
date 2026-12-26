@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { CatalogResult, CatalogTheme } from '../../shared/catalog'
 import { THEME_VARS, sanitizeCatalog } from '../../shared/catalog'
-import { cleanFontName, fontStack, okFont } from '../../shared/fonts'
+import { cleanFontName, fontStack, numStack, okFont } from '../../shared/fonts'
 import type { FontId, WeightId } from '../../shared/fonts'
 
 /**
@@ -199,8 +199,9 @@ export function applyTheme(): void {
   root.dataset.weight = prefs.weight
   // 글꼴 — 기본이 아니면 본문 · 제목을 고른 글꼴로 (화면 구석구석이 이 두 값을 물려받는다)
   const stack = fontStack(prefs.font, prefs.fontName)
-  for (const k of ['--font-ui', '--font-display']) {
-    if (stack) root.style.setProperty(k, stack)
+  for (const k of ['--font-ui', '--font-display', '--font-num']) {
+    const v = k === '--font-num' ? numStack(prefs.font, prefs.fontName) : stack
+    if (v) root.style.setProperty(k, v)
     else root.style.removeProperty(k)
   }
   if (p) root.dataset.preset = p.id

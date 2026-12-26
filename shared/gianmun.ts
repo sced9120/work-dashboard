@@ -177,6 +177,7 @@ const RULES = [
   '- 둘째 항목은 "2. 위 호와 관련하여 …" 로 시작하고, 세부 내용은 "가. 나. 다." 로 나눕니다.',
   '- 개조식으로 씁니다. 항목 안의 문장은 "~함", "~임", "~바람", "~예정임" 처럼 명사형으로 끝냅니다. 서술형 존댓말 문장은 둘째 항목의 맺음 문장(예: "…하고자 합니다.")에만 씁니다.',
   '- 붙임이 있으면 본문 아래에 "붙임  1. ○○○ 1부.  끝." 으로 씁니다(붙임 뒤 두 칸, 끝 앞 두 칸). 붙임이 없으면 마지막 줄 끝에 두 칸을 띄고 "끝." 을 붙입니다.',
+  '- 공문이 제출하라는 서식 · 자료가 첨부에 있으면 그 이름을 붙임에 그대로 적습니다. 제출 기한 · 제출처 · 대상도 본문과 첨부에서 찾아 씁니다.',
   '- 마크다운 표시(#, **, -, ```, 표)를 쓰지 마세요. 글자 그대로 한글(HWP)에 붙여 넣을 수 있는 순수 글로만 씁니다.',
   '- 설명이나 머리말 없이 기안문 글만 출력하세요.',
   '',
@@ -186,12 +187,16 @@ const RULES = [
   '- 학교 이름이 정해지지 않았으면 "우리 학교" 라고 쓰세요.'
 ].join('\n')
 
+/** 공문 본문과 첨부를 합쳐 AI 에 싣는 글자 수 */
+export const GIANMUN_BUDGET = 30000
+
 /** AI 에게 줄 지시. system 은 규칙 · 형식, user 는 이번 문서 재료. */
 export function gianmunPrompt(
   kindId: string,
   ref: Partial<GianmunRef>,
   content: string,
-  extra = ''
+  extra = '',
+  prev = ''
 ): { system: string; user: string } {
   const kind = gianmunKind(kindId)
   const rel = relatedLine(ref)
@@ -201,8 +206,9 @@ export function gianmunPrompt(
     '',
     `추가로 쓸 내용(일정 · 예산 · 대상 등):\n${extra.trim() || '(없음 — 공문에 없는 내용은 ○○ 로 비워 두세요)'}`,
     '',
-    '--- 받은 공문 ---',
-    String(content ?? '').slice(0, 14000)
+    '--- 받은 공문 (첨부가 있으면 "=== 첨부: … ===" 로 이어집니다) ---',
+    String(content ?? '').slice(0, GIANMUN_BUDGET),
+    ...(prev.trim() ? ['', '--- 앞서 올린 기안문 (이어지는 문서입니다. 여기 적힌 일정 · 대상 · 예산을 그대로 이어받으세요) ---', prev.slice(0, 6000)] : [])
   ].join('\n')
   return { system, user }
 }
@@ -238,6 +244,10 @@ export interface GianmunDraftRequest {
   /** 화면에서 고친 근거. 비우면 공문 본문에서 다시 뽑는다 */
   ref?: Partial<GianmunRef>
   extra?: string
+  /** 함께 볼 첨부의 파일 이름. 비우면 본문만 */
+  with?: string[]
+  /** 이어서 쓸 때 앞서 쓴 기안문 */
+  prev?: string
   model?: { provider: string; model: string } | null
 }
 
@@ -253,4 +263,131 @@ export interface GianmunSaveReply {
   ok: boolean
   message: string
   path?: string
+}
+
+/* ---------- 미리보기 · 복사 (3.9.11~) ---------- */
+
+export interface GianmunLine {
+  /** 1. · 가. · 1) · 가) · 붙임 — 없으면 '' */
+  mark: string
+  text: string
+  /** 단계 (0 = 1. , 1 = 가. …). 붙임의 두 번째 줄부터는 -1 */
+  depth: number
+}
+
+const MARKS = [/^(\d{1,2}\.)\s+/, /^([가-하]\.)\s+/, /^(\d{1,2}\))\s+/, /^([가-하]\))\s+/]
+
+/** 기안문을 제목과 줄로 나눈다 — 들여쓰기를 손으로 맞추지 않아도 번호로 단계를 안다 */
+export function parseGianmun(text: string): { title: string; lines: GianmunLine[] } {
+  const src = String(text ?? '').replace(/\r\n?/g, '\n').split('\n')
+  while (src.length && !src[0].trim()) src.shift()
+  let title = ''
+  if (src.length && !MARKS.some((m) => m.test(src[0].trim())) && !/^붙임\s/.test(src[0].trim())) {
+    title = src.shift()!.trim().replace(/^제\s*목\s*[:：]?\s*/, '')
+    while (src.length && !src[0].trim()) src.shift()
+  }
+  let depth = 0
+  let tail = false
+  const lines = src.map((raw): GianmunLine => {
+    const s = raw.trim()
+    if (!s) return { mark: '', text: '', depth: 0 }
+    const a = /^붙임\s+(.*)$/.exec(s)
+    if (a) {
+      tail = true
+      return { mark: '붙임', text: a[1], depth: 0 }
+    }
+    if (tail) return { mark: '', text: s, depth: -1 }
+    for (const [i, m] of MARKS.entries()) {
+      const hit = m.exec(s)
+      if (hit) {
+        depth = i
+        return { mark: hit[1], text: s.slice(hit[0].length), depth: i }
+      }
+    }
+    return { mark: '', text: s, depth }
+  })
+  while (lines.length && !lines[lines.length - 1].text) lines.pop()
+  return { title, lines }
+}
+
+const SP = '\u00a0'
+/** 업무관리시스템 · 한글에 붙일 글 — 항목마다 두 칸씩 들여 쓴다(공문서 작성 규정) */
+export function gianmunPlain(text: string, part: '전체' | '제목' | '본문' = '전체'): string {
+  const g = parseGianmun(text)
+  if (part === '제목') return g.title
+  const body = g.lines.map((l) => (l.depth < 0 ? ' '.repeat(6) + l.text : `${' '.repeat(l.depth * 2)}${l.mark ? `${l.mark}${l.mark === '붙임' ? '  ' : ' '}` : ''}${l.text}`.replace(/\s+$/, ''))).join('\n')
+  return part === '본문' || !g.title ? body : `${g.title}\n\n${body}`
+}
+
+const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+/** 12pt 함초롬바탕에서 글의 너비(1/100pt) — 숫자 · 마침표 · 괄호 · 빈칸은 반각에 가깝다 */
+const width = (s: string): number => [...s].reduce((n, c) => n + (/[\uac00-\ud7a3]/.test(c) ? 1160 : /\d/.test(c) ? 660 : / /.test(c) ? 600 : 390), 0)
+
+export interface GianmunPara {
+  text: string
+  /** 첫 줄이 시작하는 자리 (1/100pt) */
+  left: number
+  /** 둘째 줄부터 더 들어가는 만큼 — 글 첫머리에 맞춘다 (1/100pt) */
+  hang: number
+}
+
+/** 본문을 한글 문단으로 — 한글 파일 저장과 복사가 같은 모양을 쓴다 */
+export function gianmunParas(text: string): GianmunPara[] {
+  return parseGianmun(text).lines.map((l) => {
+    const mark = l.mark === '붙임' ? '붙임  ' : l.mark ? `${l.mark} ` : ''
+    // 붙임은 이어지는 번호까지 — "붙임  1. 계획서" 의 둘째 줄은 '계획서' 아래로
+    const no = l.mark === '붙임' || l.depth < 0 ? (/^\d{1,2}\.\s+/.exec(l.text)?.[0] ?? '') : ''
+    return { text: mark + l.text, left: l.depth < 0 ? width('붙임  ') : l.depth * 1200, hang: width(mark + no) }
+  })
+}
+
+/**
+ * 한글에 붙이면 글꼴 · 크기 · 줄 간격 · 들여쓰기가 따라가는 HTML.
+ * 한글은 줄머리 빈칸과 빈 문단을 버리므로 들여쓰기는 문단 여백으로, 빈 줄은 위 간격으로 넣는다 (margin 하나로 묶어 쓰면 못 읽는다).
+ * 내어쓰기는 첫 단계만 — 여백이 있는 문단에 함께 넣으면 한글이 여백을 두 번 뺀다.
+ */
+export function gianmunHtml(text: string, part: '전체' | '본문' = '전체'): string {
+  const { title } = parseGianmun(text)
+  const font = `font-family:'함초롬바탕','바탕',serif;color:#000000`
+  const pt = (n: number): string => `${(n / 100).toFixed(1)}pt`
+  const out: string[] = []
+  let gap = 0
+  if (title && part === '전체') {
+    out.push(`<p style="margin:0;line-height:160%;text-align:center"><span style="${font};font-size:16.0pt;font-weight:bold">${esc(title)}</span></p>`)
+    gap = 1800
+  }
+  for (const p of gianmunParas(text)) {
+    if (!p.text) {
+      gap += 1800
+      continue
+    }
+    const body = esc(p.text).replace(/ {2}/g, '&nbsp;&nbsp;')
+    out.push(`<p style="margin:0;margin-top:${pt(gap)};margin-left:${pt(p.left || p.hang)};text-indent:${pt(p.left ? 0 : -p.hang)};line-height:160%"><span style="${font};font-size:12.0pt">${body}</span></p>`)
+    gap = 0
+  }
+  return `<html><head><meta charset="utf-8"></head><body>${out.join('')}</body></html>`
+}
+
+/** 수신자 — 기관 이름을 그 기관장으로 ("○○교육청" → "○○교육감") */
+export function recipientOf(org: string): string {
+  const o = org.trim()
+  if (!o) return '○○○'
+  if (/교육지원청$/.test(o)) return `${o}교육장`
+  if (/교육청$/.test(o)) return o.replace(/교육청$/, '교육감')
+  return /(장|감|관)$/.test(o) ? o : `${o}장`
+}
+
+/** 붙임에 적힌 문서 이름들 — "1. 운영 계획서 1부." → "운영 계획서" */
+export function gianmunAttachments(text: string): string[] {
+  const { lines } = parseGianmun(text)
+  const at = lines.findIndex((l) => l.mark === '붙임')
+  if (at < 0) return []
+  return lines
+    .slice(at)
+    .map((l) => l.text)
+    .join('\n')
+    .split(/\n|(?<=부\.)\s+(?=\d{1,2}\.\s)/)
+    .map((s) => s.trim().replace(/^\d{1,2}\.\s*/, '').replace(/\s*끝\s*\.?\s*$/, '').replace(/\s*(?:각\s*)?\d+\s*부\s*\.?\s*$/, '').replace(/\.$/, '').trim())
+    .filter((s) => s.length > 1 && !/^○+$/.test(s))
 }

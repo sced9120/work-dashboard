@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import BusyButton from '../components/BusyButton'
 import type { JournalEntry } from '../../shared/types'
 import { useToast } from '../lib/toast'
 
@@ -50,14 +51,22 @@ export default function Journal(): JSX.Element {
     return [...map.entries()]
   }, [visible])
 
+  const adding = useRef(false)
   const add = async (): Promise<void> => {
     if (!content.trim()) {
       toast('내용을 적어 주세요.', 'err')
       return
     }
-    await window.api.journal.add({ entry_date: date, content: content.trim() })
-    setContent('')
-    await load()
+    // Ctrl+Enter 를 길게 눌러도 한 번만
+    if (adding.current) return
+    adding.current = true
+    try {
+      await window.api.journal.add({ entry_date: date, content: content.trim() })
+      setContent('')
+      await load()
+    } finally {
+      adding.current = false
+    }
     toast('기록했습니다.', 'ok')
   }
 
@@ -112,9 +121,9 @@ export default function Journal(): JSX.Element {
           </div>
         </div>
         <div className="row row-end">
-          <button className="btn btn-primary" onClick={() => void add()} disabled={!content.trim()}>
+          <BusyButton className="btn btn-primary" onRun={() => add()} disabled={!content.trim()}>
             기록
-          </button>
+          </BusyButton>
         </div>
       </div>
 
@@ -157,12 +166,12 @@ export default function Journal(): JSX.Element {
                         <button className="btn btn-sm btn-ghost" onClick={() => setEditingId(null)}>
                           취소
                         </button>
-                        <button
+                        <BusyButton
                           className="btn btn-sm btn-primary"
-                          onClick={() => void saveEdit(j)}
+                          onRun={() => saveEdit(j)}
                         >
                           저장
-                        </button>
+                        </BusyButton>
                       </div>
                     </>
                   ) : (

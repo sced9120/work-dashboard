@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import BusyButton from './BusyButton'
 import type { PageId } from '../App'
 import { ATT_ROSTER_KEY, readRoster } from '../../shared/attendance'
 import type { Student } from '../../shared/attendance'
@@ -378,9 +379,9 @@ export default function CounselBoard({ onGo }: { onGo: (p: PageId) => void }): J
                 <button className="btn btn-sm btn-ghost" onClick={() => setDraft(null)}>
                   닫기
                 </button>
-                <button className="btn btn-sm btn-primary" onClick={() => void save()}>
+                <BusyButton className="btn btn-sm btn-primary" onRun={() => save()}>
                   저장
-                </button>
+                </BusyButton>
               </div>
             </div>
           ) : (
@@ -415,9 +416,9 @@ export default function CounselBoard({ onGo }: { onGo: (p: PageId) => void }): J
                 <button className="btn btn-sm btn-ghost" onClick={() => setPlanDraft(null)}>
                   닫기
                 </button>
-                <button className="btn btn-sm btn-primary" onClick={() => void savePlan()}>
+                <BusyButton className="btn btn-sm btn-primary" onRun={() => savePlan()}>
                   예정 저장
-                </button>
+                </BusyButton>
               </div>
             </div>
           )}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import BusyButton from '../components/BusyButton'
 import type { HelpCatalog, HelpGroupId, HelpHit, HelpItem } from '../../shared/helpdocs'
 import { LEVEL_KEY, MY_HELP_KEY, levelGroup, parseMine } from '../../shared/helpdocs'
 import type { PageId } from '../App'
@@ -200,9 +201,9 @@ export default function HelpDocs({ onGo }: Props): JSX.Element {
               <button className="btn btn-ghost" onClick={() => setPicking(false)}>
                 취소
               </button>
-              <button className="btn btn-primary" onClick={() => void savePicker()}>
+              <BusyButton className="btn btn-primary" onRun={() => savePicker()}>
                 저장
-              </button>
+              </BusyButton>
             </div>
           </>
         ) : mine.length === 0 ? (

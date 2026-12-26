@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import BusyButton from './BusyButton'
 import type { PageId } from '../App'
 import { ATT_ROSTER_KEY, parseRoster, readRoster } from '../../shared/attendance'
 import type { Roster, Student } from '../../shared/attendance'
@@ -110,9 +111,9 @@ export default function ClassRoster({ onGo }: { onGo: (p: PageId) => void }): JS
             <textarea className="att-roster-text" value={text} onChange={(e) => setText(e.target.value)} placeholder={'1 가나다\n2 라마바'} aria-label="붙여 넣을 명단" />
             <div className="row row-end" style={{ gap: 8, marginTop: 8 }}>
               <span className="muted small">읽은 학생 {parseRoster(text).length}명</span>
-              <button className="btn btn-primary btn-sm" onClick={() => void applyPaste()} disabled={!text.trim()}>
+              <BusyButton className="btn btn-primary btn-sm" onRun={() => applyPaste()} disabled={!text.trim()}>
                 명단으로 저장
-              </button>
+              </BusyButton>
             </div>
           </div>
         )}

@@ -1,3 +1,5 @@
+import type { ChatAttachment } from '../../shared/chat'
+
 /**
  * 화면 사이에 한 번만 넘기는 부탁.
  *
@@ -7,10 +9,24 @@
  */
 
 let chatDraft = ''
+let chatFiles: ChatAttachment[] = []
+let chatSend = false
 let committeeTab = ''
 
-export function queueChat(text: string): void {
+/** files 를 함께 올리고, send 면 바로 묻는다 (공문 원본 보기 창에서, 3.9.11~) */
+export function queueChat(text: string, files: ChatAttachment[] = [], send = false): void {
   chatDraft = text
+  chatFiles = files
+  chatSend = send
+  // 도우미 화면이 이미 열려 있으면 이 소식을 듣고 바로 가져간다
+  window.dispatchEvent(new Event('wd:chat-queued'))
+}
+
+export function takeChatFiles(): { files: ChatAttachment[]; send: boolean } {
+  const r = { files: chatFiles, send: chatSend }
+  chatFiles = []
+  chatSend = false
+  return r
 }
 
 export function takeChat(): string {

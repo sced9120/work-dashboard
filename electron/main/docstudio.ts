@@ -97,12 +97,21 @@ export async function addSources(paths: string[], asForm: boolean): Promise<{ ad
   return { added, errors }
 }
 
-/** 업무에서 넘어올 때 그 업무의 원본 공문을 근거 자료로 넣는다. 앞서 이렇게 넣은 다른 업무의 공문은 뺀다 */
-export function addDocSource(docId: number, name: string, text: string): void {
-  const id = `doc${docId}`
-  for (const h of held.filter((x) => x.id.startsWith('doc') && x.id !== id)) removeSource(h.id)
-  if (!text.trim() || held.some((h) => h.id === id)) return
-  held.push({ id, name, kind: 'text', chars: text.length, note: '', path: '', text })
+/** 업무 · 공문에서 넘어올 때 원본 공문과 첨부를 근거 자료로 넣는다. 앞서 이렇게 넣은 다른 업무의 공문은 뺀다 */
+export function addDocSources(list: { id: number | string; name: string; text: string; file: string }[]): void {
+  const ids = new Set(list.map((d) => `doc${d.id}`))
+  for (const h of held.filter((x) => x.id.startsWith('doc') && !ids.has(x.id))) removeSource(h.id)
+  for (const d of list) {
+    const id = `doc${d.id}`
+    if (held.some((h) => h.id === id)) continue
+    if (d.text.trim()) held.push({ id, name: d.name, kind: 'text', chars: d.text.length, note: '', path: '', text: d.text })
+    else if (d.file) {
+      // 글자가 없는 첨부 PDF — 사본으로 넣어 두고, 사진 보내기를 켜면 쪽 그림으로 본다
+      const copy = path.join(dir(), `${id}.pdf`)
+      fs.writeFileSync(copy, fs.readFileSync(d.file))
+      held.push({ id, name: d.name, kind: 'scan', chars: 0, note: '글자가 없는 PDF(스캔) — 사진 보내기를 켜면 쪽 그림을 AI 가 봅니다', path: copy, text: '' })
+    }
+  }
 }
 /** 업무와 이어지지 않은 문서를 만들 때 — 업무에서 넣어 둔 공문을 뺀다 */
 export function dropDocSources(): void {
@@ -243,6 +252,9 @@ export function applyLineEdits(spec: string, edits: string): { text: string; app
 
 type Step = (s: string) => void
 
+/** 근거 자료 하나에서 읽는 글자 수 */
+const DIGEST_MAX = 72000
+
 const ROLE = `당신은 한국 학교의 업무 담당 교사를 돕는 공문서 작성 전문가입니다.
 학교 내부 계획서 · 안내문 · 보고서를 "기안문 붙임으로 결재 올릴 수 있는 수준"으로 씁니다.
 - 근거 자료에 있는 사실(날짜 · 숫자 · 법령 이름 · 연락처 · 절차)만 쓰고, 없는 것은 지어내지 말고 ○○ 로 비워 둡니다.
@@ -318,8 +330,9 @@ export async function draftDoc(
         continue
       }
       step(`근거 정리: ${t.name} (${body.length.toLocaleString()}자)`)
+      if (body.length > DIGEST_MAX) notes.push(`「${t.name}」 은 길어서 앞 ${DIGEST_MAX.toLocaleString()}자까지만 근거로 썼습니다(전체 ${body.length.toLocaleString()}자). 뒤쪽이 필요하면 그 부분만 따로 떼어 넣어 주세요.`)
       const parts: string[] = []
-      for (let i = 0; i < body.length && i < 60000; i += 24000) {
+      for (let i = 0; i < body.length && i < DIGEST_MAX; i += 24000) {
         const ans = await askStudio(
           settings,
           override,

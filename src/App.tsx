@@ -1,6 +1,7 @@
 import { Fragment, Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { UpdateInfo } from '../shared/types'
 import { ConfirmProvider, useConfirm } from './lib/confirm'
+import BundleViewer from './components/BundleViewer'
 import { ToastProvider } from './lib/toast'
 import Home from './pages/Home'
 import Roadmap from './pages/Roadmap'
@@ -491,7 +492,7 @@ function Shell(): JSX.Element {
       {id === '데이터' && <Data onChanged={reloadProfile} />}
       {id === '설정' && <Settings onProfileChanged={reloadProfile} />}
       {id === '도구' && <Tools />}
-      {id === '메모장' && <Memos />}
+      {id === '메모장' && <Memos onGo={setPage} />}
       {id === 'OCR' && <Ocr onGo={setPage} />}
       {id === '변환' && <Convert />}
       {id === 'PDF편집' && <PdfEdit />}
@@ -543,6 +544,7 @@ function Shell(): JSX.Element {
   const overlays = (
     <>
       <ScrollTop />
+      <BundleViewer onGo={setPage} />
       <TourHost
         page={page}
         onGo={setPage}

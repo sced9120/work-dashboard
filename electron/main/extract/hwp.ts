@@ -144,10 +144,9 @@ function fromHwpx(buf: Buffer): string {
   let text = ''
   for (const name of names) {
     const xml = strFromU8(files[name])
-    // <hp:t> 안의 글자가 본문이다. 문단(<hp:p>)이 끝날 때마다 줄을 바꾼다.
-    const withBreaks = xml.replace(/<\/hp:p>/g, '\n')
-    for (const m of withBreaks.matchAll(/<hp:t[^>]*>([\s\S]*?)<\/hp:t>/g)) {
-      text += decodeXmlEntities(m[1])
+    // <hp:t> 안의 글자가 본문이다. 문단(<hp:p>)이 끝날 때마다 줄을 바꾼다 (hp:tbl 은 글자 자리가 아니다).
+    for (const m of xml.matchAll(/<hp:t(?:\s[^>]*[^/>])?>([\s\S]*?)<\/hp:t>|<\/hp:p>/g)) {
+      text += m[1] === undefined ? '\n' : decodeXmlEntities(m[1].replace(/<hp:(?:lineBreak|columnBreak)\b[^>]*>/g, '\n').replace(/<hp:(?:tab|nbSpace|fwSpace)\b[^>]*>/g, ' '))
     }
     text += '\n'
   }

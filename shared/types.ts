@@ -595,6 +595,8 @@ export interface AnalyzeResult {
   ok: boolean
   drafts: TaskDraft[]
   error?: string
+  /** 너무 길어 앞쪽만 읽었으면 — 읽은 글자 수와 전체 */
+  cut?: { read: number; total: number }
 }
 
 export interface PickedFile {

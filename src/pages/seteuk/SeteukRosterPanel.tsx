@@ -1,5 +1,6 @@
 /* 세특 작성실 — 명단 넣기 · 수업반 (Seteuk.tsx 에서 나눔, 3.8.0) */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import BusyButton from '../../components/BusyButton'
 import type { ModelChoice } from '../../../shared/types'
 import {
   COLUMN_SETS,
@@ -124,9 +125,9 @@ export default function SeteukRosterPanel({ c }: { c: SeteukState }): JSX.Elemen
       </label>
       <textarea className="stk-roster" value={rosterText} onChange={(e) => setRosterText(e.target.value)} placeholder={'학번\t이름\n20301\t이름\n20415\t이름\n…'} aria-label={`${info.name} 명단 붙여넣기`} />
       <div className="row">
-        <button className="btn btn-primary btn-sm" onClick={() => void applyRoster()} disabled={!parsed.students.length}>
+        <BusyButton className="btn btn-primary btn-sm" onRun={() => applyRoster()} disabled={!parsed.students.length}>
           {parsed.students.length ? `${cleanGroup(rosterGroup) ? `${cleanGroup(rosterGroup)}에 ` : ''}${parsed.students.length}명 넣기` : '명단 넣기'}
-        </button>
+        </BusyButton>
         {rosterText.trim() && (
           <span className="small muted">
             {parsed.students.length

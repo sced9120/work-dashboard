@@ -5,8 +5,10 @@ import { queueChat, queueSearch } from '../lib/chatBridge'
 import { docsOf, initChats, liveText, newChat, openChat, planSummary, runPlan, sendChat, stopChat, updateMsg, useChats } from '../lib/chatStore'
 import { useToast } from '../lib/toast'
 import Icon from './Icon'
+import { openBundle } from '../lib/originals'
 import Markdown from './Markdown'
 import StepList from './StepList'
+import { useStickScroll } from '../lib/stickScroll'
 
 /**
  * 새 화면 아래의 업무 도우미 말상자 + 옆 대화창.
@@ -35,11 +37,12 @@ export default function AskDock({ page, onGo, jobTitle }: Props): JSX.Element | 
   const [hover, setHover] = useState(false)
   const [focused, setFocused] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
-  const bodyRef = useRef<HTMLDivElement>(null)
 
   const hidden = page === '도우미' || page === '검색'
   const rec = chatId ? chats.recs[chatId] : undefined
   const live = chatId ? chats.live[chatId] : undefined
+  const asked = rec?.messages.filter((m) => m.role === 'user').length ?? 0
+  const scroll = useStickScroll(`${chatId}:${asked}:${open}`, [rec?.messages.length, live?.text, live?.steps.length])
   const wide = hover || focused || !!q || open
 
   useEffect(() => {
@@ -85,12 +88,6 @@ export default function AskDock({ page, onGo, jobTitle }: Props): JSX.Element | 
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [open, q])
-
-  // 새 마디 · 받는 글이 오면 맨 아래로
-  useEffect(() => {
-    const el = bodyRef.current
-    if (el) el.scrollTop = el.scrollHeight
-  }, [rec?.messages.length, live?.text, live?.steps.length, open])
 
   // 도우미 화면으로 옮기면 옆창은 닫는다(같은 대화가 그 화면에 열린다)
   useEffect(() => {
@@ -167,7 +164,7 @@ export default function AskDock({ page, onGo, jobTitle }: Props): JSX.Element | 
               ×
             </button>
           </header>
-          <div ref={bodyRef} className="ask-side-body">
+          <div ref={scroll.ref} className="ask-side-body">
             {!messages.length && !live && <p className="small muted ask-side-empty">아래 말상자에 물어보세요. 화면은 그대로 두고 여기서 이어 묻습니다.</p>}
             {messages.map((m, i) =>
               m.role === 'user' ? (
@@ -177,6 +174,7 @@ export default function AskDock({ page, onGo, jobTitle }: Props): JSX.Element | 
               ) : (
                 <div key={i} className={`ask-msg ask-ai ${m.error ? 'ask-err' : ''}`}>
                   {m.steps && m.steps.length > 0 && <StepList steps={m.steps} done compact />}
+                  {!!m.dropped && <div className="chat-dropped">대화가 길어 앞의 {m.dropped}마디는 빼고 답했습니다.</div>}
                   {m.content.trim() ? <Markdown text={m.content} /> : m.error ? '답을 받지 못했습니다.' : null}
                   {m.plan && m.plan.length > 0 && (
                     <div className="ask-plan">
@@ -215,6 +213,16 @@ export default function AskDock({ page, onGo, jobTitle }: Props): JSX.Element | 
                       )}
                     </div>
                   )}
+                  {m.origins?.map((o) => (
+                    <button key={o.id} className="link small ask-more" onClick={() => openBundle({ docId: o.id })}>
+                      원본 보기: {o.label.replace(/^공문: /, '')}
+                    </button>
+                  ))}
+                  {m.flow && (
+                    <button className="btn btn-sm btn-primary ask-more" onClick={toWindow}>
+                      흐름도 「{m.flow.plan.title}」 보기 →
+                    </button>
+                  )}
                   {docsOf(m).length > 0 && (
                     <button className="link small ask-more" onClick={toWindow}>
                       한글 파일 카드는 창에서 보기 →
@@ -230,6 +238,11 @@ export default function AskDock({ page, onGo, jobTitle }: Props): JSX.Element | 
               </div>
             )}
           </div>
+          {scroll.away && (
+            <button className="chat-down ask-down" onClick={scroll.toBottom}>
+              ↓ 맨 아래로
+            </button>
+          )}
           {live && (
             <div className="ask-side-foot">
               <button className="btn btn-sm" onClick={() => stopChat(chatId)}>

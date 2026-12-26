@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import BusyButton from './BusyButton'
 import type { ModelChoice } from '../../shared/types'
 import { byteLen, checkBadge, groupOf, groupsOf, studentLabel, validateSeteuk } from '../../shared/seteuk'
 import type { SeteukActivity, SeteukRows, SeteukStudent } from '../../shared/seteuk'
@@ -469,9 +470,9 @@ export default function SeteukSumView({ students, acts, rows }: Props): JSX.Elem
                 검사에서 고칠 곳이 남은 글도 넣기
               </label>
               <div className="row">
-                <button className="btn btn-primary btn-sm" onClick={() => void saveNeis()} disabled={!neis.fill}>
+                <BusyButton className="btn btn-primary btn-sm" onRun={() => saveNeis()} disabled={!neis.fill}>
                   채운 파일 저장
-                </button>
+                </BusyButton>
                 <button className="btn btn-sm" onClick={() => void copyNeisColumn()} disabled={!neis.fill}>
                   양식 순서대로 열 복사
                 </button>

@@ -42,6 +42,15 @@ export function fontStack(id: FontId, name = ''): string | null {
 // 윈도우는 한글 글꼴도 영어 이름으로 알려 주는 일이 많다 (고딕이라는 말만으로는 Century Gothic 과 가를 수 없다)
 const KNOWN = /malgun|gulim|dotum|batang|gungsuh|nanum|pretendard|spoqa|noto (sans|serif) (cjk )?kr|hancom|haansoft|^hcr |kopub|^suit|sans kr|gmarket|maruburi|ridibatang|d2coding|keris|hakgyoansim|^h[ym]|^(ami|expo|headline|magic|moeumt|pyunji|yet) ?[rm]?$/i
 
+/**
+ * 표 · 날짜 · 수처럼 자릿수를 맞출 곳의 font-family. null 이면 스타일 파일의 기본값 그대로.
+ * 배움체 · 산뜻돋움은 1 이 다른 숫자의 절반 폭이고 폭을 맞추는 기능도 없어, 숫자만 프리텐다드(Orbit Digits)로 바꿔 쓴다.
+ */
+export function numStack(id: FontId, name = ''): string | null {
+  const s = fontStack(id, name)
+  return s && id === 'santteut' ? `'Orbit Digits', ${s}` : s
+}
+
 /** 이 PC 의 글꼴 이름 — 한 이름씩, 한글 글꼴로 보이는 것을 앞에 */
 export function sortFamilies(list: string[]): { korean: string[]; other: string[] } {
   const all = [...new Set(list.filter((n) => n && !n.startsWith('@')).map(cleanFontName))].filter(Boolean)

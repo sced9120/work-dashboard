@@ -3,6 +3,8 @@ import type { Task } from '../../shared/types'
 import { NEIS_MARK, addDays } from '../../shared/neis'
 import { DDAY_KEY, parseDdays } from '../../shared/weather'
 import { pendingSteps } from '../../shared/work'
+import { campusOpen } from '../../shared/campus'
+import { useCampus } from '../lib/campus'
 import { openTask } from '../lib/dueSteps'
 import { useEventsChanged } from '../lib/events'
 import { ATT_RECORDS_KEY, readRecords } from '../../shared/attendance'
@@ -23,7 +25,7 @@ const md = (day: string): string => {
   return `${d.getMonth() + 1}. ${d.getDate()}.(${WEEK[d.getDay()]})`
 }
 
-type Kind = '기한' | '업무' | '일정' | '학사' | 'D-Day'
+type Kind = '기한' | '업무' | '학교' | '일정' | '학사' | 'D-Day'
 
 interface Upcoming {
   date: string
@@ -43,7 +45,8 @@ export default function Week({ onGo }: { onGo: (p: PageId) => void }): JSX.Eleme
   const monday = weekDate(today, 0)
   const friday = weekDate(today, 4)
   const [tasks, setTasks] = useState<Task[]>([])
-  const [items, setItems] = useState<Upcoming[] | null>(null)
+  const [mine, setItems] = useState<Upcoming[] | null>(null)
+  const campus = useCampus()
   const [attTodo, setAttTodo] = useState(0)
 
   const load = useCallback(() => {
@@ -83,6 +86,14 @@ export default function Week({ onGo }: { onGo: (p: PageId) => void }): JSX.Eleme
   useEffect(load, [load])
   useEventsChanged(load)
 
+  const items =
+    mine &&
+    [
+      ...campusOpen(campus.items)
+        .filter((i) => i.receiving && i.date <= addDays(today, 14))
+        .map((i): Upcoming => ({ date: i.date < today ? today : i.date, time: i.date < today ? '' : i.time, title: i.title, kind: '학교', late: i.date < today, go: '기한', sub: i.owner })),
+      ...mine
+    ].sort((a, b) => a.date.localeCompare(b.date) || (a.time || '99').localeCompare(b.time || '99'))
   const days = items ? [...new Set(items.map((i) => i.date))] : []
   const dayLabel = (d: string): string => (d === today ? '오늘' : d === addDays(today, 1) ? '내일' : md(d))
   const dleft = (d: string): string => {
@@ -107,7 +118,7 @@ export default function Week({ onGo }: { onGo: (p: PageId) => void }): JSX.Eleme
         <section className="card wk-up">
           <div className="wk-head">
             <b>다가올 일</b>
-            <span className="muted small">앞으로 2주 · 기한 · 업무 단계 · 일정 · 학사일정 · D-Day</span>
+            <span className="muted small">앞으로 2주 · 기한 · 업무 단계 · 학교 알림 · 일정 · 학사일정 · D-Day</span>
             <span className="spacer" />
             <button className="btn btn-sm btn-ghost" onClick={() => onGo('기한')}>
               기한 ↗

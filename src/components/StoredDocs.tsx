@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Doc, DocFull } from '../../shared/types'
 import { schoolYearLabel } from '../../shared/types'
 import type { PageId } from '../App'
+import { openBundle } from '../lib/originals'
 
 const PAGE = 50
 
@@ -69,7 +70,17 @@ export default function StoredDocs({ onGo }: { onGo: (p: PageId) => void }): JSX
               {d.school_year > 0 && <span className="badge">{schoolYearLabel(d.school_year)}</span>}
               <span className="work-n muted">{d.chars.toLocaleString()}자</span>
             </button>
-            {open?.id === d.id && <pre className="flow-view">{open.content}</pre>}
+            {open?.id === d.id && (
+              <>
+                <div className="row" style={{ margin: '6px 0' }}>
+                  <button className="btn btn-sm" onClick={() => openBundle({ docId: d.id })}>
+                    원본 · 첨부 보기
+                  </button>
+                  <span className="muted small">첨부까지 묻기 · 기안문 쓰기 · 첨부 문서 만들기도 그 창에서 합니다</span>
+                </div>
+                <pre className="flow-view">{open.content}</pre>
+              </>
+            )}
           </li>
         ))}
       </ul>

@@ -9,9 +9,13 @@ import { extractTables } from '../../shared/mdtable'
 import { exportIntent, firstHeading, prepareAnswerMd } from '../../shared/answerdoc'
 import type { ModelChoice } from '../../shared/types'
 import type { PageId } from '../App'
-import { queueCommitteeTab, takeChat } from '../lib/chatBridge'
+import { queueCommitteeTab, takeChat, takeChatFiles } from '../lib/chatBridge'
+import { openBundle } from '../lib/originals'
 import type { ChatDoc, Msg, Rec } from '../lib/chatStore'
 import { docsOf,
+  altInfo,
+  editQuestion,
+  showAlt,
   allPresets,
   deletePreset,
   initChats,
@@ -38,10 +42,12 @@ import { useConfirm } from '../lib/confirm'
 import { useToast } from '../lib/toast'
 import { todayStr } from '../lib/util'
 import FormFillCard from '../components/FormFillCard'
+import FlowCard from '../components/FlowCard'
 import Markdown from '../components/Markdown'
 import ModelPicker from '../components/ModelPicker'
 import StepList from '../components/StepList'
 import { requestSettingsSection } from '../lib/settingsNav'
+import { useStickScroll } from '../lib/stickScroll'
 
 interface Props {
   jobTitle: string
@@ -189,10 +195,26 @@ function ChatList({ currentId, busyIds }: { currentId: string; busyIds: Set<stri
   const [q, setQ] = useState('')
   const [editing, setEditing] = useState('')
   const [title, setTitle] = useState('')
+  // 대화 속 말로도 찾는다 — 치는 동안 잠깐 기다렸다가 메인에 묻는다
+  const [inside, setInside] = useState<{ q: string; hits: Map<string, string> }>({ q: '', hits: new Map() })
+  useEffect(() => {
+    const k = q.trim()
+    if (!k) return
+    let on = true
+    const t = window.setTimeout(() => {
+      void window.api.chats.search(k).then((r) => on && setInside({ q: k, hits: new Map(r.map((x) => [x.id, x.snippet])) }))
+    }, 200)
+    return () => {
+      on = false
+      window.clearTimeout(t)
+    }
+  }, [q, metas])
+  const hits = q.trim() ? inside.hits : null
+  const waiting = !!q.trim() && inside.q !== q.trim()
   const list = useMemo(() => {
     const k = q.replace(/\s+/g, '').toLowerCase()
-    return k ? metas.filter((m) => m.title.replace(/\s+/g, '').toLowerCase().includes(k)) : metas
-  }, [metas, q])
+    return k ? metas.filter((m) => m.title.replace(/\s+/g, '').toLowerCase().includes(k) || hits?.has(m.id)) : metas
+  }, [metas, q, hits])
   const groups = useMemo(() => {
     const out: { name: string; items: ChatMeta[] }[] = []
     for (const m of list) {
@@ -207,7 +229,7 @@ function ChatList({ currentId, busyIds }: { currentId: string; busyIds: Set<stri
   const remove = async (m: ChatMeta): Promise<void> => {
     const ok = await ask({
       title: '이 대화를 지울까요?',
-      body: `「${m.title}」 대화를 이 PC 에서 지웁니다. 되돌릴 수 없습니다.\n(대화에 올린 파일 자체는 지우지 않습니다.)`,
+      body: `「${m.title}」 대화를 이 PC 에서 지웁니다. 자동 백업(최근 7개)에 들어 있는 동안에는 [자료 · 인수인계 → 백업] 에서 되살릴 수 있습니다.\n(대화에 올린 파일 자체는 지우지 않습니다. 붙여 넣은 캡처는 함께 지웁니다.)`,
       okText: '지우기',
       danger: true
     })
@@ -223,10 +245,10 @@ function ChatList({ currentId, busyIds }: { currentId: string; busyIds: Set<stri
       <button className="btn btn-primary btn-sm chat-new" onClick={() => newChat()}>
         ＋ 새 채팅
       </button>
-      <input type="search" className="chat-search" placeholder="대화 찾기" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input type="search" className="chat-search" placeholder="제목 · 내용으로 찾기" aria-label="대화를 제목과 내용으로 찾기" value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="chat-side-list">
         {!metas.length && <p className="hint">보관한 대화가 없습니다. 첫 질문을 보내면 여기에 남습니다.</p>}
-        {metas.length > 0 && !list.length && <p className="hint">「{q}」 이(가) 들어간 대화가 없습니다.</p>}
+        {metas.length > 0 && !list.length && !waiting && <p className="hint">「{q}」 이(가) 들어간 대화가 없습니다.</p>}
         {groups.map((g) => (
           <div key={g.name}>
             <div className="chat-side-group">{g.name}</div>
@@ -252,7 +274,10 @@ function ChatList({ currentId, busyIds }: { currentId: string; busyIds: Set<stri
                     <span className="chat-side-icon">
                       <Icon name={m.mode === 'free' ? 'chat' : 'book'} size={15} />
                     </span>
-                    <span className="chat-side-title">{m.title}</span>
+                    <span className="chat-side-text">
+                      <span className="chat-side-title">{m.title}</span>
+                      {hits?.get(m.id) && <span className="chat-side-snip">{hits.get(m.id)}</span>}
+                    </span>
                     {busyIds.has(m.id) && <span className="chat-side-busy" title="답을 받는 중" />}
                   </button>
                   <button
@@ -417,7 +442,9 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
       return false
     }
   })
-  const endRef = useRef<HTMLDivElement>(null)
+  // 보낸 질문이 늘거나 대화를 바꾸면 맨 아래부터, 받는 동안 위로 올려 읽으면 그대로 둔다
+  const asked = rec?.messages.filter((m) => m.role === 'user').length ?? 0
+  const scroll = useStickScroll(`${id}:${asked}`, [rec?.messages.length, live?.text, live?.steps.length])
   const inputRef = useRef<HTMLTextAreaElement>(null)
 
   // 입력칸은 적는 만큼 늘어난다 (화면 높이의 40% 까지)
@@ -437,25 +464,38 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
       setHasKey(!!(keyReady(s, 'openai') || geminiReady(s) || keyReady(s, 'claude') || s.exaone_key))
     })()
     // 다른 화면에서 [💬 도우미와 대화로] 를 눌러 왔으면 새 업무 도우미 대화에 첫 마디를 적어 둔다
-    const draft = takeChat()
-    if (draft) {
-      newChat('work')
+    const take = async (): Promise<void> => {
+      const draft = takeChat()
+      const { files: with_, send: now } = takeChatFiles()
+      if (!draft && !with_.length) return
+      const made = newChat('work')
+      if (now) {
+        const s = await window.api.local.load()
+        if (keyReady(s, 'openai') || geminiReady(s) || keyReady(s, 'claude') || s.exaone_key) {
+          void sendChat(made, draft, with_, { jobTitle, model: null })
+          return
+        }
+      }
       setInput(draft)
       setTimeout(() => {
+        // 대화가 바뀌며 올린 파일이 비워진 뒤에
+        setFiles(with_)
         const el = inputRef.current
         if (!el) return
         el.focus()
         el.setSelectionRange(el.value.length, el.value.length)
       }, 0)
     }
+    void take()
+    const on = (): void => void take()
+    window.addEventListener('wd:chat-queued', on)
+    return () => window.removeEventListener('wd:chat-queued', on)
+    // 열 때 한 번만 — 그 뒤로는 소식을 듣고
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // 대화를 바꾸면 올려 둔 파일은 비운다 (그 대화에 보낼 것이 아니므로)
   useEffect(() => setFiles([]), [id])
-
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [rec?.messages.length, live?.text, live?.steps.length, id])
 
   const toggleWide = (): void => {
     setWide(!wide)
@@ -494,6 +534,29 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
     }
   }
 
+  // 화면 캡처 붙여넣기 (Ctrl+V). 엑셀 · 한글에서 복사한 글은 그림이 함께 와도 글로 붙인다
+  const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>): void => {
+    const list = [...e.clipboardData.files]
+    if (!list.length || e.clipboardData.getData('text/plain').trim()) return
+    e.preventDefault()
+    if (busy || reading) {
+      toast('답을 다 받은 뒤에 붙여 넣어 주세요.', 'err')
+      return
+    }
+    void (async () => {
+      const paths = list.map((f) => window.api.files.pathOf(f)).filter(Boolean)
+      if (paths.length) return addPaths(paths)
+      for (const f of list) {
+        const r = await window.api.chats.paste(f.type, new Uint8Array(await f.arrayBuffer()))
+        if (r.attachment) {
+          const a = r.attachment
+          setFiles((prev) => [...prev, a])
+          toast('캡처를 올렸습니다. 이어서 무엇을 할지 적어 주세요.', 'ok')
+        } else toast(r.error ?? '붙여 넣지 못했습니다.', 'err')
+      }
+    })()
+  }
+
   const attach = async (): Promise<void> => addPaths(await window.api.chats.pick())
 
   const after = (r: SendResult): void => {
@@ -511,6 +574,19 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
     setInput('')
     setFiles([])
     after(await sendChat(id, text, sent, { jobTitle, model }))
+  }
+
+  // 보낸 질문 고치기
+  const [editAt, setEditAt] = useState<{ id: string; i: number; text: string } | null>(null)
+  const sendEdit = async (): Promise<void> => {
+    if (!editAt || busy) return
+    const was = editAt
+    setEditAt(null)
+    const r = await editQuestion(was.id, was.i, was.text, { jobTitle, model })
+    if (r.copied) toast('고치기 전 대화는 왼쪽 목록에 「… (고치기 전)」으로 남겼습니다.', 'ok')
+    // 새 답을 못 받아 앞의 것으로 되돌렸으면 고치던 글을 돌려준다
+    if (r.kept) setEditAt(was)
+    after(r)
   }
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
@@ -619,6 +695,8 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
         <b>"이런 내용으로 회의록 양식에 맞춰 만들어 줘"</b> 처럼 부탁하시면 넣어 둔 한글 양식의 모양으로 새 한글 파일을 만들어 드립니다. [파일] 로 올린 한글
         파일을 양식으로 써도 됩니다.
         <br />
+        <b>"전입생 처리하는 방법을 흐름도로 그려 줘"</b> 처럼 부탁하시면 등록한 업무가 아니어도 갈림길까지 그려 드립니다.
+        <br />
         교육청 <b>학교업무 도움자료</b>(업무흐름도·서식) 가운데 질문에 맞는 자료 폴더도 함께 찾아 드립니다.
       </p>
       <div className="chat-suggest">
@@ -638,8 +716,11 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
   )
   const who = <div className="chat-who">{free ? 'AI' : '업무 도우미'}</div>
 
-  const bubble = (m: Msg, i: number): JSX.Element => (
-    <div key={i} className={`chat-row ${m.role}`}>
+  const bubble = (m: Msg, i: number): JSX.Element => {
+    const editing = editAt?.id === id && editAt.i === i
+    const alt = altInfo(m)
+    return (
+    <div key={i} className={`chat-row ${m.role} ${editing ? 'editing' : ''}`}>
       {m.role === 'assistant' && avatar}
       <div className={`chat-bubble ${m.role} ${m.error ? 'err' : ''}`}>
         {m.role === 'assistant' && who}
@@ -664,8 +745,42 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
               <Markdown text={m.content} />
             </div>
           ) : (
-            <div className="chat-text">{m.content}</div>
+            !editing && <div className="chat-text">{m.content}</div>
           ))}
+        {editing && (
+          <div className="chat-edit">
+            <textarea
+              autoFocus
+              aria-label="보낸 질문 고치기"
+              value={editAt.text}
+              rows={Math.min(10, editAt.text.split('\n').length + 1)}
+              onChange={(e) => setEditAt({ ...editAt, text: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setEditAt(null)
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  void sendEdit()
+                }
+              }}
+            />
+            <div className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+              <button className="btn btn-sm" onClick={() => setEditAt(null)}>
+                취소
+              </button>
+              <button className="btn btn-sm btn-primary" onClick={() => void sendEdit()} disabled={busy || (!editAt.text.trim() && !m.attachments?.length)}>
+                고쳐서 묻기
+              </button>
+            </div>
+          </div>
+        )}
+        {m.role === 'user' && !editing && !busy && hasKey && (
+          <button className="chat-edit-btn" onClick={() => setEditAt({ id, i, text: m.content })} title="이 질문을 고쳐 다시 묻습니다">
+            고치기
+          </button>
+        )}
+        {!!m.dropped && (
+          <div className="chat-dropped">대화가 길어 앞의 {m.dropped}마디는 빼고 답했습니다. 앞에서 한 이야기가 필요하면 다시 적어 주시거나 새 대화로 시작해 주세요.</div>
+        )}
         {m.stopped && <div className="chat-stopped">멈춘 곳까지 받았습니다</div>}
 
         {m.plan && (
@@ -722,6 +837,8 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
           </div>
         )}
 
+        {m.flow && <FlowCard flow={m.flow} onGo={onGo} onChange={(flow) => updateMsg(id, i, { flow })} />}
+
         {docsOf(m).map((d, k, all) => (
           <DocCard
             key={k}
@@ -747,16 +864,34 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
         {m.sources && m.sources.length > 0 && (
           <div className="chat-sources">
             <span className="chat-sources-label">근거</span>
-            {m.sources.map((s, si) => (
-              <span key={si} className="chat-source-chip" title={s}>
-                [{si + 1}] {s}
-              </span>
-            ))}
+            {m.sources.map((s, si) => {
+              const o = m.origins?.find((x) => x.label === s)
+              return o ? (
+                <button key={si} className="chat-source-chip chat-link-chip" title="이 공문의 원본과 첨부를 봅니다" onClick={() => openBundle({ docId: o.id })}>
+                  [{si + 1}] 원본 보기 · {s.replace(/^공문: /, '')}
+                </button>
+              ) : (
+                <span key={si} className="chat-source-chip" title={s}>
+                  [{si + 1}] {s}
+                </span>
+              )
+            })}
           </div>
         )}
 
         {m.role === 'assistant' && !m.error && m.content && (
           <div className="chat-acts">
+            {alt.n > 1 && (
+              <span className="chat-alts" role="group" aria-label="같은 질문으로 받은 답 넘겨 보기">
+                <button className="chat-act" onClick={() => showAlt(id, i, alt.at - 2)} disabled={busy || alt.at <= 1} aria-label="앞의 답" title="앞에 받은 답">
+                  ‹
+                </button>
+                {alt.at} / {alt.n}
+                <button className="chat-act" onClick={() => showAlt(id, i, alt.at)} disabled={busy || alt.at >= alt.n} aria-label="다음 답" title="다음에 받은 답">
+                  ›
+                </button>
+              </span>
+            )}
             <button className="chat-act" onClick={() => void copy(m.content)} title="답을 복사합니다">
               복사
             </button>
@@ -778,7 +913,7 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
               )
             })()}
             {i === lastAssistant && (
-              <button className="chat-act" onClick={() => void regenerate(id, { jobTitle, model }).then(after)} disabled={busy} title="같은 질문으로 답을 다시 받습니다">
+              <button className="chat-act" onClick={() => void regenerate(id, { jobTitle, model }).then(after)} disabled={busy} title="같은 질문으로 답을 다시 받습니다. 지금 답은 넘겨 볼 수 있게 남습니다">
                 다시 받기
               </button>
             )}
@@ -806,7 +941,8 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
         )}
       </div>
     </div>
-  )
+    )
+  }
 
   return (
     <div
@@ -866,7 +1002,7 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
             </button>
           </div>
 
-          <div className="chat-thread">
+          <div className="chat-thread" ref={scroll.ref}>
             <div className={`chat-col ${wide ? 'wide' : ''}`}>
               {free && rec && <InstructionBox rec={rec} locked={busy} />}
               {msgs.length === 0 && !busy ? (
@@ -894,13 +1030,17 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
                       </div>
                     </div>
                   )}
-                  <div ref={endRef} />
                 </div>
               )}
             </div>
           </div>
 
           <div className={`chat-composer-wrap ${wide ? 'wide' : ''}`}>
+            {scroll.away && (
+              <button className="chat-down" onClick={scroll.toBottom}>
+                ↓ 맨 아래로
+              </button>
+            )}
             <div className="chat-composer">
               {files.length > 0 && (
                 <div className="chat-attached">
@@ -920,6 +1060,7 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={onKeyDown}
+                onPaste={onPaste}
                 placeholder={
                   !hasKey
                     ? '설정에서 API 키를 먼저 넣어 주세요.'
@@ -931,7 +1072,7 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
                 disabled={!hasKey}
               />
               <div className="chat-composer-foot">
-                <button className="chat-tool" onClick={() => void attach()} disabled={busy || reading || !hasKey} title="문서 · 사진을 올려 함께 보며 이야기합니다. 끌어 놓아도 됩니다.">
+                <button className="chat-tool" onClick={() => void attach()} disabled={busy || reading || !hasKey} title="문서 · 사진을 올려 함께 보며 이야기합니다. 끌어 놓거나, 화면 캡처를 Ctrl+V 로 붙여 넣어도 됩니다.">
                   {reading ? '읽는 중…' : '파일 올리기'}
                 </button>
                 <span className="spacer" />

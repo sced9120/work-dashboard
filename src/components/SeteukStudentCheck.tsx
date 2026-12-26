@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import BusyButton from './BusyButton'
 import { byteLen, checkBadge, groupOf, groupsOf, studentLabel, validateSeteuk } from '../../shared/seteuk'
 import type { SeteukActivity, SeteukRows, SeteukStudent } from '../../shared/seteuk'
 import { areasOf, mergedOf, partsOf, sumFinal } from '../../shared/seteukSum'
@@ -135,9 +136,9 @@ export default function SeteukStudentCheck({ students, acts, rows }: Props): JSX
             <button className="btn btn-sm" onClick={() => setDraft(saved)} disabled={!dirty}>
               ↺ 되돌리기
             </button>
-            <button className="btn btn-sm btn-primary" onClick={() => void apply()} disabled={!dirty}>
+            <BusyButton className="btn btn-sm btn-primary" onRun={() => apply()} disabled={!dirty}>
               최종에 반영
-            </button>
+            </BusyButton>
           </div>
         </div>
       </div>

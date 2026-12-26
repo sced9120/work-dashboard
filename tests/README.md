@@ -23,6 +23,10 @@ node tests/t_vertex.cjs                            # Vertex 연결 — geminiRea
 node tests/t_modellist.cjs                         # 모델 목록 거르기 · 정렬 · diff · 새 모델 분류
 node -r ./tests/hook.cjs ./tests/run_batch.cjs     # 폴더 일괄 분석 (학생별 정리 · 세특 · 채점)
 node -r ./tests/hook.cjs ./tests/run_chat.cjs      # 업무 도우미 · 일반 대화 · 대화 보관
+node ./tests/t_flowspec.cjs                          # 말로 부탁한 흐름도 읽기 · 검사 · 배치
+node ./tests/t_kosearch.cjs                          # 도우미의 자료 찾기 — 말끝 · 띄어쓰기 · 되묻기
+node -r ./tests/hook.cjs ./tests/run_chatkeep.cjs  # 되묻기 자료 잇기 · 긴 대화 알림 · 내용 찾기 · 캡처 · 대화 백업
+node -r ./tests/hook.cjs ./tests/run_flow.cjs      # 도우미로 나가는 글 — 흐름도 지침 · 이름 가리기 · 잘린 자료 알리기
 node tests/t_privacy_force.cjs                     # 가명처리 — '하므로' 같은 이음꼴은 이름 아님 · 진짜 이름(하은 · 이하늘 · 정하영)은 그대로 · 남은 실명은 낱말 속이라도 가림 (빌드 없이)
 node tests/t_topics.cjs                            # 흐름도를 저장해 둔 주제 붙들기 · 떨어진 그림 되살리기 · 자동 배치의 절차 (빌드 없이)
 node -r ./tests/hook.cjs ./tests/run_work.cjs     # 업무 · 단계 · 묶음 — 3.9.5 자료 옮기기 · 다시 켜기 · 도중 실패 · 예전 판과 함께 쓰기 · 인수인계 · 되돌리기 (앱을 자식 프로세스로 껐다 켬)
@@ -56,7 +60,8 @@ node -r ./tests/hook.cjs ./tests/run_dbsave.cjs # 저장 모으기 (0.4초 · 2�
 node tests/t_attproof.cjs                            # 출결 서류 기한 (빌드 없이)
 node tests/t_nav_homeroom.cjs                        # 새 화면 위 탭 — 담임 · 세특 맨 오른쪽 · 담임 숨기기 · 출결은 담임 안 (빌드 없이)
 node tests/t_menu.cjs                                # 메뉴 정리 — 내 업무 네 화면 · 만들기 세 묶음 · 전에 저장한 메뉴 이어받기 (빌드 없이)
-node tests/t_settings_nav.cjs                        # 설정 옆 메뉴 — 묶음 일곱 · 맡긴 묶음 열기 · [메뉴 편집] · [설정으로] 단추 · 따라 배우기 글자 (빌드 없이)
+node tests/t_settings_nav.cjs                        # 설정 옆 메뉴 — 묶음 여덟 · 맡긴 묶음 열기 · [메뉴 편집] · [설정으로] 단추 · 따라 배우기 글자 (빌드 없이)
+node tests/t_campus.cjs                              # 학교 서버(캠퍼스뷰) — 연결 글자 · 서버 값 다듬기 · 오늘 할 일 · 알림 묶기 (빌드 없이)
 node tests/t_relayform.cjs                           # 우편함 v3 — 설문지 응답 시트 읽기 (빌드 없이)
 node -r ./tests/hook.cjs ./tests/run_relayform.cjs # 설문지 응답 가져오기 (relay:form)
 node -r ./tests/hook.cjs ./tests/run_dataloc.cjs # 자료 폴더 고르기 · 잠금
@@ -122,6 +127,7 @@ Electron 의 Node 로 돌리려면 `ELECTRON_RUN_AS_NODE=1 node_modules/electron
 | `run_seteuk_style.cjs` | 프롬프트 차례(문체 예시 → 예시 → 내 문체 → 출력) · 예시 입력 한 줄로 · 다섯 개까지 · 문체를 끄면 빠짐 · 문체 카드는 학생 자료 뒤에 한 번 더 · 예시 · 예전 세특에 든 이름도 가명으로 · 키 없이 쓰는 요청 글에도 · 문체 카드 만들기(쓰는 방식만 · 이름 가림 · 두 편 이상 · 키 없이는 요청 글만 · 오류) · 망가진 설정 |
 | `run_seteuk_repair.cjs` | 고쳐 쓸 때(고침만 · 빈 글 아님) · 나아졌을 때만 바꿈 · 걸린 점 짚기(분량 초과 · 어미) · 처음과 같은 규칙 · 이름 가림 · 끄면 한 번만 · 근거 확인(관찰 기록과 초안 · 이름 가림 · 가명 되돌림 · 읽을 수 없는 답 · 실패해도 초안은 받음) · 한 학생만 근거 확인(최종본을 봄) · 고친 구절은 더 안 보임 |
 | `run_seteuk_export.cjs` | 보고서 요점(긴 글만 보냄 · 이름 가림 · 가명 되돌림 · 실패하면 원문) · Gem · GPT · 프로젝트 지침(규칙 · 예시 · 사용법, 보내지 않음) · Claude 스킬 zip(폴더/SKILL.md · 이름 가림 · 취소) |
+| `run_campus.cjs` | 가짜 캠퍼스뷰 서버로 연결 · 알림 한 번만 · 완료 · 이수증 내기 · 서버가 끊음 · 학교 밖 · 연결 끊기 · 보내는 것은 PC 이름뿐 |
 | `run_seteuk_advice.cjs` | 규칙(한 편을 읽는 역할 · 살펴보기와 같은 관점 · 일곱 제목 · 문장을 대신 쓰지 않음 · 교사 관찰 근거 · 나열 · 개별화 · 이어 갈 탐구는 학교 활동 안 · 3학년 영역 간 중복 · 규칙 길이) · 이름 가려 보냄 · 가명 되돌림 · 글은 바꾸지 않음 · 짧은 글 · 없는 활동 · 키 없이(dry) · 오류 |
 | `run_phone.cjs` | 도우미 출결 일감(날짜 · 구분 확인 · 사유 기본값 · 안내) · 잇기(판 2 · 이름표 열쇠는 주소 쿼리와 따로) · 판 · 이름표 올리기(op=put 차례 · 수업반 · 학생 id · 주소에 이름 · 열쇠 없음 · 폰 화면 함수로 풀기 · 바뀔 때만 · v1 이면 안 올림) · 예전 설정(열쇠 새로 · 다시 찍기 안내 · 새 열쇠로 다시 잠금 · [다시 찍었습니다]) · 학생 id 로 먼저 찾기(없는 id 면 반 · 번호) · 관찰 → 관찰 기록(날짜 · 한 줄 · 입력 항목 첫 칸) · 출결 → 출결 기록(서류 · 나이스 · 손으로 넣은 것 보존 · 고쳐 보내기 · 지움) · 못 넣은 것은 받은 글함 · 다시 와도 한 번만 · 도우미 근거(오늘 출결 · 질문에 나온 학생만 이름=번호 · 상관없는 질문엔 안 실음) |
 | `run_errlog.cjs` | 화면 오류 적기(시각 · 어디서 · 판 · 여러 줄) · 모양이 틀린 값 · null · 한 건 4,000자 · 500KB 넘으면 error.1.log · 폴더 열기 |
@@ -160,6 +166,12 @@ Electron 의 Node 로 돌리려면 `ELECTRON_RUN_AS_NODE=1 node_modules/electron
 | `run_autoroute.cjs` | GPT 자동(쉬운 질문은 라우터 없이 luna · low, 업무 문서 · 어려움은 sol, 애매하면 luna 라우터 한 번, 라우터 실패 · 이상한 답 · 시간 초과면 sol · medium · 기본값, 이어 묻기, 첨부는 개수만) · Gemini 자동(3.8-flash · high / flash-lite · low / 3.6-flash · medium) · reasoning_effort · thinking 거절 시 빼고 다시 + 기억 · 자동이 아니면 안 붙음 · 대화 밖(askJson · askSeteuk)에서 자동 이름이 안 닿음 · 설정 기본 모델은 자동 불가 · 키 없음 |
 | `t_gianmun.cjs` | 기안 종류 6가지 · extractRef(기관 · 문서번호 · 시행일자 · 제목, 못 찾으면 빈 글) · 관련 줄(없는 조각 건너뜀) · 지시(관련 줄 · 지어내지 않기 · ○○) · formatGianmun(번호 띄어쓰기 · 붙임 · 끝. · 두 번 다듬어도 같음) |
 | `run_gianmun.cjs` | gianmun:draft(전화 · 이메일 가려 보냄 · 번호 다듬기 · 끝.) · gianmun:save(.hwpx 의 section0.xml 에 "1. 관련" 이 글자로 남음 · 취소 · 빈 글) |
+| `t_bundle.cjs` | 본문 · 첨부 잇기(긴 첨부 줄이기 · 못 읽은 것은 이름만) · 붙임 이름과 받은 서식 짝짓기 · 기안문 단계 나누기 · 붙임 이름 · 복사 글과 HTML(문단 여백) · 수신 기관장 |
+| `t_flowspec.cjs` | 흐름도 묶음 읽기(깨진 JSON · 빠진 시작과 끝) · 길 검사(갈림길 · 끊긴 길 · 맴도는 길) · 근거 번호 → 자료 이름 · 확인 필요 표시 · 겹치지 않는 배치(아무렇게나 300개) · 한 줄로 펴기 · 부탁 말 가리기 |
+| `t_kosearch.cjs` | 말끝 · 띄어쓰기가 달라도 맞는 자료를 찾음 · 되물으면 앞 자료를 이음 · 새 이야기에는 섞지 않음 · 공문 1,500건 속도 |
+| `run_chatkeep.cjs` | 도우미로 나가는 자료 잇기 · 뺀 마디 수 알림 · 대화 내용 찾기 · 캡처 저장과 지우기 · 대화 백업과 되살리기(있는 대화는 그대로) |
+| `run_flow.cjs` | 도우미가 흐름도 그리는 법을 받음 · 보관 공문의 이름과 전화번호를 가려 보냄 · 다시 물을 때 처음 질문으로 찾음 · 긴 자료를 자르면 알림 |
+| `run_originals.cjs` | 원본 보관(고르지 않은 경로 거절 · 두 번 올려도 하나 · 읽기 전용 사본) · 묶음 · 미리보기 · 첨부까지 묻기(이름 · 연락처 가림) · 기안문에 고른 첨부만 · 앞 기안문 이어받기 · 저장한 한글 파일의 들여쓰기와 다시 읽기 · 나중에 넣기 · 인수인계에는 이름만 · 지우면 _지움 |
 | `t_pumui.cjs` | 지어낸 쿠팡 장바구니 글 → 품목(옵션 없음 · 할인 없음 · 맨 끝 결제 금액 안 섞임) · 금액 못 읽은 것 · 단가 올림과 차이 · 빈 줄 · 저장 전 확인 · 저장한 표 다시 읽기 |
 | `run_pumui.cjs` | pumui:save(빈 목록 · 취소 · 부품 11개 · 칸 모양 번호 · 머리글 · 특수 문자 · 제어 문자 · 단위 기본값 · 금액 셈), 인터넷을 부르지 않음 |
 | `t_setup.cjs` | 다섯 단계 · 저장된 값으로 센 마친 단계 · 전임자 값 확인 · 이어서 할 단계 · 업데이트한 사람에게 카드 없음 · 망가진 기록 |

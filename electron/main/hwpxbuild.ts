@@ -1,6 +1,7 @@
 import { strFromU8, strToU8, unzipSync } from 'fflate'
 import { HWPX_BLANK_B64 } from './data/hwpxBlank'
 import { BLANK_PNG, rezip } from './hwpdoc'
+import { gianmunParas, gianmunPlain, parseGianmun } from '../../shared/gianmun'
 import { columnWidths, labelColumn, specPlain, textWidth, type DocBlock, type DocCell, type DocSpec, type DocTable } from '../../shared/docspec'
 
 /**
@@ -107,6 +108,8 @@ const CP_DEFS: [string, CharOpt][] = [
   ['tbl', { size: 10, font: '맑은 고딕', spacing: -3 }],
   ['tblb', { size: 10, font: '맑은 고딕', bold: true, spacing: -3 }],
   ['tblred', { size: 10, font: '맑은 고딕', bold: true, spacing: -3, color: '#C00000' }],
+  ['gmtitle', { size: 16, font: '함초롬바탕', bold: true }],
+  ['gm', { size: 12, font: '함초롬바탕' }],
   ['flow', { size: 10, font: '맑은 고딕', bold: true, spacing: -3, color: NAVY }],
   ['arrow', { size: 12, font: '맑은 고딕', bold: true, color: NAVY }],
   ['sign', { size: 16, font: 'HY헤드라인M' }],
@@ -197,7 +200,7 @@ function paraPr(id: number, o: ParaOpt): string {
 }
 
 /** 빈 문서의 머리 정의에 우리 모양을 덧붙인다. 앞의 번호(글자 0~6, 문단 0~19, 테두리 1~2)는 기본 스타일이 쓴다 */
-export function buildHeader(blank: string): string {
+export function buildHeader(blank: string, more: ParaOpt[] = []): string {
   const append = (xml: string, tag: string, start: number, items: string): string => {
     const re = new RegExp(`<hh:${tag} itemCnt="(\\d+)">([\\s\\S]*?)</hh:${tag}>`)
     const m = re.exec(xml)
@@ -209,7 +212,7 @@ export function buildHeader(blank: string): string {
   let h = blank.replace(/<hh:fontfaces itemCnt="\d+">[\s\S]*?<\/hh:fontfaces>/, fontfaces())
   h = append(h, 'borderFills', 2, BF_DEFS.map(([n, o]) => borderFill(BF[n], o)).join(''))
   h = append(h, 'charProperties', 7, CP_DEFS.map(([n, o]) => charPr(CP[n], o)).join(''))
-  h = append(h, 'paraProperties', 20, PP_DEFS.map(([n, o]) => paraPr(PP[n], o)).join(''))
+  h = append(h, 'paraProperties', 20, PP_DEFS.map(([n, o]) => paraPr(PP[n], o)).join('') + more.map((o, i) => paraPr(20 + PP_DEFS.length + i, o)).join(''))
   return h
 }
 
@@ -581,4 +584,39 @@ export function buildHwpx(spec: DocSpec, images: ImageAsset[] = []): BuildResult
   files['Preview/PrvText.txt'] = strToU8(specPlain(spec).slice(0, 1000))
   files['Preview/PrvImage.png'] = new Uint8Array(BLANK_PNG)
   return { data: rezip(files), notes, forms }
+}
+
+/**
+ * 기안문 글 → .hwpx (3.9.11~). 번호는 글자로 두고, 단계 들여쓰기와 둘째 줄 맞춤은 문단 모양으로 넣는다
+ * (전에는 줄머리 빈칸이 한글에서 사라져 모두 왼쪽에 붙었다). 첫 줄은 제목으로.
+ */
+export function buildGianmun(text: string): Uint8Array {
+  const { title } = parseGianmun(text)
+  const more: ParaOpt[] = []
+  const para = (o: ParaOpt): number => {
+    let i = more.findIndex((x) => x.left === o.left && x.indent === o.indent)
+    if (i < 0) i = more.push(o) - 1
+    return 20 + PP_DEFS.length + i
+  }
+  const line = (s: string, pp: number, cp: string): string =>
+    `<hp:p id="0" paraPrIDRef="${pp}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="${CP[cp]}">${s ? `<hp:t>${esc(clean(s))}</hp:t>` : ''}</hp:run></hp:p>`
+  const out: string[] = []
+  if (title) out.push(line(title, PP.center, 'gmtitle'), line('', PP.left, 'gm'))
+  for (const p of gianmunParas(text)) out.push(line(p.text, para({ left: p.left, indent: -p.hang }), 'gm'))
+
+  const files = unzipSync(Buffer.from(HWPX_BLANK_B64, 'base64'))
+  const sec = strFromU8(files['Contents/section0.xml'])
+  const headEnd = sec.indexOf('<hp:p ')
+  const secPr = /<hp:secPr[\s\S]*?<\/hp:secPr>/.exec(sec)?.[0]
+  if (headEnd < 0 || !secPr) throw new Error('빈 문서의 쪽 설정을 찾지 못했습니다.')
+  const page = secPr.replace(/<hp:margin [^>]*\/>/, `<hp:margin header="2835" footer="2835" gutter="0" left="${MARGIN_LR}" right="${MARGIN_LR}" top="4252" bottom="4252"/>`)
+  const setup = `${page}<hp:ctrl><hp:colPr id="" type="NEWSPAPER" layout="LEFT" colCount="1" sameSz="1" sameGap="0"/></hp:ctrl>`
+  if (!out.length) out.push(line('', PP.left, 'gm'))
+  // 쪽 설정은 첫 문단 안에 — 빈 줄이 하나 더 생기지 않는다
+  out[0] = out[0].replace(/(<hp:run [^>]*>)/, (m) => `${m}${setup}`)
+  files['Contents/header.xml'] = strToU8(buildHeader(strFromU8(files['Contents/header.xml']), more))
+  files['Contents/section0.xml'] = strToU8(`${sec.slice(0, headEnd)}${out.join('')}</hs:sec>`)
+  files['Preview/PrvText.txt'] = strToU8(gianmunPlain(text).slice(0, 1000))
+  files['Preview/PrvImage.png'] = new Uint8Array(BLANK_PNG)
+  return rezip(files)
 }

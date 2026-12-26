@@ -3,9 +3,11 @@ import type { Doc, DocKind, ModelChoice, Task, TaskDraft } from '../../shared/ty
 import { groupNotices, joinNotice, parseNoticeName } from '../../shared/notice'
 import { currentSchoolYear, schoolYearLabel } from '../../shared/types'
 import { useConfirm } from '../lib/confirm'
+import { openBundle } from '../lib/originals'
 import GianmunCard from './GianmunCard'
 import { useToast } from '../lib/toast'
 import {
+  cutNote,
   addDrafts,
   addFailure,
   finishJob,
@@ -55,7 +57,7 @@ export default function StoredDocsLearn({ jobTitle, kind, model, onKind }: Props
   const failed = job.failed
 
   /** AI 에 보내기 전에 이름·연락처를 ○○○ 으로 덮을지 */
-  const [scrub, setScrub] = useState(false)
+  const [scrub, setScrub] = useState(true)
 
   /**
    * 뽑아낸 업무를 몇 학년도로 매길지.
@@ -253,6 +255,8 @@ export default function StoredDocsLearn({ jobTitle, kind, model, onKind }: Props
           addFailure(`${g.label} — 뽑을 업무를 찾지 못했습니다`)
         }
 
+        if (res.cut) addFailure(cutNote(g.label, res.cut))
+
         // 이미 보관된 문서이므로 원문을 다시 넣지 않도록 id 를 달아 둔다.
         // 학년도는 고른 값을 쓰되, "공문을 따름" 이면 그 공문에 매겨 둔 것을 쓴다.
         addDrafts(
@@ -431,6 +435,9 @@ export default function StoredDocsLearn({ jobTitle, kind, model, onKind }: Props
                   {schoolYearLabel(head.school_year)}
                 </span>
                 <span className="muted small">{chars.toLocaleString()}자</span>
+                <button className="btn btn-sm btn-ghost" title="본문과 첨부 파일을 원래 모양으로 봅니다" onClick={(e) => (e.preventDefault(), openBundle({ docId: head.id }))}>
+                  원본 · 첨부
+                </button>
                 <button
                   className="btn btn-sm btn-ghost"
                   title="이 공문을 근거로 기안문 초안을 씁니다"
@@ -453,7 +460,7 @@ export default function StoredDocsLearn({ jobTitle, kind, model, onKind }: Props
 
       {failed.length > 0 && (
         <div className="note note-danger" style={{ marginTop: 10 }}>
-          <b>넘어간 것 {failed.length}건</b>
+          <b>확인할 것 {failed.length}건</b>
           <div className="scroll-box" style={{ marginTop: 6, maxHeight: 140 }}>
             {failed.join('\n')}
           </div>

@@ -1,0 +1,34 @@
+// 학교 서버(캠퍼스뷰) — 연결 글자 읽기 · 서버 값 다듬기 · 오늘 할 일 · 알림 묶기 (빌드 없이)
+const { loadShared } = require('./tsload.cjs')
+const c = loadShared('campus')
+let fail = 0
+const ok = (v, m) => {
+  console.log(`${v ? '✓' : '✗'} ${m}`)
+  if (!v) fail = 1
+}
+const p = (t) => c.parseConnect(t)
+ok(p(' http://192.168.0.10:8766#ABCD2345\n').server === 'http://192.168.0.10:8766', '복사한 글자 그대로')
+ok(p('10.1.2.3:8766/#abcd-2345').code === 'ABCD2345' && p('10.1.2.3:8766#ABCD2345').server === 'http://10.1.2.3:8766', '주소에 http 가 없거나 번호에 띄어쓰기 · 붙임표가 있어도')
+ok(p('http://학교현황판.home.arpa:8766#ABCD2345').server.startsWith('http://xn--'), '한글 서버 이름')
+ok(p('ABCD2345').error && p('http://192.168.0.10#ABC').error && p('javascript:alert(1)#ABCD2345').error && p('http://a@b@c#ABCD2345').error, '알아볼 수 없는 글자는 까닭을 알린다')
+ok(p('http://8.8.8.8:8766#ABCD2345').error && !p('https://8.8.8.8#ABCD2345').error, '학교 밖 숫자 주소는 https 만')
+
+const it = (o) => ({ id: 'a', title: '제출', note: '', date: '2026-12-28', time: '', leads: ['d1'], owner: '김', own: false, receiving: true, done: false, closed: false, total: 1, doneCount: 0, ...o })
+const v = c.readView({ me: 'T1', name: '이', items: [it({}), { id: 'x', title: '날짜 없음' }, null, 3], alerts: [{ key: 'k', title: 't' }, {}], people: [{ id: 'T1', name: '이' }] })
+ok(v.items.length === 1 && v.alerts.length === 1 && v.people.length === 1, '모양이 맞지 않는 것은 버린다')
+ok(c.readView({ items: [] }, v).people.length === 1 && c.readView(null).items.length === 0, '사람 목록이 안 오면 갖고 있던 것을 둔다')
+
+const T = '2026-12-28'
+const items = [it({ id: '1' }), it({ id: '2', date: '2026-12-27' }), it({ id: '3', date: '2026-12-27', done: true }), it({ id: '4', date: '2026-12-29' }), it({ id: '5', closed: true }), it({ id: '6', receiving: false, own: true }), it({ id: '7', done: true })]
+ok(c.campusToday(items, T).map((i) => i.id).join() === '2,1,7', '오늘 할 일: 지난 것 · 오늘 것(마친 것도)')
+ok(c.campusOpen(items).map((i) => i.id).join() === '1,2,4,6', '달력: 안 끝난 것과 내가 보낸 것')
+
+const al = (k, acked) => ({ key: k, id: k, title: k, owner: '김', dateText: '12월 28일(월)', when: '오늘', over: false, acked: !!acked })
+ok(c.campusNotice([al('a', 1)], new Set()) === null && c.campusNotice([al('a')], new Set(['a'])) === null, '확인했거나 이미 띄운 것은 다시 알리지 않는다')
+ok(c.campusNotice(['a', 'b', 'c', 'd', 'e'].map((k) => al(k)), new Set()).body.includes('그 밖에 1건'), '여럿이면 하나로 묶는다')
+
+const d = { title: '가', note: '', date: T, time: '', leads: ['d0'], people: ['T1'] }
+ok(!c.draftError(d) && c.draftError({ ...d, leads: ['m60'] }) && c.draftError({ ...d, people: [] }) && c.draftError({ ...d, title: ' ' }), '보내기 전에 빠진 것을 알린다')
+const col = c.readCollections({ collections: [{ id: 'c', title: '안전', courses: [{ id: 'x', name: '가' }], myFiles: [{ fileId: 'f', path: '김_T1/가.pdf', courses: [{ id: 'x', name: '가' }] }] }] })
+ok(col[0].files[0].id === 'f' && col[0].files[0].name === '가.pdf' && col[0].files[0].courses[0] === '가', '낸 이수증')
+process.exit(fail)

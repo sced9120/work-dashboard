@@ -1,3 +1,7 @@
+import type { CampusItem } from '../../shared/campus'
+import BusyButton from './BusyButton'
+import { campusOpen } from '../../shared/campus'
+import { useCampus } from '../lib/campus'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent } from 'react'
@@ -103,7 +107,9 @@ export function layoutWeek(
   /** 구글 캘린더에서 받아 겹쳐 보이는 일정 (읽기만) */
   external: IcsEvent[] = [],
   /** 업무에 적어 둔 단계의 날짜 */
-  steps: DatedStep[] = []
+  steps: DatedStep[] = [],
+  /** 학교 서버(캠퍼스뷰)의 기한 (읽기만) */
+  campus: CampusItem[] = []
 ): { bars: WeekBar[]; hidden: number[] } {
   const first = days[0]
   const last = days[days.length - 1]
@@ -135,6 +141,12 @@ export function layoutWeek(
     const over = stepOver(s)
     // 끝난 단계는 흐리게, 자리가 남을 때만
     items.push({ key: `s${s.id}`, start: i, span: 1, fromPrev: false, toNext: false, label: s.title, color: 'step', done: over, step: s, rank: over ? 3 : 0.5 })
+  }
+
+  for (const c of campus) {
+    const i = days.indexOf(c.date)
+    if (i < 0) continue
+    items.push({ key: `c${c.id}`, start: i, span: 1, fromPrev: false, toNext: false, label: `학교 · ${c.title}`, color: 'c-campus', done: false, rank: 0.7 })
   }
 
   for (const e of events) {
@@ -297,6 +309,8 @@ export default function Calendar({
   }, [load])
   useEventsChanged(load)
 
+  const campus = campusOpen(useCampus().items)
+
   /** 구글 캘린더 일정 (주소를 넣어 둔 경우만, 읽기만) */
   const [gcal, setGcal] = useState<IcsEvent[]>([])
   const [gcalOn, setGcalOn] = useState(false)
@@ -444,6 +458,7 @@ export default function Calendar({
     setForm({ ...e })
   }
 
+  const saving = useRef(false)
   const save = async (): Promise<void> => {
     if (!form) return
     if (!form.title.trim()) {
@@ -468,8 +483,15 @@ export default function Calendar({
       done: form.done ? 1 : 0
     }
 
-    if (form.id) await window.api.events.update(form.id, value)
-    else await window.api.events.add(value)
+    // Ctrl+Enter 를 길게 눌러도 한 번만
+    if (saving.current) return
+    saving.current = true
+    try {
+      if (form.id) await window.api.events.update(form.id, value)
+      else await window.api.events.add(value)
+    } finally {
+      saving.current = false
+    }
 
     setForm(null)
     eventsChanged()
@@ -564,6 +586,7 @@ export default function Calendar({
   const selectedGcal = gcal.filter((g) => g.start <= selected && selected <= (g.end || g.start))
   const selectedDeadlines = deadlinesOn(selected)
   const selectedSteps = steps.filter((s) => s.due_date === selected)
+  const selectedCampus = campus.filter((c) => c.date === selected)
   const selectedHoliday = holidays.get(selected)
 
   return (
@@ -627,7 +650,7 @@ export default function Calendar({
       <div className={`cal-weeks ${dragging ? 'dragging' : ''}`}>
         {weeks.map((week) => {
           const days = week.map((c) => c.date)
-          const { bars, hidden } = layoutWeek(days, events, deadlines, lanes, gcal, steps)
+          const { bars, hidden } = layoutWeek(days, events, deadlines, lanes, gcal, steps, campus)
 
           return (
             <div
@@ -747,7 +770,7 @@ export default function Calendar({
           </button>
         </div>
 
-        {selectedDeadlines.length === 0 && selectedSteps.length === 0 && selectedEvents.length === 0 && selectedGcal.length === 0 ? (
+        {selectedDeadlines.length === 0 && selectedSteps.length === 0 && selectedEvents.length === 0 && selectedGcal.length === 0 && selectedCampus.length === 0 ? (
           <p className="muted small" style={{ margin: 0 }}>
             이 날에는 아무것도 없습니다. 날짜를 두 번 눌러도 바로 넣을 수 있습니다.
           </p>
@@ -767,6 +790,18 @@ export default function Calendar({
                     </div>
                   </div>
                 </div>
+              </div>
+            ))}
+
+            {selectedCampus.map((c) => (
+              <div className="item" key={`cp-${c.id}`}>
+                <div className="item-title">
+                  <span className="badge badge-accent">학교</span> {c.title}
+                </div>
+                <div className="item-meta">
+                  {c.time ? `${c.time}까지` : '이 날까지'} · {c.owner} · [내 업무 → 기한]에서 완료합니다
+                </div>
+                {c.note && <div className="item-body small">{c.note}</div>}
               </div>
             ))}
 
@@ -1044,9 +1079,9 @@ export default function Calendar({
               <button className="btn" onClick={() => setForm(null)}>
                 취소
               </button>
-              <button className="btn btn-primary" onClick={() => void save()}>
+              <BusyButton className="btn btn-primary" onRun={() => save()}>
                 저장
-              </button>
+              </BusyButton>
             </div>
           </div>
         </div>,

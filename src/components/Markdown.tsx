@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { splitRow } from '../../shared/mdtable'
 import { mathText } from '../../shared/mathtext'
 
@@ -10,6 +10,26 @@ import { mathText } from '../../shared/mathtext'
 
 const open = (url: string): void => {
   void window.api.shell.open(url)
+}
+
+/** 코드 칸 — 오른쪽 위에 복사 단추 (3.9.11~) */
+function CodeBlock({ text }: { text: string }): JSX.Element {
+  const [done, setDone] = useState(false)
+  const copy = async (): Promise<void> => {
+    await window.api.clipboard.write(text)
+    setDone(true)
+    window.setTimeout(() => setDone(false), 1500)
+  }
+  return (
+    <div className="md-code-wrap">
+      <button className="md-code-copy" onClick={() => void copy()} aria-label="이 칸의 글 복사">
+        {done ? '복사했습니다' : '복사'}
+      </button>
+      <pre className="md-code">
+        <code>{text}</code>
+      </pre>
+    </div>
+  )
 }
 
 /** 한 줄 안의 꾸밈 */
@@ -131,9 +151,7 @@ export default function Markdown({ text }: { text: string }): JSX.Element {
       while (i < src.length && !(src[i].trim().startsWith(mark[0].repeat(mark.length)) && !src[i].trim().slice(mark.length).trim())) body.push(src[i++])
       i++
       blocks.push(
-        <pre key={k} className="md-code">
-          <code>{body.join('\n')}</code>
-        </pre>
+        <CodeBlock key={k} text={body.join('\n')} />
       )
       continue
     }

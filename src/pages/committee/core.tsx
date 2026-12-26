@@ -3,6 +3,7 @@
  * 화면 조각(committee/*.tsx)은 이 훅이 돌려주는 값(CommitteeState)만 받아 그린다.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import BusyButton from '../../components/BusyButton'
 import type { DocField, DocForm } from '../../../shared/docforms'
 import { geminiReady } from '../../../shared/gemini'
 import { keyReady } from '../../../shared/subscription'
@@ -146,7 +147,7 @@ export function useCommittee({ onGo }: Props) {
   const takeStep = async (): Promise<void> => {
     const d = takeStepDoc()
     if (!d) return
-    if (keptWork && keptLink?.stepId === d.stepId && keptLink.taskId === d.taskId) {
+    if (keptWork && keptLink?.stepId === d.stepId && keptLink.taskId === d.taskId && keptLink.docId === d.docId && keptLink.title === d.title) {
       // 같은 단계의 문서를 쓰던 중이면 이어서
       setMode('만들기')
       return
@@ -156,15 +157,16 @@ export function useCommittee({ onGo }: Props) {
       return
     }
     if (keptWork && workNow.dirty) {
-      const ok = await ask({ title: '쓰던 문서를 비우고 새로 시작할까요?', body: `쓰던 제목 · 내용 · 설계도가 사라지고 '${d.stepTitle}' 문서를 시작합니다. 저장한 파일은 그대로 있습니다.`, okText: '새로 시작' })
+      const ok = await ask({ title: '쓰던 문서를 비우고 새로 시작할까요?', body: `쓰던 제목 · 내용 · 설계도가 사라지고 '${d.stepTitle || d.title || d.taskTitle}' 문서를 시작합니다. 저장한 파일은 그대로 있습니다.`, okText: '새로 시작' })
       if (!ok) return
     }
-    await window.api.studio.addDoc(d.docId)
+    await window.api.studio.addDoc(d.docId, d.names)
+    if (d.formId) await loadHwp()
     setLink(d)
     setFormEditor(null)
     setDirect(null)
     setFormId('')
-    setWork({ key: Date.now(), docId: '', formId: null })
+    setWork({ key: Date.now(), docId: '', formId: d.formId ?? null })
     setMode('만들기')
   }
   const takeRef = useRef(takeStep)
@@ -598,9 +600,9 @@ export function useCommittee({ onGo }: Props) {
         <button className="btn btn-ghost" onClick={() => setEditing(null)}>
           취소
         </button>
-        <button className="btn btn-primary" onClick={() => void saveExample()}>
+        <BusyButton className="btn btn-primary" onRun={() => saveExample()}>
           저장
-        </button>
+        </BusyButton>
       </div>
     </div>
   )

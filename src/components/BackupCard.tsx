@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useConfirm } from '../lib/confirm'
 import { useToast } from '../lib/toast'
+import { refreshChats } from '../lib/chatStore'
 
 /**
  * 백업 — 날마다 자동 백업(최근 7일) · 직접 백업 · 이 때로 되돌리기 (3.8.0~)
@@ -27,7 +28,12 @@ export default function BackupCard({ folder, onRestored }: { folder: string; onR
   const [all, setAll] = useState(false)
   const [busy, setBusy] = useState(false)
 
-  const load = useCallback(async () => setList(await window.api.backup.list()), [])
+  const [chats, setChats] = useState<{ file: string; kind: string; at: number; count: number }[]>([])
+
+  const load = useCallback(async () => {
+    setList(await window.api.backup.list())
+    setChats(await window.api.chats.backups())
+  }, [])
   useEffect(() => {
     void load()
   }, [load])
@@ -54,6 +60,20 @@ export default function BackupCard({ folder, onRestored }: { folder: string; onR
     toast(r.message, r.ok ? 'ok' : 'err')
     if (r.ok) onRestored()
     else await load()
+  }
+
+  const restoreChats = async (e: { file: string; at: number; count: number }): Promise<void> => {
+    const ok = await ask({
+      title: `${when(e.at)} 백업에서 대화를 되살릴까요?`,
+      body: '이 백업에 있고 지금은 없는 대화만 목록에 다시 넣습니다. 지금 있는 대화는 바뀌지 않습니다.',
+      okText: '되살리기'
+    })
+    if (!ok) return
+    setBusy(true)
+    const r = await window.api.chats.restore(e.file)
+    setBusy(false)
+    toast(r.message, r.ok ? 'ok' : 'err')
+    if (r.ok) await refreshChats()
   }
 
   const daily = list.filter((x) => x.kind === '날마다')
@@ -91,6 +111,25 @@ export default function BackupCard({ folder, onRestored }: { folder: string; onR
             </li>
           ))}
         </ul>
+      )}
+      {chats.length > 0 && (
+        <>
+          <p className="small" style={{ margin: '14px 0 4px' }}>
+            <b>업무 도우미 대화 백업</b> <span className="muted">— 이 PC 의 백업 폴더에만 두고, 인수인계 파일에는 넣지 않습니다. 지운 대화도 백업에는 최근 7개까지 남습니다.</span>
+          </p>
+          <ul className="backup-list">
+            {chats.map((e) => (
+              <li key={e.file}>
+                <span className={`badge ${e.kind === '날마다' ? '' : 'badge-accent'}`}>{e.kind}</span>
+                <span className="backup-when">{when(e.at)}</span>
+                <span className="small muted">대화 {e.count}개</span>
+                <button className="btn btn-sm btn-ghost" onClick={() => void restoreChats(e)} disabled={busy}>
+                  없는 대화 되살리기
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </div>
   )

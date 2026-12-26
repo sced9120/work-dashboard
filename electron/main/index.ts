@@ -2,6 +2,7 @@ import {
   app,
   BrowserWindow,
   clipboard,
+  ClipboardItem,
   dialog,
   ipcMain,
   Menu,
@@ -14,6 +15,8 @@ import path from 'node:path'
 import os from 'node:os'
 import * as db from './db'
 import { installCrashHandlers, logDir, logError, logRendererError } from './errlog'
+import { joinParts } from '../../shared/bundle'
+import { addOriginals, bundleOf, bundleTexts, chatFiles, clearViews, copyOriginals, drop as dropOriginals, keepOriginal, originalPath, previewGianmun, previewOriginal, sweepOriginals, withAttachments } from './originals'
 import { DB_NAME, defaultDir, looksSynced, otherLock, releaseLock, resolveLocation, takeLock, writeLocation } from './datalocation'
 import { encryptionAvailable, loadLocalSettings, localForRenderer, saveLocalSettings } from './secrets'
 import { clearServiceAccount, pickServiceAccount } from './vertex'
@@ -35,11 +38,13 @@ import {
 } from './ai'
 import { subLogin, subStatus } from './subscription'
 import { isSubProvider } from '../../shared/subscription'
-import { answerToHwpx, fillSlots, gianmunToHwpx, kindOf, readLayout, textToHwpx } from './hwpdoc'
-import { extractRef, formatGianmun, type GianmunDraftRequest } from '../../shared/gianmun'
+import { buildGianmun } from './hwpxbuild'
+import { answerToHwpx, fillSlots, kindOf, readLayout, textToHwpx } from './hwpdoc'
+import { extractRef, formatGianmun, GIANMUN_BUDGET, type GianmunDraftRequest } from '../../shared/gianmun'
 import { exportFileName } from '../../shared/answerdoc'
 import { buildFromFrame, readFrame } from './hwpgen'
 import { helpCatalog, helpForChat, helpMatch, helpSearch, myHelpLine } from './helpdocs'
+import { campusAct, campusConnect, campusDisconnect, campusRefresh, campusState, campusSubmit, campusTraining, campusUnsubmit, startCampus } from './campus'
 import { clearGcalCache, exportIcs, gcalEvents, gcalTest } from './gcal'
 import type { PlanInput, RecordInput } from '../../shared/counsel'
 import { counselDelete, counselLoad, counselMetaSave, counselPlan, counselPlanCancel, counselSave } from './counsel'
@@ -58,7 +63,7 @@ import type { SeteukReviewRequest } from '../../shared/seteukReview'
 import type { SeteukMapRequest } from '../../shared/seteukMap'
 import { seteukXlsxApply, seteukXlsxExport, seteukXlsxPick, seteukXlsxPreview } from './seteukXlsx'
 import type { BatchOptions, BatchRequest, BatchRow } from '../../shared/batch'
-import { deleteChat, getChat, listChats, listPresets, renameChat, saveChat, savePresets } from './chats'
+import { backupChats, deleteChat, getChat, listChatBackups, listChats, listPresets, renameChat, restoreChats, saveChat, savePasted, savePresets, searchChats } from './chats'
 import type { ChatAttachment, ChatStreamReply, ChatStreamRequest } from '../../shared/chat'
 import { CHAT_IMAGE_TYPES, CHAT_MAX_FILE } from '../../shared/chat'
 import type { WorkStep } from '../../shared/steps'
@@ -100,7 +105,7 @@ import { downloadUpdate, installUpdate, wireAutoUpdate } from './autoupdate'
 import { applyLocalSettings, checkDeadlinesNow, setNotifyOpener, stopDeadlineWatch } from './notify'
 import fs from 'node:fs'
 import {
-  addDocSource as studioAddDoc,
+  addDocSources as studioAddDocs,
   addSources as studioAdd,
   dropDocSources as studioDropDocs,
   buildDoc as studioBuild,
@@ -340,9 +345,8 @@ function registerIpc(): void {
     return db.listFiles(Number(taskId))
   })
   ipcMain.handle('work:removeFile', (_e, id: number) => db.removeFile(Number(id)))
-  ipcMain.handle('work:openFile', async (_e, id: number) => {
-    const file = db.filePath(Number(id))
-    if (!file) return { ok: false, message: '파일이 있던 자리를 모릅니다. 전임자의 PC 에 있던 파일이면 파일을 따로 받아 다시 붙여 주세요.' }
+  const openAny = async (file: string, none: string): Promise<{ ok: boolean; message: string }> => {
+    if (!file) return { ok: false, message: none }
     if (!fs.existsSync(file)) return { ok: false, message: `파일을 찾을 수 없습니다. 옮겼거나 지운 것 같습니다: ${file}` }
     // 문서 · 그림만 바로 열고, 실행될 수 있는 파일은 폴더에서 보여 주기만 한다
     if (!/\.(hwpx?|hwtx?|pdf|docx?|xlsx?|xlsm|pptx?|csv|txt|md|rtf|odt|ods|zip|jpe?g|png|gif|bmp|webp|tiff?)$/i.test(file)) {
@@ -351,6 +355,10 @@ function registerIpc(): void {
     }
     const err = await shell.openPath(file)
     return { ok: !err, message: err }
+  }
+  ipcMain.handle('work:openFile', async (_e, id: number) => {
+    const file = db.filePath(Number(id))
+    return openAny(file, '파일이 있던 자리를 모릅니다. 전임자의 PC 에 있던 파일이면 파일을 따로 받아 다시 붙여 주세요.')
   })
   ipcMain.handle('bundles:load', () => db.loadBundles())
   ipcMain.handle('bundles:pin', (_e, ids: number[], name: string) => db.pinTasks(ids.map(Number), String(name ?? '')))
@@ -362,7 +370,54 @@ function registerIpc(): void {
   ipcMain.handle('docs:list', () => db.listDocs())
   ipcMain.handle('docs:get', (_e, id: number) => db.getDoc(id))
   ipcMain.handle('docs:add', (_e, d: DocInput) => db.addDoc(d))
-  ipcMain.handle('docs:delete', (_e, id: number) => db.deleteDoc(id))
+  ipcMain.handle('docs:delete', (_e, id: number) => {
+    db.deleteDoc(id)
+    dropOriginals(db.dropOrphanFiles())
+  })
+  /* 원본 파일 · 본문과 첨부 묶음 (3.9.11~) */
+  ipcMain.handle('origin:keep', (_e, headId: number, files: { path: string; docId: number }[]) => {
+    const failed: string[] = []
+    for (const f of (Array.isArray(files) ? files : []).slice(0, 60)) {
+      const full = path.resolve(String(f?.path ?? ''))
+      if (!pickedPaths.has(full) || !db.getDoc(Number(headId))) continue
+      const r = keepOriginal(Number(headId), Number(f.docId) || 0, full)
+      if (!r.ok) failed.push(r.message)
+    }
+    return failed
+  })
+  ipcMain.handle('origin:bundle', (_e, docId: number) => bundleOf(Number(docId)))
+  ipcMain.handle('origin:pick', async (_e, docId: number) => {
+    if (!mainWindow) return { added: 0, errors: [] }
+    const res = await dialog.showOpenDialog(mainWindow, { title: '이 공문의 원본 · 첨부 파일 고르기', properties: ['openFile', 'multiSelections'] })
+    return res.canceled ? { added: 0, errors: [] } : addOriginals(Number(docId), res.filePaths)
+  })
+  ipcMain.handle('origin:open', (_e, fileId: number) => openAny(originalPath(Number(fileId)), '이 PC 에 원본 파일이 없습니다. [원본 파일 넣기]로 다시 넣어 주세요.'))
+  ipcMain.handle('origin:remove', (_e, fileId: number) => dropOriginals(db.removeDocFile(Number(fileId))))
+  ipcMain.handle('origin:preview', (_e, fileId: number) => previewOriginal(Number(fileId)))
+  ipcMain.handle('origin:chatFiles', (_e, docId: number, names?: string[]) => {
+    const r = chatFiles(Number(docId), Array.isArray(names) ? names.map(String) : undefined)
+    // 우리가 보관한 사본만 — 도우미가 다시 읽고, 한글 파일은 양식으로 쓸 수 있게
+    for (const a of r.attachments) if (a.path) pickedPaths.add(path.resolve(a.path))
+    return r
+  })
+  /** 첨부로 온 한글 서식을 학교 한글 양식에 넣고 그 번호를. 같은 것이 있으면 그것을 */
+  ipcMain.handle('origin:toForm', async (_e, fileId: number) => {
+    const file = originalPath(Number(fileId))
+    const name = db.docFile(Number(fileId))?.name ?? ''
+    if (!file) return { id: 0, message: '이 PC 에 원본 파일이 없습니다.' }
+    try {
+      const data = new Uint8Array(fs.readFileSync(file))
+      const had = db.listHwpForms().find((f) => f.filename === name && db.getHwpFormData(f.id)?.length === data.length)
+      if (had) return { id: had.id, message: '' }
+      const kind = kindOf(data)
+      if (!kind) throw new Error('한글 파일이 아닙니다.')
+      const layout = await readLayout(data)
+      if (!layout.ok) throw new Error(layout.error || '읽지 못했습니다.')
+      return { id: db.addHwpForm(name.replace(/\.(hwpx?)$/i, ''), name, kind, data), message: '' }
+    } catch (e) {
+      return { id: 0, message: `${name}: ${e instanceof Error ? e.message : String(e)}` }
+    }
+  })
   ipcMain.handle('docs:count', () => db.docCount())
   ipcMain.handle('docs:addMany', (_e, list: DocInput[]) =>
     db.batched(() => list.map((d) => db.addDoc(d)))
@@ -408,6 +463,16 @@ function registerIpc(): void {
   ipcMain.handle('gcal:export', (_e, args: { from: string; to: string; deadlines: boolean; memo: boolean; steps?: boolean }) =>
     exportIcs(mainWindow, { from: dayArg(args?.from), to: dayArg(args?.to), deadlines: !!args?.deadlines, memo: !!args?.memo, steps: !!args?.steps })
   )
+
+  /* ---------- 학교 서버 (캠퍼스뷰) ---------- */
+  ipcMain.handle('campus:state', () => campusState())
+  ipcMain.handle('campus:refresh', () => campusRefresh())
+  ipcMain.handle('campus:connect', (_e, text: unknown) => campusConnect(typeof text === 'string' ? text.slice(0, 500) : ''))
+  ipcMain.handle('campus:disconnect', () => campusDisconnect())
+  ipcMain.handle('campus:act', (_e, action: string, body: unknown) => campusAct(action, body))
+  ipcMain.handle('campus:training', () => campusTraining())
+  ipcMain.handle('campus:submit', (_e, id: string, courses: string[]) => campusSubmit(mainWindow, id, Array.isArray(courses) ? courses : []))
+  ipcMain.handle('campus:unsubmit', (_e, fileId: string) => campusUnsubmit(fileId))
 
   /* ---------- 도구 모음 · 받은 테마 (저장소의 remote/catalog.json) ---------- */
   ipcMain.handle('catalog:get', (_e, force?: boolean) => getCatalog(force === true))
@@ -865,13 +930,17 @@ function registerIpc(): void {
     if (!doc) return { ok: false, text: '', error: '보관된 공문을 찾을 수 없습니다.' }
     const found = extractRef(doc.content)
     const ref = { ...found, ...Object.fromEntries(Object.entries(args.ref ?? {}).filter(([, v]) => typeof v === 'string')) }
+    // 첨부까지 근거로 — 화면에서 고른 것만 (with 를 안 주면 본문만)
+    const b = Array.isArray(args.with) && args.with.length ? bundleOf(doc.id) : null
+    const content = b ? joinParts(bundleTexts(b, args.with!.map(String)), GIANMUN_BUDGET) : doc.content
     const r = await draftGianmun(
       loadLocalSettings(),
       (args.model as ModelChoice | null | undefined) ?? undefined,
-      doc.content,
+      content,
       String(args.kind ?? ''),
       ref,
-      String(args.extra ?? '')
+      String(args.extra ?? ''),
+      String(args.prev ?? '')
     )
     return { ok: r.ok, text: r.text, sentToAi: r.sentToAi, error: r.error }
   })
@@ -881,7 +950,7 @@ function registerIpc(): void {
     try {
       const text = formatGianmun(String(args?.text ?? ''))
       if (!text.trim()) return { ok: false, message: '저장할 글이 없습니다.' }
-      const data = await gianmunToHwpx(text)
+      const data = buildGianmun(text)
       const target = await saveAs('기안문을 한글 문서로 저장', exportFileName(String(args?.name ?? ''), '기안문'), 'hwpx', '한글 표준 문서')
       if (!target) return { ok: false, message: '저장을 취소했습니다.' }
       writeOut(target, data)
@@ -890,6 +959,9 @@ function registerIpc(): void {
       return { ok: false, message: e instanceof Error ? e.message : String(e) }
     }
   })
+
+  /** 한글로 짠 모양 그대로 보기 */
+  ipcMain.handle('gianmun:preview', (_e, text: string) => previewGianmun(formatGianmun(String(text ?? ''))))
 
   // 방금 저장한 파일을 한글·PowerPoint 로 연다
   ipcMain.handle('files:openSaved', async (_e, target: string) => {
@@ -984,9 +1056,17 @@ function registerIpc(): void {
     return studioAdd(res.filePaths, Boolean(asForm))
   })
   // 업무의 [문서 만들기] — 그 업무에 붙은 보관 공문을 근거 자료로 (0 이면 앞서 넣은 것을 뺀다)
-  ipcMain.handle('studio:addDoc', (_e, docId: number) => {
-    const d = Number(docId) ? db.getDoc(Number(docId)) : null
-    if (d) studioAddDoc(d.id, d.filename, d.content)
+  ipcMain.handle('studio:addDoc', (_e, docId: number, names?: string[]) => {
+    const b = Number(docId) ? bundleOf(Number(docId)) : null
+    // 본문과 함께 고른 첨부도 근거로 (3.9.11~). 이름은 작업실이 보낼 때 가명으로 가린다
+    const texts = b ? bundleTexts(b, Array.isArray(names) ? names.map(String) : undefined, true) : []
+    if (b)
+      studioAddDocs(
+        texts.map((t) => {
+          const p = b.parts.find((x) => x.name === t.name)!
+          return { id: p.docId || `f${p.fileId}`, name: p.name, text: t.text, file: !t.text.trim() && p.ext === 'pdf' && p.fileId ? originalPath(p.fileId) : '' }
+        })
+      )
     else studioDropDocs()
     return studioList()
   })
@@ -1041,7 +1121,11 @@ function registerIpc(): void {
   ipcMain.handle('years:setDocs', (_e, ids: number[], year: number) => db.setDocYear(ids, year))
   ipcMain.handle('years:setTasks', (_e, ids: number[], year: number) => db.setTaskYear(ids, year))
   ipcMain.handle('years:auto', () => db.autoAssignYears())
-  ipcMain.handle('years:cleanup', (_e, plan: CleanupPlan) => db.cleanupYear(plan))
+  ipcMain.handle('years:cleanup', (_e, plan: CleanupPlan) => {
+    const r = db.cleanupYear(plan)
+    dropOriginals(db.dropOrphanFiles())
+    return r
+  })
 
   /* ---------- 인수인계 브리핑 ---------- */
   ipcMain.handle('briefing:build', (_e, args: { year: number; from: string; to: string }) =>
@@ -1204,17 +1288,22 @@ function registerIpc(): void {
         attachments: (t.attachments ?? []).map((a) => (a.path && !pickedPaths.has(path.resolve(a.path)) ? { ...a, path: '' } : a))
       }))
       const lastUser = [...history].reverse().find((t) => t.role === 'user')
-      const q = lastUser?.content ?? ''
+      const q = typeof req.query === 'string' && req.query ? req.query : (lastUser?.content ?? '')
       // 과정 줄 — 지금 하는 일을 화면에 알린다 (3.8.6~)
       const step = (s: WorkStep): void => send('ai:chatStep', { reqId, ...s })
-      let sources: { label: string; text: string; room?: number }[] = []
+      let sources: { label: string; text: string; room?: number; open?: boolean }[] = []
+      let origins: db.ChatFound[] = []
       let helps: ReturnType<typeof helpForChat> = []
       let forms: string[] = []
       if (req.mode !== 'free') {
         // 가장 최근 질문을 근거로 관련 자료를 골라 함께 넘긴다
         step({ id: 'search', label: '보관한 공문 · 업무 · 일지에서 찾는 중', state: 'run' })
-        const found = q ? db.retrieveForChat(q) : []
-        step({ id: 'search', label: '보관한 공문 · 업무 · 일지에서 찾음', state: found.length ? 'done' : 'skip', detail: found.length ? `${found.length}건` : '맞는 자료 없음' })
+        // 되묻는 말("그거 기한은?")이면 앞 질문에서 찾던 자료를 이어 싣는다 (3.9.11~)
+        const asked = history.filter((t) => t.role === 'user').map((t) => String(t.content ?? ''))
+        const got = q ? db.retrieveForChat(q, asked.slice(0, Math.max(0, asked.lastIndexOf(q)))) : { found: [], carried: 0 }
+        const found = withAttachments(got.found)
+        origins = found.filter((f) => f.docId)
+        step({ id: 'search', label: '보관한 공문 · 업무 · 일지에서 찾음', state: found.length ? 'done' : 'skip', detail: found.length ? `${found.length}건${got.carried ? ' · 앞 질문의 자료를 이어 봄' : ''}` : '맞는 자료 없음' })
         // 할 일 · 기한을 물으면 다가오는 업무 단계도 (3.9.8~). 학생 이름이 섞이는 절차 기한은 싣지 않는다
         const due = q && asksDue(q) ? dueForChat(today) : null
         if (due) step({ id: 'due', label: '업무 단계 · 마감 확인함', state: 'done', detail: due.detail })
@@ -1225,7 +1314,7 @@ function registerIpc(): void {
         // 이 학교의 급식 · 학사일정 · 내 시간표 — 질문에 맞을 때만
         const school = q ? await schoolContext(q, today).catch(() => []) : []
         if (school.length) step({ id: 'school', label: '학교 급식 · 학사일정 · 시간표 확인함', state: 'done', detail: school.map((s) => s.label).join(' · ').slice(0, 80) })
-        sources = [...school, ...(due ? [due.source] : []), ...found, ...helps.map((h) => ({ label: h.label, text: h.text, room: 2500 }))]
+        sources = [...school.map((s) => ({ ...s, open: true })), ...(due ? [due.source] : []), ...found, ...helps.map((h) => ({ label: h.label, text: h.text, room: 2500, open: true }))]
         // 도우미가 "이 양식에 맞춰" 부탁을 받을 수 있게 쓸 수 있는 양식 이름을 알려 준다
         forms = [...db.listHwpForms().map((f) => f.name), ...(req.formFiles ?? []).map((n) => `${n} (이 대화에 올린 파일)`)]
       }
@@ -1245,7 +1334,9 @@ function registerIpc(): void {
       )
       // 실제로 실린 도움자료만 버튼으로 내준다
       const links = helps.filter((h) => res.sources.includes(h.label)).map((h) => ({ title: h.title, url: h.url }))
-      return links.length ? { ...res, links } : res
+      // 근거로 실은 공문 — 답에서 원본과 첨부를 바로 연다 (3.9.11~)
+      const docs = origins.filter((o) => res.sources.includes(o.label)).map((o) => ({ id: o.docId!, label: o.label }))
+      return { ...res, ...(links.length ? { links } : {}), ...(docs.length ? { docs } : {}) }
     } finally {
       clearTimeout(timer)
       chatRuns.delete(reqId)
@@ -1318,7 +1409,24 @@ function registerIpc(): void {
     return { attachments, errors }
   })
 
+  /** 붙여 넣은 화면 캡처 — 파일이 없으니 대화 폴더에 적어 두고 올린다 (3.9.11~) */
+  ipcMain.handle('chat:paste', (_e, mime: string, data: Uint8Array) => {
+    const r = savePasted(String(mime), data)
+    if (r.attachment?.path) pickedPaths.add(path.resolve(r.attachment.path))
+    return r
+  })
+
   ipcMain.handle('chats:list', () => listChats())
+  ipcMain.handle('chats:search', (_e, q: string) => searchChats(String(q ?? '')))
+  ipcMain.handle('chats:backups', () => listChatBackups())
+  ipcMain.handle('chats:restore', (_e, name: string) => {
+    try {
+      return restoreChats(String(name ?? ''))
+    } catch (e) {
+      logError('대화 되살리기', e)
+      return { ok: false, message: '대화 백업을 열지 못했습니다. 다른 날짜를 골라 주세요.' }
+    }
+  })
   ipcMain.handle('chats:get', (_e, id: string) => {
     const r = getChat(String(id))
     // 다시 연 대화의 파일도 이어서 보낼 수 있게 (그 대화에서 사람이 올린 것)
@@ -1489,9 +1597,10 @@ function registerIpc(): void {
     } else {
       db.writeCopyTo(there)
     }
+    const all = copyOriginals(target)
     writeLocation(target)
     setTimeout(relaunchForData, 300)
-    return { ok: true, message: '자료 폴더를 바꿨습니다. 오르빗을 다시 시작합니다.' }
+    return { ok: true, message: `자료 폴더를 바꿨습니다.${all ? '' : ' 공문 원본 파일 가운데 옮기지 못한 것이 있습니다(이 PC 에는 그대로 있습니다).'} 오르빗을 다시 시작합니다.` }
   })
   ipcMain.handle('data:resetLocation', async () => {
     if (!mainWindow) return { ok: false, message: '창을 찾을 수 없습니다.' }
@@ -1511,6 +1620,7 @@ function registerIpc(): void {
     if (r.response === 0) {
       if (fs.existsSync(local)) db.backupFile(local, '되돌리기전_이PC')
       db.writeCopyTo(local)
+      copyOriginals(defaultDir())
     }
     writeLocation('')
     setTimeout(relaunchForData, 300)
@@ -1521,6 +1631,7 @@ function registerIpc(): void {
   ipcMain.handle('backup:now', () => {
     try {
       const file = db.backupNow()
+      backupChats('직접')
       return { ok: true, message: `지금 상태를 백업했습니다: ${path.basename(file)}` }
     } catch (e) {
       return { ok: false, message: `백업하지 못했습니다. (${e instanceof Error ? e.message : e})` }
@@ -1604,6 +1715,7 @@ function registerIpc(): void {
     })
     if (confirm.response !== 0) return { ok: false, message: '취소했습니다.' }
     db.clearAll()
+    dropOriginals(db.dropOrphanFiles())
     return { ok: true, message: '모두 지웠습니다.' }
   })
 
@@ -1631,6 +1743,10 @@ function registerIpc(): void {
   // file:// 로 띄운 창에서는 navigator.clipboard 가 막히므로 메인에서 처리한다.
   // Electron 44 부터 clipboard 는 Promise 를 돌려준다(W3C navigator.clipboard 와 같은 모양)
   ipcMain.handle('clipboard:read', async () => String((await clipboard.readText()) ?? '').slice(0, 20000))
+  /** 서식이 있는 글(HTML)과 그냥 글을 함께 — 한글은 서식을, 업무관리시스템 칸은 글을 가져간다 */
+  ipcMain.handle('clipboard:writeRich', async (_e, html: string, text: string) => {
+    await clipboard.write([new ClipboardItem({ 'text/html': String(html ?? ''), 'text/plain': String(text ?? '') })])
+  })
   ipcMain.handle('clipboard:write', async (_e, text: string) => {
     await clipboard.writeText(String(text ?? ''))
   })
@@ -1682,6 +1798,7 @@ app.whenReady().then(async () => {
   }
 
   registerIpc()
+  sweepOriginals()
   wireAutoUpdate(() => mainWindow)
   createWindow()
 
@@ -1693,6 +1810,7 @@ app.whenReady().then(async () => {
     send('notify:open', t)
   })
   applyLocalSettings()
+  startCampus((s) => send('campus:changed', s))
   startRelayWatch()
 
   // 날마다 자동 백업 — 켤 때 한 번, 켜 둔 채 날이 바뀌어도 되게 3시간마다 (오늘 것이 있으면 그냥 넘어간다)
@@ -1701,6 +1819,11 @@ app.whenReady().then(async () => {
       db.dailyBackup()
     } catch (e) {
       logError('날마다 백업', e)
+    }
+    try {
+      backupChats('날마다')
+    } catch (e) {
+      logError('대화 백업', e)
     }
   }
   setTimeout(backupTick, 15_000).unref?.()
@@ -1728,6 +1851,7 @@ app.on('before-quit', () => {
   cancelConvert()
   clearPdfEdit()
   cleanupStudio()
+  clearViews()
 })
 
 // before-quit 을 거치지 않고 끝나는 경우(트레이 · OS 종료)도 저장한다

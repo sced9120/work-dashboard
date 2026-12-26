@@ -1,4 +1,5 @@
 import type { PageId } from '../App'
+import FlowAsk from '../components/FlowAsk'
 import Icon from '../components/Icon'
 import { makeGroups } from '../lib/makeMenu'
 import { useNavPrefs } from '../lib/nav'
@@ -18,6 +19,10 @@ export default function MakeHub({ onGo }: { onGo: (p: PageId) => void }): JSX.El
         <h1>만들기</h1>
         <p className="muted">무엇을 하시겠어요? 열어 둔 작업은 아래 탭에 남아 있어, 다른 화면에 다녀와도 이어서 할 수 있습니다.</p>
       </div>
+      <section className="card make-hub-group">
+        <div className="ns-pop-title">워크플로우</div>
+        <FlowAsk onGo={onGo} />
+      </section>
       {makeGroups(navp).map((g) => (
           <section key={g.title} className="card make-hub-group">
             <div className="ns-pop-title">{g.title}</div>

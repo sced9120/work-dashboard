@@ -1,4 +1,5 @@
 import { app } from 'electron'
+import { pickSources, type Hay } from '../../shared/kosearch'
 import fs from 'node:fs'
 import path from 'node:path'
 import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js'
@@ -55,6 +56,10 @@ const SCHEMA = [
      id INTEGER PRIMARY KEY AUTOINCREMENT,
      filename TEXT, doc_kind TEXT, doc_date TEXT,
      added_at TEXT, content TEXT, school_year INTEGER DEFAULT 0)`,
+  // 올린 원본 파일의 사본이 어디 있는지 (3.9.11~, originals.ts). 글을 못 읽은 첨부는 doc_id 가 0 이다.
+  `CREATE TABLE IF NOT EXISTS doc_files (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     head_id INTEGER, doc_id INTEGER DEFAULT 0, name TEXT, stored TEXT, size INTEGER DEFAULT 0, added_at TEXT)`,
   // 문서를 만들 때 본보기로 삼는 예시. 내용이 아니라 '형식'을 담아 두는 곳이다.
   // kind 에는 문서 서식의 id 가 들어간다 (shared/docforms.ts).
   `CREATE TABLE IF NOT EXISTS templates (
@@ -541,6 +546,55 @@ export function deleteDoc(id: number): void {
   edit(work.purge)
 }
 
+/* ---------- 원본 파일 (3.9.11~) ---------- */
+
+export interface DocFile {
+  id: number
+  /** 어느 공문(본문)의 것인지 */
+  head_id: number
+  /** 이 파일에서 읽은 글. 못 읽었으면 0 */
+  doc_id: number
+  name: string
+  /** originals/ 아래의 자리. 인수인계로 받은 자료면 비어 있다 */
+  stored: string
+  size: number
+}
+
+const DOC_FILE = 'SELECT id, head_id, doc_id, name, stored, size FROM doc_files'
+/** heads 가 비어 있으면 모두 */
+export function docFiles(heads: number[]): DocFile[] {
+  const all = rows<DocFile>(`${DOC_FILE} ORDER BY id`)
+  return heads.length ? all.filter((f) => heads.includes(f.head_id)) : all
+}
+export const docFile = (id: number): DocFile | null => rows<DocFile>(`${DOC_FILE} WHERE id=?`, [id])[0] ?? null
+export const addDocFile = (f: Omit<DocFile, 'id'>): number =>
+  insert('INSERT INTO doc_files (head_id, doc_id, name, stored, size, added_at) VALUES (?,?,?,?,?,?)', [f.head_id, f.doc_id, f.name, f.stored, f.size, today()])
+export const linkDocFile = (id: number, docId: number): void => run('UPDATE doc_files SET doc_id=? WHERE id=?', [docId, id])
+/** 줄을 지우고 치울 파일의 자리를 돌려준다 */
+export function removeDocFile(id: number): string[] {
+  const f = docFile(id)
+  run('DELETE FROM doc_files WHERE id=?', [id])
+  return f?.stored ? [f.stored] : []
+}
+/** 공문이 지워진 원본의 줄을 지우고, 치울 파일의 자리를 돌려준다. 본문만 지워진 첨부는 남긴다 */
+export function dropOrphanFiles(): string[] {
+  const alive = new Set(rows<{ id: number }>('SELECT id FROM documents').map((d) => d.id))
+  const gone: string[] = []
+  batched(() => {
+    for (const f of docFiles([])) {
+      if (f.doc_id ? alive.has(f.doc_id) : alive.has(f.head_id)) {
+        if (!alive.has(f.head_id)) run('UPDATE doc_files SET head_id=? WHERE id=?', [f.doc_id, f.id])
+      } else gone.push(...removeDocFile(f.id))
+    }
+  })
+  return gone
+}
+/** 이 공문들로 만든 업무에 붙은 자료 */
+export function filesByDocTask(ids: number[]): { kind: string; ref_id: number; name: string; path: string }[] {
+  if (!ids.length) return []
+  return rows(`SELECT f.kind, f.ref_id, f.name, f.path FROM task_files f JOIN tasks t ON t.id = f.task_id WHERE t.document_id IN (${ids.map(() => '?').join(',')})`, ids)
+}
+
 export function docCount(): number {
   const res = need().exec('SELECT COUNT(*) FROM documents')
   return res.length ? Number(res[0].values[0][0]) : 0
@@ -1007,94 +1061,49 @@ export function searchAll(query: string, limit = 60): SearchHit[] {
   return hits.sort((a, b) => b.score - a.score).slice(0, limit)
 }
 
-/** 도우미가 질문과 관련 있는 자료를 고를 때 걸러 낼 흔한 낱말·조사 */
-const CHAT_STOPWORDS = new Set([
-  '그리고',
-  '그런데',
-  '하지만',
-  '어떻게',
-  '무엇',
-  '뭐야',
-  '뭔가',
-  '알려줘',
-  '알려',
-  '해줘',
-  '있나',
-  '있어',
-  '관련',
-  '대해',
-  '대한',
-  '경우',
-  '어떤',
-  '이거',
-  '저거',
-  '그거'
-])
-
 /**
  * 업무 도우미용 근거 찾기.
- * 통합 검색과 달리 낱말을 "모두" 포함할 필요는 없다(OR). 자연스러운 질문에서
+ * 통합 검색과 달리 낱말을 "모두" 포함할 필요는 없다(OR, shared/kosearch). 자연스러운 질문에서
  * 관련 있어 보이는 공문·업무·일지를 점수 순으로 골라, 본문째로 돌려준다.
  */
-export function retrieveForChat(query: string, limit = 6): { label: string; text: string }[] {
-  const terms = query
-    .toLowerCase()
-    .replace(/[?!.,·…"'`()[\]{}<>]/g, ' ')
-    .split(/\s+/)
-    .map((t) => t.trim())
-    .filter((t) => t.length >= 2 && !CHAT_STOPWORDS.has(t))
-  if (!terms.length) return []
+export interface ChatFound {
+  label: string
+  text: string
+  /** 보관한 공문이면 그 번호 */
+  docId?: number
+}
 
-  type Scored = { label: string; text: string; score: number }
-  const scored: Scored[] = []
+export function retrieveForChat(query: string, prior: string[] = [], limit = 6): { found: ChatFound[]; carried: number } {
+  const items: { hay: Hay; get: () => ChatFound }[] = []
 
   const steps = work.stepsByTask(need())
   for (const t of listTasks()) {
     const title = t.title ?? ''
-    // 단계가 있으면 절차 글 대신 단계(날짜 · 마침 · 서식)를 싣는다
-    const flow = steps.get(t.id)?.map(stepForAi).join('\n') ?? t.workflow ?? ''
-    const text = `${title}\n업무번호: ${t.id}\n시기: ${t.task_date_display ?? ''}${t.is_completed === 1 ? ' (완료한 업무)' : ''}\n${flow}\n${t.key_points ?? ''}\n${t.draft_full ?? ''}`
-    // 찾는 것은 담당자가 적은 글에서만 — 프로그램이 붙인 말(업무번호 · 이번 기한 …)에 걸려 엉뚱한 업무가 실리지 않게
-    const hay = `${title}\n${t.task_date_display ?? ''}\n${t.draft_full ?? ''}\n${t.key_points ?? ''}\n${t.workflow ?? ''}`.toLowerCase()
-    const score = terms.reduce(
-      (s, term) => s + countOf(hay, term) + countOf(title.toLowerCase(), term) * 4,
-      0
-    )
-    if (score > 0) {
-      scored.push({ label: `업무: ${title || '(제목 없음)'} (${t.task_date_display || '수시'})`, text, score })
-    }
+    items.push({
+      // 찾는 것은 담당자가 적은 글에서만 — 프로그램이 붙인 말(업무번호 · 이번 기한 …)에 걸려 엉뚱한 업무가 실리지 않게
+      hay: { name: title, body: `${t.task_date_display ?? ''}\n${t.draft_full ?? ''}\n${t.key_points ?? ''}\n${t.workflow ?? ''}` },
+      get: () => {
+        // 단계가 있으면 절차 글 대신 단계(날짜 · 마침 · 서식)를 싣는다
+        const flow = steps.get(t.id)?.map(stepForAi).join('\n') ?? t.workflow ?? ''
+        return {
+          label: `업무: ${title || '(제목 없음)'} (${t.task_date_display || '수시'})`,
+          text: `${title}\n업무번호: ${t.id}\n시기: ${t.task_date_display ?? ''}${t.is_completed === 1 ? ' (완료한 업무)' : ''}\n${flow}\n${t.key_points ?? ''}\n${t.draft_full ?? ''}`
+        }
+      }
+    })
   }
-
-  const docs = rows<{ filename: string; doc_kind: string; doc_date: string; content: string }>(
-    'SELECT filename, doc_kind, doc_date, content FROM documents'
-  )
-  for (const d of docs) {
+  for (const d of rows<{ id: number; filename: string; doc_date: string; content: string }>('SELECT id, filename, doc_date, content FROM documents')) {
     const name = d.filename ?? ''
     const content = d.content ?? ''
-    const hay = `${name}\n${content}`.toLowerCase()
-    const score = terms.reduce(
-      (s, term) => s + countOf(hay, term) + countOf(name.toLowerCase(), term) * 4,
-      0
-    )
-    if (score > 0) {
-      const when = d.doc_date ? ` (${d.doc_date} 접수)` : ''
-      scored.push({ label: `공문: ${name}${when}`, text: `${name}\n${content}`, score })
-    }
+    items.push({ hay: { name, body: content }, get: () => ({ label: `공문: ${name}${d.doc_date ? ` (${d.doc_date} 접수)` : ''}`, text: `${name}\n${content}`, docId: d.id }) })
   }
-
   for (const j of listJournal()) {
     const content = j.content ?? ''
-    const hay = content.toLowerCase()
-    const score = terms.reduce((s, term) => s + countOf(hay, term), 0)
-    if (score > 0) {
-      scored.push({ label: `업무 일지 (${j.entry_date})`, text: content, score })
-    }
+    items.push({ hay: { name: '', body: content }, get: () => ({ label: `업무 일지 (${j.entry_date})`, text: content }) })
   }
 
-  return scored
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit)
-    .map(({ label, text }) => ({ label, text }))
+  const { picks, carried } = pickSources(items.map((x) => x.hay), query, prior, limit)
+  return { found: picks.map((i) => items[i].get()), carried }
 }
 
 /* ---------- 학년도 ---------- */
@@ -1262,6 +1271,8 @@ export async function exportTo(targetPath: string, includePersonal = false): Pro
   copy.run("DELETE FROM settings WHERE substr(key, 1, 7) = 'seteuk_'")
   // 상담 기록(counsel_<학년도> · counsel_meta)도 학생 개인정보라 넘기지 않는다. 이 PC 의 백업에는 DB 통째라 들어 있다.
   copy.run("DELETE FROM settings WHERE substr(key, 1, 8) = 'counsel_'")
+  // 원본 파일은 이 PC 에만 있다 — 이름만 넘긴다
+  copy.run("UPDATE doc_files SET stored=''")
   work.markHandover(copy)
   // 지운 줄은 파일의 빈 쪽에 글자가 그대로 남는다. 다시 짜서 지운 것이 파일에 남지 않게 한다.
   copy.run('VACUUM')

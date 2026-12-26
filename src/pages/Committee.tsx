@@ -2,6 +2,7 @@
  * 학교 문서 만들기 — 화면 틀. 상태 · 동작은 committee/core.tsx 의 useCommittee, 화면 조각은 committee/*.tsx
  * 3.8.6~ AI 문서 작업실과 합쳤다: 문서를 고르면 작업 화면(committee/CommitteeWorkspace.tsx)이 열린다.
  */
+import { openBundle } from '../lib/originals'
 import { openTask } from '../lib/dueSteps'
 import { useCommittee } from './committee/core'
 import CommitteePick from './committee/CommitteePick'
@@ -54,11 +55,24 @@ export default function Committee(props: Props): JSX.Element {
       {mode === '만들기' && link && (
         <div className="note note-info moved-note" style={{ marginBottom: 14 }}>
           <span>
-            「{link.taskTitle}」 업무의 <b>{link.stepTitle}</b> 단계에서 만드는 문서입니다. 저장하면 그 업무의 자료로 붙습니다.
+            {!link.taskId ? (
+              <>「{link.taskTitle}」 공문과 첨부를 근거로 만드는 문서입니다.</>
+            ) : (
+              <>
+                「{link.taskTitle}」 업무{link.stepTitle ? <>의 <b>{link.stepTitle}</b> 단계</> : ''}에서 만드는 문서입니다. 저장하면 그 업무의 자료로 붙습니다.
+              </>
+            )}
           </span>
-          <button className="btn btn-sm" onClick={() => openTask(onGo, link.taskId)}>
-            업무로 돌아가기
-          </button>
+          {link.docId > 0 && (
+            <button className="btn btn-sm" onClick={() => openBundle({ docId: link.docId, ...(link.taskId ? { task: { id: link.taskId, title: link.taskTitle, stepId: link.stepId, stepTitle: link.stepTitle } } : {}) })}>
+              원본 · 첨부 보기
+            </button>
+          )}
+          {link.taskId > 0 && (
+            <button className="btn btn-sm" onClick={() => openTask(onGo, link.taskId)}>
+              업무로 돌아가기
+            </button>
+          )}
           <button className="btn btn-sm btn-ghost" title="이 업무와 상관없는 문서를 만들 때" onClick={() => void unlink()}>
             잇지 않기
           </button>

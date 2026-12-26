@@ -35,12 +35,12 @@ g.__feedback = 'https://example.com/form'
 
 // 1. 처음 — 화면 · 테마
 let h = render()
-ok(navLabels(h).join('|') === '화면 · 테마|메뉴 · 바로가기|담당 업무|나이스 연결|AI 연결|알림 · 자동 실행|의견 보내기', '옆 메뉴 일곱 묶음 · 차례', navLabels(h).join('|'))
+ok(navLabels(h).join('|') === '화면 · 테마|메뉴 · 바로가기|담당 업무|나이스 연결|학교 서버|AI 연결|알림 · 자동 실행|의견 보내기', '옆 메뉴 여덟 묶음 · 차례', navLabels(h).join('|'))
 ok(current(h) === '화면 · 테마', '처음에는 화면 · 테마', current(h))
 ok((h.match(/aria-current="page"/g) ?? []).length === 1, '고른 단추는 하나')
 let open = openPanels(h)
 ok(open.length === 1 && open[0].includes('[ShellSettings]') && open[0].includes('[ThemeSettings]'), '화면 구성 · 테마 카드만 보인다', open.join(' / '))
-ok((h.match(/class="set-panel"/g) ?? []).length === 7, '일곱 묶음 모두 그려 두고(입력 중인 칸 유지) 나머지는 숨긴다')
+ok((h.match(/class="set-panel"/g) ?? []).length === 8, '여덟 묶음 모두 그려 두고(입력 중인 칸 유지) 나머지는 숨긴다')
 ok(h.indexOf('class="set-nav"') < h.indexOf('class="set-body"'), '메뉴가 글 앞(키보드 · 화면 읽기 순서), 오른쪽 자리는 CSS 가 정한다')
 
 // 2. 다른 화면에서 맡긴 묶음

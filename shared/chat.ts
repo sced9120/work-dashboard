@@ -37,6 +37,8 @@ export interface ChatMsgBase {
   /** 답을 멈춰서 중간까지만 받았으면 */
   stopped?: boolean
   error?: boolean
+  /** 대화가 길어 이 답에는 빼고 보낸 앞 마디 수 */
+  dropped?: number
   /** 자동 모델이 고른 모델 안내 (예: "자동 → gpt-6-luna · 쉬운 질문") */
   routed?: string
 }
@@ -80,6 +82,8 @@ export interface ChatStreamRequest {
   jobTitle: string
   instruction: string
   history: ChatSendTurn[]
+  /** 자료를 찾을 말. 없으면 마지막 질문 — 고쳐 달라고 다시 물을 때 처음 질문으로 찾는다 */
+  query?: string
   /** 이 대화에 올린 한글 파일 이름 (업무 도우미가 양식으로 쓸 수 있다) */
   formFiles?: string[]
   model?: { provider: 'openai' | 'gemini' | 'claude' | 'exaone'; model: string }
@@ -90,9 +94,13 @@ export interface ChatStreamReply {
   answer: string
   sources: string[]
   links?: { title: string; url: string }[]
+  /** 근거로 실은 보관 공문 — 원본과 첨부를 바로 열 수 있게 */
+  docs?: { id: number; label: string }[]
   /** 멈추기로 중간에 끊었으면 */
   stopped?: boolean
   error?: string
+  /** 대화가 길어 빼고 보낸 앞 마디 수 */
+  dropped?: number
   /** 자동 모델(GPT 자동 · Gemini 자동)이 이번 답에 고른 모델 */
   routed?: { model: string; label: string }
 }

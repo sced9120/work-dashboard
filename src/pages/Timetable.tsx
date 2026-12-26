@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import BusyButton from '../components/BusyButton'
 import type { NeisLesson } from '../../shared/neis'
 import { ymd } from '../../shared/neis'
 import type { ChangePlan, SchoolTimetable } from '../../shared/timetable'
@@ -370,16 +371,16 @@ function MyTab({ T, onImport }: { T: TT; onImport: () => void }): JSX.Element {
                   placeholder="예: 1-5 공통수학 · 창체 · 동아리 (비우면 수업 없음)"
                   style={{ flex: 1, minWidth: 200 }}
                 />
-                <button className="btn btn-sm btn-primary" onClick={() => void saveDated(day, cell.p, cell.text)} title="이 날짜에만 바꿉니다 (Enter)">
+                <BusyButton className="btn btn-sm btn-primary" onRun={() => saveDated(day, cell.p, cell.text)} title="이 날짜에만 바꿉니다 (Enter)">
                   이 날만 바꾸기
-                </button>
-                <button className="btn btn-sm" onClick={() => void saveCell()} title="매주 같은 요일 · 교시를 바꿉니다">
+                </BusyButton>
+                <BusyButton className="btn btn-sm" onRun={() => saveCell()} title="매주 같은 요일 · 교시를 바꿉니다">
                   매주 바꾸기
-                </button>
+                </BusyButton>
                 {hasDated && (
-                  <button className="btn btn-sm btn-ghost" onClick={() => void saveDated(day, cell.p, null)}>
+                  <BusyButton className="btn btn-sm btn-ghost" onRun={() => saveDated(day, cell.p, null)}>
                     이 날 원래대로
-                  </button>
+                  </BusyButton>
                 )}
                 <button className="btn btn-sm btn-ghost" onClick={() => setCell(null)}>
                   취소
@@ -404,9 +405,9 @@ function MyTab({ T, onImport }: { T: TT; onImport: () => void }): JSX.Element {
                     <span className="tt-dated-change">
                       {was ? <s className="muted">{was}</s> : <span className="muted">빈 시간</span>} → <b>{x.text || '수업 없음'}</b>
                     </span>
-                    <button className="btn btn-sm btn-ghost" onClick={() => void saveDated(x.day, x.p, null)} aria-label={`${md(x.day)} ${x.p + 1}교시 원래대로`}>
+                    <BusyButton className="btn btn-sm btn-ghost" onRun={() => saveDated(x.day, x.p, null)} aria-label={`${md(x.day)} ${x.p + 1}교시 원래대로`}>
                       원래대로
-                    </button>
+                    </BusyButton>
                   </li>
                 )
               })}
@@ -1010,9 +1011,9 @@ function SettingsTab({ T, onImport, onRules }: { T: TT; onImport: () => void; on
           </label>
         </div>
         <div className="row row-end" style={{ marginTop: 10 }}>
-          <button className="btn btn-primary btn-sm" onClick={() => void saveTimes()}>
+          <BusyButton className="btn btn-primary btn-sm" onRun={() => saveTimes()}>
             저장
-          </button>
+          </BusyButton>
         </div>
       </div>
 

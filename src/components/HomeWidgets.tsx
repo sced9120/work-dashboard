@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import BusyButton from './BusyButton'
 import { useEventsChanged } from '../lib/events'
 import { openTask } from '../lib/dueSteps'
 import { pendingSteps } from '../../shared/work'
@@ -431,9 +432,9 @@ export function NoticesWidget({ adding, onAdding }: { adding: boolean; onAdding:
             <button className="btn btn-ghost" onClick={cancel}>
               취소
             </button>
-            <button className="btn btn-primary" onClick={() => void save()}>
+            <BusyButton className="btn btn-primary" onRun={() => save()}>
               {editingId !== null ? '수정 저장' : '등록'}
-            </button>
+            </BusyButton>
           </div>
         </div>
       )}

@@ -107,7 +107,8 @@ const electron = new Proxy(
       encryptString: (s) => Buffer.from(String(s)),
       decryptString: (b) => Buffer.from(b).toString()
     },
-    clipboard: { writeText: () => {}, readText: () => '' }
+    ClipboardItem: class { constructor(items) { this.items = items } },
+    clipboard: { writeText: () => {}, readText: () => '', write: (list) => { calls.clip = list[0].items } }
   },
   { get: (t, p) => (p in t ? t[p] : stub(`electron.${String(p)}`)) }
 )

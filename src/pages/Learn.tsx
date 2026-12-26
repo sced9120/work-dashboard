@@ -12,6 +12,7 @@ import type { Task } from '../../shared/types'
 import type { PageId } from '../App'
 import { useToast } from '../lib/toast'
 import {
+  cutNote,
   addDrafts,
   addFailure,
   clearDrafts,
@@ -92,7 +93,7 @@ export default function Learn({ jobTitle, onGo }: Props): JSX.Element {
   const [preview, setPreview] = useState<string | null>(null)
   const [keepOriginal, setKeepOriginal] = useState(true)
   /** AI 에 보내기 전에 이름·연락처를 ○○○ 으로 덮을지 */
-  const [scrub, setScrub] = useState(false)
+  const [scrub, setScrub] = useState(true)
   /**
    * 이 문서들이 몇 학년도 것인지. 손으로 고르지 않으면 마감 · 날짜가 든 학년도를 따른다.
    *
@@ -237,6 +238,7 @@ export default function Learn({ jobTitle, onGo }: Props): JSX.Element {
         } else if (res.drafts.length === 0) {
           toast(`${u.label}: 업무로 뽑을 내용을 찾지 못했습니다.`, 'err')
         }
+        if (res.cut) addFailure(cutNote(u.label, res.cut))
         // 한 건이 끝날 때마다 바로 담는다. 도중에 화면을 옮겨도 남는다. 못 마친 공문은 반쪽이라 담지 않는다
         const got = res.ok || u.kind === GUIDE ? res.drafts.map((d) => attach(d, u)) : []
         addDrafts(got)
@@ -313,7 +315,8 @@ export default function Learn({ jobTitle, onGo }: Props): JSX.Element {
 
   /** 확인 화면의 [업무 만들기] — 그 업무 화면을 바로 연다 */
   const saveOne = async (d: TaskDraft): Promise<void> => {
-    const { ids, docs } = await saveDrafts([d], { year, keep: keepOriginal })
+    const { ids, docs, lost } = await saveDrafts([d], { year, keep: keepOriginal })
+    for (const why of lost) toast(why, 'err')
     forget([d])
     toast(docs ? '업무를 만들고 원문을 자료로 넣었습니다.' : '업무를 만들었습니다.', 'ok')
     requestRoadmapTasks(ids)
@@ -326,7 +329,8 @@ export default function Learn({ jobTitle, onGo }: Props): JSX.Element {
       toast('등록할 항목을 선택해 주세요.', 'err')
       return
     }
-    const { ids, docs } = await saveDrafts(chosen, { year, keep: keepOriginal, also: drafts })
+    const { ids, docs, lost } = await saveDrafts(chosen, { year, keep: keepOriginal, also: drafts })
+    for (const why of lost) toast(why, 'err')
     clearDrafts()
     setFiles([])
     toast(docs ? `업무 ${chosen.length}건을 등록하고, 원문 ${docs}건을 보관했습니다.` : `업무 ${chosen.length}건을 등록했습니다.`, 'ok')
@@ -349,7 +353,13 @@ export default function Learn({ jobTitle, onGo }: Props): JSX.Element {
         school_year: year
       }))
     )
-    await window.api.docs.addMany(payload)
+    const ids = await window.api.docs.addMany(payload)
+    const idOf = new Map(list.map(({ f }, i) => [f.path, ids[i]]))
+    for (const u of units) {
+      const head = u.items.map((f) => idOf.get(f.path) ?? 0).find(Boolean)
+      if (!head) continue
+      for (const why of await window.api.origin.keep(head, u.items.map((f) => ({ path: f.path, docId: idOf.get(f.path) ?? 0 })))) toast(why, 'err')
+    }
     setFiles([])
     toast(`${schoolYearLabel(year)} 문서 ${list.length}건을 보관했습니다. [통합 검색] 이나 [참고 자료 → 보관한 공문] 에서 찾을 수 있습니다.`, 'ok')
     onGo('검색')

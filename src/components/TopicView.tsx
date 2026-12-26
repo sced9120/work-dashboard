@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import BusyButton from './BusyButton'
 import type { DocFull, SearchHit, Task, Workflow } from '../../shared/types'
 import { BLANK_WORKFLOW } from '../../shared/types'
 import OrphanFlows from './OrphanFlows'
@@ -17,6 +18,7 @@ import { SAVE_LABEL, useWorkflowSave } from '../lib/useWorkflowSave'
 import { parseWorkflow, stepsOf } from '../lib/workflow'
 import type { GroupSeed } from '../lib/roadmapNav'
 import { monthOf, schoolOrder, todayStr, weekOf } from '../lib/util'
+import { openBundle } from '../lib/originals'
 import GianmunCard from './GianmunCard'
 
 interface Props {
@@ -605,9 +607,9 @@ export default function TopicView({
                       className="topic-rename"
                       autoFocus
                     />
-                    <button className="btn btn-sm btn-primary" onClick={() => void applyRename()}>
+                    <BusyButton className="btn btn-sm btn-primary" onRun={() => applyRename()}>
                       바꾸기
-                    </button>
+                    </BusyButton>
                     <button className="btn btn-sm btn-ghost" onClick={() => setRenaming(null)}>
                       취소
                     </button>
@@ -699,9 +701,9 @@ export default function TopicView({
                           <button className="btn btn-sm" onClick={() => void loadFlow(current.name)}>
                             되돌리기
                           </button>
-                          <button className="btn btn-sm btn-primary" onClick={() => void saveFlow()}>
+                          <BusyButton className="btn btn-sm btn-primary" onRun={() => saveFlow()}>
                             저장
-                          </button>
+                          </BusyButton>
                         </div>
                       </>
                     ) : (
@@ -790,6 +792,9 @@ export default function TopicView({
                             onClick={() => void showDoc(i.hit!.id)}
                           >
                             {i.title}
+                          </button>
+                          <button className="btn btn-sm btn-ghost tl-hide" title="본문과 첨부 파일을 원래 모양으로 봅니다" onClick={() => openBundle({ docId: i.hit!.id })}>
+                            원본 · 첨부
                           </button>
                           <button
                             className="btn btn-sm btn-ghost tl-hide"

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import BusyButton from './BusyButton'
 import type { SchoolTimetable } from '../../shared/timetable'
 import type { Peer, PeerPrefs } from '../../shared/ttpeers'
 import { TT_PEERS_KEY, findPeers, peerList, peerStamp, teacherSubjects } from '../../shared/ttpeers'
@@ -126,17 +127,17 @@ export default function PeerPanel({ tt, me, alias, prefs, save }: Props): JSX.El
                 </option>
               ))}
             </select>
-            <button className="btn btn-sm btn-primary" onClick={() => void add(pick)} disabled={!pick}>
+            <BusyButton className="btn btn-sm btn-primary" onRun={() => add(pick)} disabled={!pick}>
               ＋ 동교과 교사 추가
-            </button>
+            </BusyButton>
           </div>
           {removedFound.length > 0 && (
             <div className="small muted" style={{ marginTop: 8 }}>
               뺀 분:{' '}
               {removedFound.map((f) => (
-                <button key={f.name} className="btn btn-sm btn-ghost" onClick={() => void add(f.name)} title="다시 넣기">
+                <BusyButton key={f.name} className="btn btn-sm btn-ghost" onRun={() => add(f.name)} title="다시 넣기">
                   ↺ {f.name}
-                </button>
+                </BusyButton>
               ))}
             </div>
           )}
