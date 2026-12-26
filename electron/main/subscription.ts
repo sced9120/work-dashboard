@@ -219,15 +219,19 @@ export interface SubRun {
   signal?: AbortSignal
   /** 지금까지 받은 답 전체 (받는 대로) */
   onText?: (full: string) => void
+  /** 인터넷 검색을 써도 되면 — 찾을 때마다 부른다(찾는 말 · 다 찾았는지) */
+  web?: (query: string, done: boolean) => void
   /** 최대 기다림(ms) */
   timeoutMs?: number
 }
 
 /** 대화를 프로그램에 넘길 한 덩어리 글로 — 공식 프로그램은 대화 목록이 아니라 한 질문을 받는다 */
-export function flattenPrompt(system: string, turns: SubTurn[], json: boolean): string {
+export function flattenPrompt(system: string, turns: SubTurn[], json: boolean, web = false): string {
   const parts: string[] = []
   parts.push(
-    '당신은 글만 쓰는 도우미입니다. 파일 · 명령 · 웹 검색 · 그 밖의 도구를 쓰지 말고, 아래 요청에 대한 최종 답만 바로 쓰세요. 작업 과정이나 "무엇을 하겠다" 는 말은 쓰지 않습니다.'
+    web
+      ? '당신은 글을 쓰는 도우미입니다. 도구는 웹 검색만 쓸 수 있고, 파일 · 명령 · 그 밖의 도구는 쓰지 마세요. 아래 요청에 대한 최종 답만 쓰고, 작업 과정이나 "무엇을 하겠다" 는 말은 쓰지 않습니다. 웹에서 찾은 내용 뒤에는 [누리집 이름](주소) 로 출처를 답니다.'
+      : '당신은 글만 쓰는 도우미입니다. 파일 · 명령 · 웹 검색 · 그 밖의 도구를 쓰지 말고, 아래 요청에 대한 최종 답만 바로 쓰세요. 작업 과정이나 "무엇을 하겠다" 는 말은 쓰지 않습니다.'
   )
   if (system.trim()) parts.push(`[지시]\n${system.trim()}`)
   const last = turns[turns.length - 1]
@@ -284,16 +288,18 @@ export async function runSub(r: SubRun): Promise<{ text: string; stopped: boolea
   const info = SUB_INFO[r.provider]
   if (!bin) throw new Error(`${info.cli} 가 이 PC 에 없습니다. 설정 → AI 연결에서 설치 방법을 확인해 주세요.`)
   const model = safeModelArg(r.model)
-  const prompt = flattenPrompt(r.system, r.turns, r.json)
+  const prompt = flattenPrompt(r.system, r.turns, r.json, !!r.web)
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'wd-sub-'))
 
   let args: string[]
   if (r.provider === 'claude') {
-    args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--no-session-persistence', '--disallowedTools=Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task,Read,Glob,Grep']
+    args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--no-session-persistence', `--disallowedTools=Bash,Edit,Write,NotebookEdit,WebFetch,${r.web ? '' : 'WebSearch,'}Task,Read,Glob,Grep`]
+    if (r.web) args.push('--allowedTools=WebSearch')
     if (model) args.push('--model', model)
   } else if (r.provider === 'openai') {
     args = ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '--json']
     if (model) args.push('-m', model)
+    if (r.web) args.push('-c', 'web_search=live')
     args.push('-') // 질문은 표준입력으로
   } else {
     args = ['--print=', '--input-format', 'stream-json', '--output-format', 'stream-json']
@@ -358,12 +364,16 @@ export async function runSub(r: SubRun): Promise<{ text: string; stopped: boolea
           const ev = j.event as { type?: string; delta?: { type?: string; text?: string } } | undefined
           if (ev?.type === 'message_start') show('')
           else if (ev?.type === 'content_block_delta' && ev.delta?.type === 'text_delta') show(shown + (ev.delta.text ?? ''))
+        } else if (j.type === 'assistant' && r.web) {
+          const parts = (j.message as { content?: { type?: string; name?: string; input?: { query?: string } }[] } | undefined)?.content
+          for (const p of Array.isArray(parts) ? parts : []) if (p.type === 'tool_use' && p.name === 'WebSearch') r.web(p.input?.query ?? '', false)
         } else if (j.type === 'result') {
           if (j.is_error === true) errText = String(j.result ?? j.error ?? '')
           else final = String(j.result ?? '')
         }
       } else if (r.provider === 'openai') {
-        const item = j.item as { type?: string; text?: string } | undefined
+        const item = j.item as { type?: string; text?: string; query?: string } | undefined
+        if (r.web && item?.type === 'web_search') r.web(item.query ?? '', j.type === 'item.completed')
         if (j.type === 'item.completed' && item?.type === 'agent_message' && item.text) {
           final = item.text
           show(item.text)

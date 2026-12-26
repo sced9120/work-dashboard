@@ -191,6 +191,8 @@ export interface TaskDraft {
   due?: string
   due_source?: string
   due_check?: string
+  /** 문서에 적힌 기한이 여럿이거나 말로만 적혀 있으면 — 확인 화면에서 고른다 (3.9.12~) */
+  choices?: { dues: { ymd: string; what: string; source: string; check: string }[]; loose: { source: string; what: string; ymd: string }[] }
   attachments?: string[]
   /** 업무 묶음 이름 */
   bundle?: string

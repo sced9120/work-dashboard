@@ -25,6 +25,9 @@ node -r ./tests/hook.cjs ./tests/run_batch.cjs     # 폴더 일괄 분석 (학�
 node -r ./tests/hook.cjs ./tests/run_chat.cjs      # 업무 도우미 · 일반 대화 · 대화 보관
 node ./tests/t_flowspec.cjs                          # 말로 부탁한 흐름도 읽기 · 검사 · 배치
 node ./tests/t_kosearch.cjs                          # 도우미의 자료 찾기 — 말끝 · 띄어쓰기 · 되묻기
+node ./tests/t_passages.cjs                          # 긴 글에서 질문과 맞는 대목 고르기
+node ./tests/t_websearch.cjs                         # 인터넷 검색 출처 달기
+node -r ./tests/hook.cjs ./tests/run_websearch.cjs # 인터넷 검색 (가짜 OpenAI · Gemini · Claude)
 node -r ./tests/hook.cjs ./tests/run_chatkeep.cjs  # 되묻기 자료 잇기 · 긴 대화 알림 · 내용 찾기 · 캡처 · 대화 백업
 node -r ./tests/hook.cjs ./tests/run_flow.cjs      # 도우미로 나가는 글 — 흐름도 지침 · 이름 가리기 · 잘린 자료 알리기
 node tests/t_privacy_force.cjs                     # 가명처리 — '하므로' 같은 이음꼴은 이름 아님 · 진짜 이름(하은 · 이하늘 · 정하영)은 그대로 · 남은 실명은 낱말 속이라도 가림 (빌드 없이)
@@ -98,6 +101,7 @@ node -r ./tests/hook.cjs ./tests/run_pdfedit.cjs   # PDF 편집 — 열기 · �
 node -r ./tests/hook.cjs ./tests/run_seteuk_spell.cjs  # 세특 맞춤법 검사 IPC — 이름 가려 보냄 · 초안만 있으면 초안 · 너무 짧으면 안 보냄 · 가명 되돌림 · 글은 안 바꿈
 node tests/t_weather.cjs                           # 날씨 · D-Day 위젯 — 학교 주소 → 지역 · 미세먼지 등급 · 날씨 답 읽기 · D-Day 셈 (빌드 없이)
 node tests/t_curriculum.cjs                        # 성취기준 자료 4,451개 · 찾기 · 글 속 코드 확인 (빌드 없이)
+node tests/t_courseprogress.cjs                    # 반별 진도 — 쪽 세기 · 고친 자리부터 이어 세기 · 못 함 · 보강 · 시간표 교체
 node tests/t_courseplan.cjs                        # 교과진도 계획 — 주별 진도표 셈 · 공휴일 알림 · 단원 나누기 · 나이스 학사일정 · 문서 글 (빌드 없이)
 node tests/t_seteuk_expr.cjs                       # 세특 검사 — 뒤집는 구조 · 이전 수준 · 사건 짐작 · 부정문 · 다짐 표현, 관련 성취기준 칸 (빌드 없이)
 node tests/t_ttswap.cjs                            # 수업 교체를 내 시간표에 반영 · 되돌리기 · 복사 글 (빌드 없이)
@@ -169,7 +173,10 @@ Electron 의 Node 로 돌리려면 `ELECTRON_RUN_AS_NODE=1 node_modules/electron
 | `t_bundle.cjs` | 본문 · 첨부 잇기(긴 첨부 줄이기 · 못 읽은 것은 이름만) · 붙임 이름과 받은 서식 짝짓기 · 기안문 단계 나누기 · 붙임 이름 · 복사 글과 HTML(문단 여백) · 수신 기관장 |
 | `t_flowspec.cjs` | 흐름도 묶음 읽기(깨진 JSON · 빠진 시작과 끝) · 길 검사(갈림길 · 끊긴 길 · 맴도는 길) · 근거 번호 → 자료 이름 · 확인 필요 표시 · 겹치지 않는 배치(아무렇게나 300개) · 한 줄로 펴기 · 부탁 말 가리기 |
 | `t_kosearch.cjs` | 말끝 · 띄어쓰기가 달라도 맞는 자료를 찾음 · 되물으면 앞 자료를 이음 · 새 이야기에는 섞지 않음 · 공문 1,500건 속도 |
-| `run_chatkeep.cjs` | 도우미로 나가는 자료 잇기 · 뺀 마디 수 알림 · 대화 내용 찾기 · 캡처 저장과 지우기 · 대화 백업과 되살리기(있는 대화는 그대로) |
+| `t_passages.cjs` | 앞 6만 자 밖의 대목도 찾음 · 정한 길이를 지킴 · 되묻기 · 요약은 고르게 · 공문의 긴 첨부 |
+| `t_websearch.cjs` | 출처 자리 세기(바이트 · 이모지) · 코드 칸과 도우미 묶음은 건드리지 않음 · 떼기와 출처 목록 · Claude temperature |
+| `run_websearch.cjs` | 세 회사 검색 요청과 출처 · 멈췄다 이어 받기 · 무료 키는 검색 없이 다시 · 끄기 |
+| `run_chatkeep.cjs` | 도우미로 나가는 자료 잇기 · 뺀 마디 수 알림 · 대화 내용 찾기 · 캡처 저장과 지우기 · 대화 백업과 되살리기(있는 대화는 그대로) · 묶음 · 늘 기억할 것 · 긴 파일 대목 |
 | `run_flow.cjs` | 도우미가 흐름도 그리는 법을 받음 · 보관 공문의 이름과 전화번호를 가려 보냄 · 다시 물을 때 처음 질문으로 찾음 · 긴 자료를 자르면 알림 |
 | `run_originals.cjs` | 원본 보관(고르지 않은 경로 거절 · 두 번 올려도 하나 · 읽기 전용 사본) · 묶음 · 미리보기 · 첨부까지 묻기(이름 · 연락처 가림) · 기안문에 고른 첨부만 · 앞 기안문 이어받기 · 저장한 한글 파일의 들여쓰기와 다시 읽기 · 나중에 넣기 · 인수인계에는 이름만 · 지우면 _지움 |
 | `t_pumui.cjs` | 지어낸 쿠팡 장바구니 글 → 품목(옵션 없음 · 할인 없음 · 맨 끝 결제 금액 안 섞임) · 금액 못 읽은 것 · 단가 올림과 차이 · 빈 줄 · 저장 전 확인 · 저장한 표 다시 읽기 |

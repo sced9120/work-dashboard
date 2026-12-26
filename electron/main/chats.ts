@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { unzipSync, zipSync, type Zippable } from 'fflate'
 import type { ChatAttachment, ChatMeta, ChatMode, ChatPreset, ChatRecord } from '../../shared/chat'
-import { CHAT_MAX_FILE, isChatId } from '../../shared/chat'
+import { CHAT_MAX_FILE, MEMORY_MAX, isChatId } from '../../shared/chat'
 
 /** 대화 하나의 파일 크기 상한 — 올린 파일의 글이 쌓여도 이만큼까지 */
 const MAX_RECORD = 20 * 1024 * 1024
@@ -38,7 +38,7 @@ function cleanAttachment(a: unknown): ChatAttachment | null {
   return {
     kind,
     name: str(x.name, 300) || '파일',
-    ...(typeof x.text === 'string' ? { text: x.text.slice(0, 200000) } : {}),
+    ...(typeof x.text === 'string' ? { text: x.text.slice(0, 1000000) } : {}),
     ...(typeof x.path === 'string' ? { path: x.path.slice(0, 2000) } : {}),
     ...(typeof x.mime === 'string' ? { mime: x.mime.slice(0, 100) } : {}),
     ...(typeof x.size === 'number' ? { size: x.size } : {})
@@ -62,6 +62,7 @@ function cleanRecord(r: unknown): ChatRecord<Record<string, unknown>> | null {
     id: x.id,
     title: str(x.title, 200).trim() || '새 대화',
     mode: mode(x.mode),
+    ...(str(x.folder).trim() ? { folder: str(x.folder, 60).replace(/\s+/g, ' ').trim() } : {}),
     instruction: str(x.instruction, 20000),
     created: str(x.created, 40) || now,
     updated: str(x.updated, 40) || now,
@@ -74,6 +75,7 @@ const metaOf = (r: ChatRecord<unknown>): ChatMeta => ({
   id: r.id,
   title: r.title,
   mode: r.mode,
+  ...(r.folder ? { folder: r.folder } : {}),
   instruction: r.instruction,
   created: r.created,
   updated: r.updated,
@@ -130,6 +132,32 @@ export function renameChat(id: string, title: string): ChatMeta | null {
   r.title = String(title ?? '').replace(/\s+/g, ' ').trim().slice(0, 200) || r.title
   const res = saveChat(r)
   return res.meta ?? null
+}
+
+/** 대화를 묶음에 넣거나('') 뺀다 */
+export function folderChat(id: string, folder: string): ChatMeta | null {
+  const r = getChat(id)
+  if (!r) return null
+  r.folder = folder
+  return saveChat(r).meta ?? null
+}
+
+/* ---------- 늘 기억할 것 (3.9.12~) ---------- */
+
+const memoryFile = (): string => path.join(dir(), 'memory.json')
+
+export function getMemory(): string {
+  try {
+    return str((JSON.parse(fs.readFileSync(memoryFile(), 'utf8')) as { text?: unknown }).text, MEMORY_MAX)
+  } catch {
+    return ''
+  }
+}
+
+export function saveMemory(text: string): string {
+  const t = text.replace(/\r\n?/g, '\n').slice(0, MEMORY_MAX)
+  writeAtomic(memoryFile(), JSON.stringify({ text: t }))
+  return t
 }
 
 export function deleteChat(id: string): boolean {
@@ -237,6 +265,7 @@ export function backupChats(kind: '날마다' | '직접', now = new Date()): str
   const files: Zippable = {}
   for (const m of listChats()) files[`${m.id}.json`] = fs.readFileSync(fileOf(m.id))
   if (fs.existsSync(presetFile())) files['presets.json'] = fs.readFileSync(presetFile())
+  if (getMemory().trim()) files['memory.json'] = fs.readFileSync(memoryFile())
   if (!Object.keys(files).length) return ''
   for (const f of fs.readdirSync(pasteDir())) files[`paste/${f}`] = [fs.readFileSync(path.join(pasteDir(), f)), { level: 0 }]
   fs.writeFileSync(`${out}.tmp`, zipSync(files, { level: 1 }))
@@ -290,7 +319,13 @@ export function restoreChats(name: string): { ok: boolean; message: string } {
   const old = files['presets.json'] ? (JSON.parse(Buffer.from(files['presets.json']).toString('utf8')) as ChatPreset[]) : []
   const lost = (Array.isArray(old) ? old : []).filter((p) => p && !mine.some((x) => x.id === p.id))
   if (lost.length) savePresets([...mine, ...lost])
-  const what = [n ? `대화 ${n}개` : '', lost.length ? `지침 ${lost.length}개` : ''].filter(Boolean).join(' · ')
+  // 기억은 지금 비어 있을 때만 되살린다
+  let back = false
+  if (files['memory.json'] && !getMemory().trim()) {
+    const m = JSON.parse(Buffer.from(files['memory.json']).toString('utf8')) as { text?: unknown }
+    back = !!saveMemory(str(m.text)).trim()
+  }
+  const what = [n ? `대화 ${n}개` : '', lost.length ? `지침 ${lost.length}개` : '', back ? '기억해 둔 것 전부' : ''].filter(Boolean).join(' · ')
   return { ok: true, message: what ? `${what}를 되살렸습니다. 지금 있던 대화는 그대로입니다.` : '지금 없는 대화가 이 백업에 없습니다. 바뀐 것이 없습니다.' }
 }
 

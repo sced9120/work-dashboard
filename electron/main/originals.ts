@@ -185,7 +185,7 @@ export function bundleTexts(b: DocBundle, names?: string[], raw = false): PartTe
 }
 
 /** 업무 도우미가 찾은 공문에 첨부까지 — 앞의 두 건만, 같은 공문의 다른 조각은 하나로 합친다 */
-export function withAttachments(found: db.ChatFound[], limit = 2): (db.ChatFound & { room?: number })[] {
+export function withAttachments(found: db.ChatFound[], limit = 2, pick?: (text: string, room: number) => string): (db.ChatFound & { room?: number })[] {
   const out: (db.ChatFound & { room?: number })[] = []
   const seen = new Set<number>()
   let wide = 0
@@ -204,7 +204,7 @@ export function withAttachments(found: db.ChatFound[], limit = 2): (db.ChatFound
     for (const p of b.parts) seen.add(p.docId)
     const room = wide ? 6000 : 12000
     wide++
-    out.push({ label: `공문: ${b.title}${b.date ? ` (${b.date} 접수)` : ''} — 첨부 ${b.parts.length - 1}개와 함께`, text: joinParts(bundleTexts(b), room - 400), docId: b.headId, room })
+    out.push({ label: `공문: ${b.title}${b.date ? ` (${b.date} 접수)` : ''} — 첨부 ${b.parts.length - 1}개와 함께`, text: joinParts(bundleTexts(b), room - 400, pick), docId: b.headId, room })
   }
   return out
 }

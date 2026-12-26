@@ -16,6 +16,7 @@ import os from 'node:os'
 import * as db from './db'
 import { installCrashHandlers, logDir, logError, logRendererError } from './errlog'
 import { joinParts } from '../../shared/bundle'
+import { askedOf, pickPassages } from '../../shared/passages'
 import { addOriginals, bundleOf, bundleTexts, chatFiles, clearViews, copyOriginals, drop as dropOriginals, keepOriginal, originalPath, previewGianmun, previewOriginal, sweepOriginals, withAttachments } from './originals'
 import { DB_NAME, defaultDir, looksSynced, otherLock, releaseLock, resolveLocation, takeLock, writeLocation } from './datalocation'
 import { encryptionAvailable, loadLocalSettings, localForRenderer, saveLocalSettings } from './secrets'
@@ -63,7 +64,7 @@ import type { SeteukReviewRequest } from '../../shared/seteukReview'
 import type { SeteukMapRequest } from '../../shared/seteukMap'
 import { seteukXlsxApply, seteukXlsxExport, seteukXlsxPick, seteukXlsxPreview } from './seteukXlsx'
 import type { BatchOptions, BatchRequest, BatchRow } from '../../shared/batch'
-import { backupChats, deleteChat, getChat, listChatBackups, listChats, listPresets, renameChat, restoreChats, saveChat, savePasted, savePresets, searchChats } from './chats'
+import { backupChats, deleteChat, folderChat, getChat, getMemory, saveMemory, listChatBackups, listChats, listPresets, renameChat, restoreChats, saveChat, savePasted, savePresets, searchChats } from './chats'
 import type { ChatAttachment, ChatStreamReply, ChatStreamRequest } from '../../shared/chat'
 import { CHAT_IMAGE_TYPES, CHAT_MAX_FILE } from '../../shared/chat'
 import type { WorkStep } from '../../shared/steps'
@@ -1299,9 +1300,9 @@ function registerIpc(): void {
         // 가장 최근 질문을 근거로 관련 자료를 골라 함께 넘긴다
         step({ id: 'search', label: '보관한 공문 · 업무 · 일지에서 찾는 중', state: 'run' })
         // 되묻는 말("그거 기한은?")이면 앞 질문에서 찾던 자료를 이어 싣는다 (3.9.11~)
-        const asked = history.filter((t) => t.role === 'user').map((t) => String(t.content ?? ''))
-        const got = q ? db.retrieveForChat(q, asked.slice(0, Math.max(0, asked.lastIndexOf(q)))) : { found: [], carried: 0 }
-        const found = withAttachments(got.found)
+        const { prior } = askedOf(history, q)
+        const got = q ? db.retrieveForChat(q, prior) : { found: [], carried: 0 }
+        const found = withAttachments(got.found, 2, (text, room) => pickPassages(text, q, prior, room).body)
         origins = found.filter((f) => f.docId)
         step({ id: 'search', label: '보관한 공문 · 업무 · 일지에서 찾음', state: found.length ? 'done' : 'skip', detail: found.length ? `${found.length}건${got.carried ? ' · 앞 질문의 자료를 이어 봄' : ''}` : '맞는 자료 없음' })
         // 할 일 · 기한을 물으면 다가오는 업무 단계도 (3.9.8~). 학생 이름이 섞이는 절차 기한은 싣지 않는다
@@ -1322,7 +1323,7 @@ function registerIpc(): void {
       const res = await chatStream(
         loadLocalSettings(),
         { ...req, history },
-        { sources, today, forms, mine: req.mode === 'free' ? '' : myHelpLine() },
+        { sources, today, forms, mine: req.mode === 'free' ? '' : myHelpLine(), memory: getMemory() },
         (text) => {
           const now = Date.now()
           if (now - lastSent < 80) return
@@ -1435,6 +1436,9 @@ function registerIpc(): void {
   })
   ipcMain.handle('chats:save', (_e, rec: unknown) => saveChat(rec))
   ipcMain.handle('chats:rename', (_e, id: string, title: string) => renameChat(String(id), String(title ?? '')))
+  ipcMain.handle('chats:folder', (_e, id: string, folder: string) => folderChat(String(id), String(folder ?? '')))
+  ipcMain.handle('chats:memory', () => getMemory())
+  ipcMain.handle('chats:saveMemory', (_e, text: string) => saveMemory(String(text ?? '')))
   ipcMain.handle('chats:delete', (_e, id: string) => deleteChat(String(id)))
   ipcMain.handle('chats:presets', () => listPresets())
   ipcMain.handle('chats:savePresets', (_e, list: unknown) => savePresets(list))
@@ -1746,6 +1750,24 @@ function registerIpc(): void {
   /** 서식이 있는 글(HTML)과 그냥 글을 함께 — 한글은 서식을, 업무관리시스템 칸은 글을 가져간다 */
   ipcMain.handle('clipboard:writeRich', async (_e, html: string, text: string) => {
     await clipboard.write([new ClipboardItem({ 'text/html': String(html ?? ''), 'text/plain': String(text ?? '') })])
+  })
+  /** 흐름도 그림 (3.9.12~) — 한글 · 메신저에 붙여 넣게 클립보드로, 또는 PNG 파일로 */
+  ipcMain.handle('clipboard:writeImage', async (_e, png: Uint8Array) => {
+    if (!(png instanceof Uint8Array) || !png.length) return false
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([Buffer.from(png)], { type: 'image/png' }) })])
+    return true
+  })
+  ipcMain.handle('image:save', async (_e, name: string, png: Uint8Array) => {
+    if (!mainWindow || !(png instanceof Uint8Array) || !png.length) return { ok: false, message: '저장할 그림이 없습니다.' }
+    const stem = String(name ?? '').replace(/[\\/:*?"<>|\n]/g, ' ').trim().slice(0, 80) || '흐름도'
+    const res = await dialog.showSaveDialog(mainWindow, { title: '흐름도 그림 저장', defaultPath: `${stem}.png`, filters: [{ name: '그림 (PNG)', extensions: ['png'] }] })
+    if (res.canceled || !res.filePath) return { ok: false, message: '취소했습니다.' }
+    try {
+      fs.writeFileSync(res.filePath, png)
+      return { ok: true, message: `그림으로 저장했습니다: ${res.filePath}` }
+    } catch (e) {
+      return { ok: false, message: `저장하지 못했습니다. 파일이 열려 있으면 닫고 다시 해 주세요. (${e instanceof Error ? e.message : e})` }
+    }
   })
   ipcMain.handle('clipboard:write', async (_e, text: string) => {
     await clipboard.writeText(String(text ?? ''))

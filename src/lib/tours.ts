@@ -321,13 +321,13 @@ export const TOURS: Record<PageId, Tour> = {
   },
   진도계획: {
     page: '진도계획',
-    intro: '학사일정으로 주별 진도표를 세고 교과진도평가계획을 한글로',
+    intro: '반마다 교과서 몇 쪽까지 나갔는지 세고 교과진도평가계획을 한글로',
     steps: [
-      { sel: H1, title: '교과진도 계획', body: '학사일정과 주당 시수로 주마다 기간 · 공제일 · 시간 · 누계를 세고, 단원 · 성취기준 · 평가 계획을 얹어 한글 파일로 만듭니다. AI 를 쓰지 않습니다.' },
-      { ...card('1. 과목과 학기'), title: '과목과 학기', body: '학년도 · 학기 · 과목 · 주당 시수와 개학일 · 마지막 수업일을 적습니다.', optional: true },
-      { sel: '.main button', text: '공휴일 넣기', title: '수업 없는 날', body: '공휴일은 프로그램이 계산해 넣고, 재량휴업일 · 정기시험은 나이스 학사일정에서 가져오거나 직접 넣습니다.', optional: true },
-      { sel: '.main button', text: '＋ 단원', title: '단원과 시수', body: '가르칠 차례대로 단원과 시수를 넣으면 주마다 나눕니다. [성취기준 찾기]로 성취기준을 고릅니다.', optional: true },
-      { sel: '.main button', text: '한글 파일로 저장', title: '저장', body: '진도표 · 단원별 성취기준 · 평가 계획이 표로 들어간 한글 파일을 만듭니다. [표 복사]로 엑셀에 붙일 수도 있습니다.', optional: true }
+      { sel: H1, title: '교과진도 계획', body: '한 번 만들어 두면 반마다 수업한 날을 세어 지금 교과서 몇 쪽인지 보여 줍니다. AI 를 쓰지 않습니다.' },
+      { sel: '.main button', text: '진도표 만들기', title: '진도표 만들기', body: '누르면 창이 떠서 과목 → 맡은 반 → 쉬는 날 → 단원과 쪽 차례로 물어봅니다. 시간표를 불러와 두었으면 반과 요일이 저절로 채워집니다.', optional: true },
+      { sel: '.cc-now', title: '지금 나간 곳', body: '지난 수업까지 나간 쪽입니다. 실제와 다르면 쪽을 고치거나 − ＋ 를 누르세요. 거기서 이어서 셉니다.', optional: true },
+      { sel: '.cc footer .link', title: '날짜별로 고치기', body: '수업을 못 한 날 · 보강한 날과 그날 끝낸 쪽을 고칩니다.', optional: true },
+      { sel: '.main .tab', text: '평가 계획 · 한글 문서', title: '한글 문서', body: '반영 비율을 적고 학교에 내는 교과진도평가계획을 한글 파일로 저장합니다.', optional: true }
     ]
   },
   품의: {

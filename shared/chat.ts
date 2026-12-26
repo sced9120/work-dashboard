@@ -7,6 +7,8 @@
  * 대화는 이 PC 의 자료 폴더(chats/)에 대화마다 파일 하나로 둔다. 인수인계 파일(DB)에는 들어가지 않는다.
  */
 
+import type { WebInfo } from './websearch'
+
 export type ChatMode = 'work' | 'free'
 
 export const CHAT_MODES: { id: ChatMode; label: string; icon: string; desc: string }[] = [
@@ -47,6 +49,8 @@ export interface ChatMeta {
   id: string
   title: string
   mode: ChatMode
+  /** 대화 묶음 이름 — 업무별로 모아 보기 (3.9.12~) */
+  folder?: string
   /** 일반 대화의 지침 */
   instruction: string
   created: string
@@ -87,6 +91,8 @@ export interface ChatStreamRequest {
   /** 이 대화에 올린 한글 파일 이름 (업무 도우미가 양식으로 쓸 수 있다) */
   formFiles?: string[]
   model?: { provider: 'openai' | 'gemini' | 'claude' | 'exaone'; model: string }
+  /** 인터넷 검색을 써도 되는지 (3.9.12~). 없으면 끔 */
+  web?: boolean
 }
 
 export interface ChatStreamReply {
@@ -96,6 +102,8 @@ export interface ChatStreamReply {
   links?: { title: string; url: string }[]
   /** 근거로 실은 보관 공문 — 원본과 첨부를 바로 열 수 있게 */
   docs?: { id: number; label: string }[]
+  /** 인터넷에서 찾아본 것 — 답 안의 [웹1] 이 sources 의 차례 */
+  web?: WebInfo
   /** 멈추기로 중간에 끊었으면 */
   stopped?: boolean
   error?: string
@@ -114,7 +122,9 @@ export interface ChatDelta {
 /** 사진 · PDF 를 파일 그대로 보낼 때 한 파일 · 한 번에 보내는 합의 상한 */
 export const CHAT_MAX_FILE = 15 * 1024 * 1024
 export const CHAT_MAX_BINARY = 18 * 1024 * 1024
-/** 글로 뽑은 파일을 한 마디에 싣는 상한 (글자) */
+/** 늘 기억할 것을 적는 상한 (글자) */
+export const MEMORY_MAX = 2000
+/** 글로 뽑은 파일을 한 마디에 싣는 상한 (글자) — 넘으면 질문과 맞는 대목만 */
 export const CHAT_MAX_TEXT = 60000
 
 export const CHAT_IMAGE_TYPES: Record<string, string> = {

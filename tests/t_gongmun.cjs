@@ -183,5 +183,23 @@ eq(G.whenOf('', [G.draftStep({ title: 'a', due_date: '2027-05-01' }), G.draftSte
 eq(G.stepsToSave([G.draftStep({ title: ' 가 ' }), G.draftStep({ title: '나' }, { on: false }), G.draftStep({ title: '' })]).map((s) => s.title).join(), '가', '끈 단계 · 빈 단계는 빼고')
 eq(G.placeDue([G.draftStep({ title: '모으기' })], '2027-03-12', '문장').map((s) => s.title).join(), '모으기,제출 · 마감', '낼 단계가 없으면 한 줄 더한다')
 
+console.log('9. 기한이 여럿이거나 말로 적힌 공문')
+{
+  const two = '수신 가나고등학교장\n제목 연구학교 운영 안내\n1. 관련: 정책과-12(2027. 2. 20.)\n2. 계획서는 2027. 4. 9.(금)까지 제출하여 주시기 바랍니다.\n3. 결과 보고서는 2027. 11. 26.(금)까지 제출하여 주시기 바랍니다.\n시행 정책과-345(2027. 3. 5.)'
+  const c = G.dueChoicesFor([two], TODAY)
+  eq(c.dues.map((d) => d.ymd).join(' '), '2027-04-09 2027-11-26', '기한 둘을 이른 것부터')
+  ok(c.dues.every((d) => d.what && d.source.includes('제출')), '무엇인지와 문장도', c.dues)
+  eq(G.dueChoicesFor(['2. 신청서를 2027. 4. 9.(금)까지 제출하여 주시기 바랍니다.\n시행 정책과-345(2027. 3. 5.)'], TODAY), undefined, '기한이 하나면 묻지 않는다')
+  const say = (s, base = '\n시행 정책과-345(2027. 3. 5.)') => G.dueChoicesFor([`${s}${base}`], TODAY)?.loose.map((l) => l.ymd || '모름').join(' ')
+  eq(say('2. 점검 결과를 이번 달 말일까지 제출하여 주시기 바랍니다.'), '2027-03-31', '이번 달 말일 (시행일의 달)')
+  eq(G.dueChoicesFor(['4. 점검표는 이번 달 말일까지 회신하여 주시기 바랍니다.'], TODAY).loose[0].what, '점검표는 이번 달 말일까지 회신', '단계 이름은 번호와 맺음말을 뺀다')
+  eq(say('2. 실적을 6월 말까지 제출하여 주시기 바랍니다.'), '2027-06-30', '6월 말')
+  eq(say('2. 정산서는 행사 종료 후 14일 이내에 제출하여 주시기 바랍니다.'), '모름', '셈할 수 없으면 문장만')
+  eq(say('2. 명단은 시행일로부터 10일 이내에 회신하여 주시기 바랍니다.'), '2027-03-15', '시행일로부터 10일')
+  eq(say('2. 점검 결과를 이번 달 말일까지 제출하여 주시기 바랍니다.', ''), '모름', '시행일을 모르면 셈하지 않는다')
+  eq(say('2. 학기말 고사 이후 자율 활동 운영 자료를 안내합니다.'), undefined, '기한이 아닌 말은 넘긴다')
+  eq(say('1. 관련: 3월 말 제출 요청'), undefined, '관련 줄은 보지 않는다')
+}
+
 console.log(fails ? `\n실패 ${fails}` : '\n모두 통과')
 process.exit(fails ? 1 : 0)

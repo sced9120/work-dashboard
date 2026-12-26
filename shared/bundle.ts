@@ -46,14 +46,15 @@ export interface PartText {
 
 /**
  * 본문과 첨부를 한 글로. budget 글자 안에서 본문을 먼저 싣고, 남은 자리를 첨부끼리 고르게 나눈다.
+ * pick 을 주면 긴 것은 앞이 아니라 질문과 맞는 대목을 싣는다.
  * 앞 첨부 하나가 길다고 뒤 첨부가 통째로 빠지지 않게 하고, 줄인 것은 줄였다고 적는다.
  */
-export function joinParts(parts: PartText[], budget: number): string {
+export function joinParts(parts: PartText[], budget: number, pick?: (text: string, room: number) => string): string {
   const body = parts.filter((p) => p.part === '본문' && p.text.trim())
   const att = parts.filter((p) => p.part !== '본문' && p.text.trim())
   const unread = parts.filter((p) => !p.text.trim())
   const show = (p: PartText, room: number): string =>
-    `=== ${p.part}: ${titleOf(p.name)} ===\n${p.text.length <= room ? p.text : `${p.text.slice(0, room)}\n… (길어서 이하 줄임 — 전체 ${p.text.length.toLocaleString()}자)`}`
+    `=== ${p.part}: ${titleOf(p.name)} ===\n${p.text.length <= room ? p.text : pick && room > 600 ? pick(p.text, room) : `${p.text.slice(0, room)}\n… (길어서 이하 줄임 — 전체 ${p.text.length.toLocaleString()}자)`}`
   const out: string[] = []
   // 첨부가 있으면 본문은 많아야 60% 까지
   let left = budget

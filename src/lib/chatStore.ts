@@ -9,6 +9,8 @@ import { ATT_RECORDS_KEY, defaultProof, readRecords, upsertRecords } from '../..
 import type { AttRecord } from '../../shared/attendance'
 import type { FormRef, HwpForm, HwpKind } from '../../shared/hwpform'
 import type { ModelChoice } from '../../shared/types'
+import type { WebInfo } from '../../shared/websearch'
+import { stripCites } from '../../shared/websearch'
 import type { WorkStep } from '../../shared/steps'
 import { applyStep, failSteps, finishSteps } from '../../shared/steps'
 
@@ -46,6 +48,8 @@ export interface Msg extends ChatMsgBase {
   links?: { title: string; url: string }[]
   /** 근거로 실은 보관 공문 (3.9.11~) */
   origins?: { id: number; label: string }[]
+  /** 인터넷에서 찾아본 것 (3.9.12~) */
+  web?: WebInfo
   /** 도우미가 내민 일감. 사람이 누르기 전에는 아무 일도 일어나지 않는다. */
   plan?: PlanItem[]
   /** 어느 것을 넣을지 — 처음에는 모두 켜 둔다 */
@@ -92,10 +96,15 @@ interface State {
   /** 이 대화에서는 묻지 않고 바로 넣기 (끄거나 새 대화면 다시 묻는다) */
   trust: Record<string, boolean>
   presets: ChatPreset[]
+  /** 모든 대화에 함께 보내는, 선생님이 적어 둔 것 (3.9.12~) */
+  memory: string
+  /** 인터넷 검색을 써도 되는지 — 처음에는 켜 둔다. AI 가 필요할 때만 찾는다 (3.9.12~) */
+  web: boolean
 }
 
 const CURRENT_KEY = 'wd_chat_current'
 const MODE_KEY = 'wd_chat_mode'
+const WEB_KEY = 'wd_chat_web'
 
 const uid = (): string => {
   try {
@@ -129,7 +138,7 @@ function draft(mode?: ChatMode): Rec {
 }
 
 const first = draft()
-let state: State = { loaded: false, metas: [], currentId: first.id, recs: { [first.id]: first }, live: {}, trust: {}, presets: [] }
+let state: State = { loaded: false, metas: [], currentId: first.id, recs: { [first.id]: first }, live: {}, trust: {}, presets: [], memory: '', web: store.get(WEB_KEY) !== '0' }
 const listeners = new Set<() => void>()
 const set = (patch: Partial<State>): void => {
   state = { ...state, ...patch }
@@ -166,8 +175,8 @@ export async function initChats(): Promise<void> {
     const entry = Object.entries(state.live).find(([, v]) => v.reqId === s.reqId)
     if (entry) stepLive(entry[0], s)
   })
-  const [metas, presets] = await Promise.all([window.api.chats.list(), window.api.chats.presets().catch(() => [])])
-  set({ loaded: true, metas, presets })
+  const [metas, presets, memory] = await Promise.all([window.api.chats.list(), window.api.chats.presets().catch(() => []), window.api.chats.memory().catch(() => '')])
+  set({ loaded: true, metas, presets, memory })
   const last = store.get(CURRENT_KEY)
   if (last && metas.some((m) => m.id === last)) await openChat(last)
 }
@@ -191,16 +200,16 @@ async function persist(rec: Rec): Promise<string> {
   return ''
 }
 
-export function newChat(mode?: ChatMode): string {
+export function newChat(mode?: ChatMode, folder?: string): string {
   const cur = state.recs[state.currentId]
   // 아무것도 안 쓴 새 대화가 이미 열려 있으면 그것을 쓴다
   if (cur && !cur.messages.length && !isSaved(cur.id) && !state.live[cur.id]) {
-    if (mode && cur.mode !== mode) putRec({ ...cur, mode })
+    putRec({ ...cur, mode: mode ?? cur.mode, folder })
     // 처음 열 때 지난 대화로 넘어가지 않게 (initChats 가 이 값을 본다)
     store.set(CURRENT_KEY, '')
     return cur.id
   }
-  const r = draft(mode)
+  const r = { ...draft(mode), folder }
   set({ recs: { ...state.recs, [r.id]: r }, currentId: r.id })
   store.set(CURRENT_KEY, '')
   return r.id
@@ -243,6 +252,27 @@ export async function renameChat(id: string, title: string): Promise<void> {
   if (!isSaved(id)) return
   const meta = await window.api.chats.rename(id, t)
   if (meta) set({ metas: state.metas.map((m) => (m.id === id ? meta : m)) })
+}
+
+/** 대화를 묶음에 넣거나('') 뺀다 */
+export async function folderChat(id: string, folder: string): Promise<void> {
+  const f = folder.replace(/\s+/g, ' ').trim().slice(0, 60)
+  const r = state.recs[id]
+  if (r) putRec({ ...r, folder: f || undefined })
+  if (!isSaved(id)) return
+  const meta = await window.api.chats.folder(id, f)
+  if (meta) set({ metas: state.metas.map((m) => (m.id === id ? meta : m)) })
+}
+
+/** 늘 기억할 것을 적는다. 비우면 지워진다 */
+/** 인터넷 검색 켜기 · 끄기 — 이 PC 에 기억한다 */
+export function setWeb(on: boolean): void {
+  store.set(WEB_KEY, on ? '1' : '0')
+  set({ web: on })
+}
+
+export async function saveMemory(text: string): Promise<void> {
+  set({ memory: await window.api.chats.saveMemory(text) })
 }
 
 export async function removeChat(id: string): Promise<void> {
@@ -322,7 +352,7 @@ export function liveText(rec: Rec | undefined, text: string): string {
 function sendable(messages: Msg[]): ChatSendTurn[] {
   return messages
     .filter((m) => !m.error && (m.role === 'user' || m.content.trim() || docsOf(m).length || m.flow))
-    .map((m) => ({ role: m.role, content: withDocs(m), ...(m.attachments?.length ? { attachments: m.attachments } : {}) }))
+    .map((m) => ({ role: m.role, content: m.role === 'assistant' ? stripCites(withDocs(m)) : withDocs(m), ...(m.attachments?.length ? { attachments: m.attachments } : {}) }))
 }
 
 /**
@@ -418,6 +448,7 @@ async function ask(id: string, rec: Rec, ctx: { jobTitle: string; model: ModelCh
       instruction: rec.instruction,
       history: sendable(rec.messages),
       formFiles: files.map((f) => f.name),
+      web: state.web,
       ...(ctx.model ? { model: ctx.model } : {})
     })
   } catch (e) {
@@ -437,7 +468,7 @@ async function ask(id: string, rec: Rec, ctx: { jobTitle: string; model: ModelCh
   if (!res.ok) {
     reply = { role: 'assistant', content: res.error ?? '답변을 만들지 못했습니다.', error: true }
   } else if (cur.mode === 'free') {
-    reply = { role: 'assistant', content: res.answer || '(답을 받기 전에 멈췄습니다)', ...(res.dropped ? { dropped: res.dropped } : {}), ...(res.routed?.label ? { routed: res.routed.label } : {}), ...(res.stopped ? { stopped: true } : {}) }
+    reply = { role: 'assistant', content: res.answer || '(답을 받기 전에 멈췄습니다)', ...(res.web ? { web: res.web } : {}), ...(res.dropped ? { dropped: res.dropped } : {}), ...(res.routed?.label ? { routed: res.routed.label } : {}), ...(res.stopped ? { stopped: true } : {}) }
   } else {
     let split = splitAnswer(res.answer)
     // 문서를 부탁받고(또는 만든다고 말하고) 묶음을 빠뜨렸으면 한 번만 다시 받는다
@@ -535,6 +566,7 @@ async function ask(id: string, rec: Rec, ctx: { jobTitle: string; model: ModelCh
       ...(res.dropped ? { dropped: res.dropped } : {}),
       ...(res.links?.length ? { links: res.links } : {}),
       ...(res.docs?.length ? { origins: res.docs } : {}),
+      ...(res.web ? { web: res.web } : {}),
       ...(plan.length ? { plan, picked: plan.map((p) => !p.bad) } : {}),
       ...(docs.length ? { docs } : {}),
       ...(flow ? { flow } : {}),

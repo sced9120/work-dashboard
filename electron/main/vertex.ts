@@ -274,7 +274,9 @@ export async function geminiFetch(
   model: string,
   method: 'generateContent' | 'streamGenerateContent',
   body: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  /** 붐비면 기다렸다 다시 — 검색을 붙인 요청은 기다리지 않고 바로 돌려준다(무료 키는 기다려도 안 된다) */
+  patient = true
 ): Promise<Response> {
   const go = async (force: boolean): Promise<Response> => {
     const t = await geminiTarget(settings, model, method, force)
@@ -285,7 +287,7 @@ export async function geminiFetch(
     await res.text().catch(() => '')
     res = await go(true)
   }
-  for (let k = 0; RETRY_STATUS.has(res.status); k++) {
+  for (let k = 0; patient && RETRY_STATUS.has(res.status); k++) {
     busyHits++
     const wait = retryWaitMs(res, k)
     const txt = await res.text().catch(() => '')

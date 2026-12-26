@@ -33,7 +33,7 @@ global.fetch = async (_u, o = {}) => {
   ok(log[0].includes('예방교육 실적'), '다시 물을 때는 처음 질문으로 자료를 찾음')
   log.length = 0
   await chat('급식실 안내 알려 줘')
-  ok(log[0].includes('길어서 여기까지만 실었습니다'), '긴 공문을 잘랐으면 AI 도 알게 적음')
+  ok(log[0].includes('길어서 질문과 맞는 대목만 실었습니다'), '긴 공문을 줄였으면 AI 도 알게 적음')
   log.length = 0
   await call('ai:answer', { jobTitle: '업무', query: '예방교육', sources: [{ label: '공문: 예방교육', text: content }], model })
   clean('검색 요약: 가려 보냄')

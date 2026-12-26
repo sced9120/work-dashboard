@@ -456,6 +456,9 @@ const api = {
     save: (rec: ChatRecord<unknown>): Promise<{ ok: boolean; meta?: ChatMeta; error?: string }> => ipcRenderer.invoke('chats:save', rec),
     rename: (id: string, title: string): Promise<ChatMeta | null> => ipcRenderer.invoke('chats:rename', id, title),
     remove: (id: string): Promise<boolean> => ipcRenderer.invoke('chats:delete', id),
+    folder: (id: string, folder: string): Promise<ChatMeta | null> => ipcRenderer.invoke('chats:folder', id, folder),
+    memory: (): Promise<string> => ipcRenderer.invoke('chats:memory'),
+    saveMemory: (text: string): Promise<string> => ipcRenderer.invoke('chats:saveMemory', text),
     presets: (): Promise<ChatPreset[]> => ipcRenderer.invoke('chats:presets'),
     savePresets: (list: ChatPreset[]): Promise<ChatPreset[]> => ipcRenderer.invoke('chats:savePresets', list),
     pick: (): Promise<string[]> => ipcRenderer.invoke('chat:pick'),
@@ -660,6 +663,8 @@ const api = {
   clipboard: {
     read: (): Promise<string> => ipcRenderer.invoke('clipboard:read'),
     write: (text: string): Promise<void> => ipcRenderer.invoke('clipboard:write', text),
+    writeImage: (png: Uint8Array): Promise<boolean> => ipcRenderer.invoke('clipboard:writeImage', png),
+    saveImage: (name: string, png: Uint8Array): Promise<ActionResult> => ipcRenderer.invoke('image:save', name, png),
     writeRich: (html: string, text: string): Promise<void> => ipcRenderer.invoke('clipboard:writeRich', html, text)
   },
   /** 학교 한글 양식 */

@@ -160,6 +160,12 @@ function offDays(spans: Span[], start: number, end: number): Set<number> {
   return s
 }
 
+/** 학기 안의 수업 없는 날 (YYYY-MM-DD) */
+export function offDaysOf(spec: CalendarSpec): Set<string> {
+  const { start, end } = termOf(spec)
+  return new Set([...offDays(spansOf(spec), start, end)].map(isoOf))
+}
+
 function notesOf(first: number, last: number, spans: Span[], events: { t: number; label: string }[]): string[] {
   const out = spans.filter((s) => s.a <= last && s.b >= first).map((s) => `${periodText(Math.max(s.a, first), Math.min(s.b, last))} ${s.label}`)
   for (const e of events) if (first <= e.t && e.t <= last) out.push(`${shortDay(e.t)} ${e.label}`)

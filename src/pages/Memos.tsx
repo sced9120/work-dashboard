@@ -315,6 +315,7 @@ export default function Memos({ onGo }: { onGo: (p: PageId) => void }): JSX.Elem
                 <>
                 {!flow.nodes.length && <FlowAsk onGo={onGo} />}
                 <WorkflowEditor
+                  key={current.id}
                   topic={draft.title.trim() || '자유 흐름도'}
                   value={flow}
                   onChange={(next) => {

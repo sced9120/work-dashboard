@@ -28,6 +28,9 @@ import { AUTO_MODELS, isAutoModel } from '../../shared/types'
 import { OPENAI_FALLBACK, GPT_CHEAP, autoLabel, decideGemini, decideOpenaiLocal, parseRoute, routeFromParsed, routerInput, routerPrompt, scoreTurns } from '../../shared/autoroute'
 import type { Effort, OpenaiRoute, ScoreMeta, ThinkingLevel } from '../../shared/autoroute'
 import { geminiModeOf, isModernGemini } from '../../shared/gemini'
+import { claudeTakesTemperature } from '../../shared/claude'
+import { WEB_ON, addQuery, addSource, applyCites, newWebCollect, pointToIndex, takeGrounding, webOff } from '../../shared/websearch'
+import type { WebCollect, WebInfo } from '../../shared/websearch'
 import { EXAONE_NO_LIST, VERTEX_NO_LIST, listRequestFor, parseModelList } from '../../shared/modelList'
 import { geminiCredential, geminiFetch, geminiMissingText, vertexErrorText } from './vertex'
 import { runSub } from './subscription'
@@ -36,6 +39,7 @@ import { subOn, isSubProvider } from '../../shared/subscription'
 import { SETEUK_CHAT_KNOWLEDGE, wantsSeteukKnowledge } from '../../shared/seteukKnowledge'
 import { readSse } from './sse'
 import type { ChatSendTurn, ChatStreamReply, ChatStreamRequest } from '../../shared/chat'
+import { askedOf, pickPassages } from '../../shared/passages'
 import { CHAT_IMAGE_TYPES, CHAT_MAX_BINARY, CHAT_MAX_FILE, CHAT_MAX_TEXT } from '../../shared/chat'
 import fs from 'node:fs'
 import { formatGianmun, gianmunPrompt, type GianmunRef } from '../../shared/gianmun'
@@ -397,6 +401,8 @@ const openaiNoEffort = new Set<string>()
 /** thinkingConfig(thinkingLevel) 를 거절한 Gemini 모델들 — 같은 방식 */
 const geminiNoThinking = new Set<string>()
 const OPENAI_CHAT_URL = 'https://api.openai.com/v1/chat/completions'
+/** 인터넷 검색은 이 주소에서만 된다 */
+const OPENAI_RESPONSES_URL = 'https://api.openai.com/v1/responses'
 
 /**
  * OpenAI 요청 한 번. 모르던 거절(400)은 그 항목(temperature · reasoning_effort)만 빼고 한 번씩 다시 보낸다.
@@ -407,12 +413,13 @@ async function openaiPost(
   headers: Record<string, string>,
   mk: (o: { temp: boolean; effort: boolean }) => string,
   first: { temp: boolean; effort: boolean },
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  url = OPENAI_CHAT_URL
 ): Promise<Response> {
   let temp = first.temp
   let effort = first.effort && !openaiNoEffort.has(model)
   for (;;) {
-    const res = await httpFetch(OPENAI_CHAT_URL, { method: 'POST', headers, body: mk({ temp, effort }), ...(signal ? { signal } : {}) })
+    const res = await httpFetch(url, { method: 'POST', headers, body: mk({ temp, effort }), ...(signal ? { signal } : {}) })
     if (res.ok || res.status !== 400 || (!temp && !effort)) return res
     const txt = await res.text().catch(() => '')
     if (effort && /reasoning/i.test(txt)) {
@@ -628,7 +635,7 @@ async function claudeChat(
       max_tokens: MAX_OUTPUT_TOKENS,
       ...(sys ? { system: sys } : {}),
       messages: turns.map((t) => ({ role: t.role, content: t.content })),
-      temperature: 0.2
+      ...(claudeTakesTemperature(model) ? { temperature: 0.2 } : {})
     })
   })
 
@@ -859,9 +866,10 @@ export interface SourceItem {
  * 보관 자료를 AI 에 싣기 전에 — 정한 길이로 자르고 이름 · 연락처 · 학번을 가린다 (3.9.11~).
  * 잘랐으면 AI 가 뒤가 더 있는 줄 알게 끝에 적는다.
  */
-function sourceBody(s: SourceItem, room: number): { label: string; body: string; hid: number } {
-  const cut = s.text.slice(0, room)
-  const more = s.text.length > room ? '\n(… 길어서 여기까지만 실었습니다)' : ''
+function sourceBody(s: SourceItem, room: number, ask?: { q: string; prior: string[] }): { label: string; body: string; hid: number } {
+  // 질문이 있으면 앞에서 자르지 않고 맞는 대목을 (3.9.12~). 가린 뒤 길이가 조금 달라도 괜찮다
+  const cut = ask ? pickPassages(s.text, ask.q, ask.prior, room).body : s.text.slice(0, room)
+  const more = s.text.length > room ? (ask ? '\n(… 길어서 질문과 맞는 대목만 실었습니다)' : '\n(… 길어서 여기까지만 실었습니다)') : ''
   if (s.open) return { label: s.label, body: cut + more, hid: 0 }
   const r = scrubPersonal(cut)
   return { label: scrubPersonal(s.label).text, body: r.text + more, hid: r.hits.reduce((n, h) => n + h.n, 0) }
@@ -890,7 +898,7 @@ export async function answerFromSources(
   for (let i = 0; i < sources.length; i++) {
     if (used >= ANSWER_BUDGET) break
     const room = ANSWER_BUDGET - used
-    const { label, body } = sourceBody(sources[i], Math.min(room, 6000))
+    const { label, body } = sourceBody(sources[i], Math.min(room, 6000), { q: query, prior: [] })
     blocks.push(`[${i + 1}] ${label}\n${body}`)
     used += body.length
   }
@@ -1538,9 +1546,10 @@ export const droppedTurns = (history: ChatSendTurn[]): number => {
  * 화면이 보낸 대화를 모델에 보낼 모양으로. 올린 파일은 그 마디에 함께 싣는다 — 다음 질문에서도 AI 가 파일을 볼 수 있게.
  * 글로 뽑은 파일은 글로, 사진 · 스캔 PDF 는 이 PC 의 파일을 다시 읽어 그대로. 파일 그대로 보내는 것은 최근 것부터 한도까지.
  */
-export function richTurns(history: ChatSendTurn[], provider: Provider): RichTurn[] {
+export function richTurns(history: ChatSendTurn[], provider: Provider, query = '', onLong?: (name: string, how: 'match' | 'spread', used: number, total: number) => void): RichTurn[] {
   const all = (Array.isArray(history) ? history : []).filter((t) => t && (t.role === 'user' || t.role === 'assistant'))
   const list = all.slice(-CHAT_HISTORY)
+  const asked = askedOf(all, query)
   // Claude · Gemini 는 첫 마디가 반드시 user 여야 한다. 잘려서 assistant 로 시작하면 앞을 버린다.
   while (list.length && list[0].role !== 'user') list.shift()
   // 오래된 마디는 잘라도, 그때 올린 파일(양식 · 자료)은 잊지 않게 남는 첫 질문에 함께 싣는다
@@ -1561,8 +1570,12 @@ export function richTurns(history: ChatSendTurn[], provider: Provider): RichTurn
     const files: BinPart[] = []
     for (const a of Array.isArray(t.attachments) ? t.attachments : []) {
       if (a.kind === 'text') {
-        const body = String(a.text ?? '').slice(0, CHAT_MAX_TEXT)
-        notes.push(`[올린 파일: ${a.name}]\n${body}${String(a.text ?? '').length > CHAT_MAX_TEXT ? '\n(… 길어서 여기까지만 보냅니다)' : ''}`)
+        // 긴 파일은 이번 질문과 맞는 대목만 — 질문이 바뀌면 대목도 바뀐다 (3.9.12~)
+        const p = pickPassages(String(a.text ?? ''), asked.q, asked.prior, CHAT_MAX_TEXT)
+        if (p.how !== 'all') onLong?.(a.name, p.how, p.used, p.total)
+        notes.push(
+          `[올린 파일: ${a.name}${p.how === 'all' ? '' : ` — 전체 ${p.total.toLocaleString()}자 가운데 ${p.how === 'match' ? '이번 질문과 맞는 대목' : '처음부터 끝까지 고르게 뽑은 대목'} ${p.used.toLocaleString()}자만 실음. 실린 곳에 답이 없으면 "없다"고 단정하지 말고, 실리지 않은 곳에 있을 수 있다고 밝힌 뒤 찾을 낱말을 물으세요`}]\n${p.body}`
+        )
         continue
       }
       const mime = String(a.mime ?? '')
@@ -1612,7 +1625,7 @@ const HWP_RULE =
   '한글 · 문서(보고서 · 공문 · 안내문)로 달라고 하면 # 제목, ## 소제목, 목록, 표를 갖춘 깔끔한 Markdown 으로 답하세요. 답 아래 [한글로 저장] 단추가 그 답을 한글 파일로 만들어 주므로 "한글 파일은 만들 수 없다" 고 하지 말고, 답 끝에 한 번만 그 단추를 알려 주세요. 불필요한 이모지는 쓰지 않습니다.'
 
 /** 업무 도우미 지침 — 근거를 예산 안에서 담고, 실제로 담긴 것만 출처로 남긴다 */
-export function workSystem(jobTitle: string, mine: string, sources: SourceItem[], today: string, forms: string[]): { system: string; used: string[]; hid: number } {
+export function workSystem(jobTitle: string, mine: string, sources: SourceItem[], today: string, forms: string[], ask?: { q: string; prior: string[] }): { system: string; used: string[]; hid: number } {
   let used = 0
   let hid = 0
   const blocks: string[] = []
@@ -1620,7 +1633,7 @@ export function workSystem(jobTitle: string, mine: string, sources: SourceItem[]
   for (let i = 0; i < sources.length; i++) {
     if (used >= CHAT_BUDGET) break
     const room = Math.min(CHAT_BUDGET - used, sources[i].room ?? 5000)
-    const r = sourceBody(sources[i], room)
+    const r = sourceBody(sources[i], room, ask)
     const body = r.body
     hid += r.hid
     blocks.push(`[${usedLabels.length + 1}] ${r.label}\n${body}`)
@@ -1691,7 +1704,25 @@ export interface StreamResult {
   text: string
   finish: string
   stopped: boolean
+  /** 인터넷에서 찾았으면 */
+  web?: WebInfo
 }
+
+/** 검색을 켜고 보내는 한 번 */
+interface WebRun {
+  got: WebCollect
+  /** 찾기 시작함(false) · 찾음(true) */
+  onSearch: (done?: boolean) => void
+}
+
+/** 검색을 붙여 보냈더니 서비스가 거절함 (못 쓰는 모델 · 무료 키 · 관리자가 끔) */
+class WebRefused extends Error {}
+const WEB_REFUSED_WHY = '이 모델이나 키로는 인터넷 검색을 쓸 수 없습니다. Gemini 무료 키는 검색이 되지 않습니다'
+/** 거절당한 서비스 · 모델은 잠시 검색을 붙이지 않는다 (질문마다 두 번씩 보내지 않게) */
+const WEB_OFF_MS = 10 * 60 * 1000
+const webOffUntil = new Map<string, number>()
+/** 답 하나에 찾는 횟수 상한 */
+const WEB_MAX = 5
 
 type OnText = (full: string) => void
 
@@ -1748,7 +1779,7 @@ async function streamOpenai(key: string, model: string, system: string, turns: R
   return finish
 }
 
-async function streamGemini(settings: LocalSettings, model: string, system: string, turns: RichTurn[], temperature: number | null, onText: OnText, signal: AbortSignal, extras?: StreamExtras): Promise<string> {
+async function streamGemini(settings: LocalSettings, model: string, system: string, turns: RichTurn[], temperature: number | null, onText: OnText, signal: AbortSignal, extras?: StreamExtras, web?: WebRun): Promise<string> {
   const mode = geminiModeOf(settings)
   const body = (withThinking: boolean): string =>
     JSON.stringify({
@@ -1758,6 +1789,7 @@ async function streamGemini(settings: LocalSettings, model: string, system: stri
         // 그림 · PDF 를 먼저, 글을 뒤에 (Google 이 권하는 차례)
         parts: [...t.files.map((f) => ({ inlineData: { mimeType: f.mime, data: f.data } })), ...(t.text ? [{ text: t.text }] : [])]
       })),
+      ...(web ? { tools: [mode === 'key' ? { google_search: {} } : { googleSearch: {} }] } : {}),
       generationConfig: {
         // Gemini 3.6 Flash 이후 · 3.5 Flash-Lite 는 temperature 를 받지 않는다
         ...(temperature !== null && !isModernGemini(model) ? { temperature } : {}),
@@ -1768,7 +1800,7 @@ async function streamGemini(settings: LocalSettings, model: string, system: stri
   let think = !!extras?.thinkingLevel && !geminiNoThinking.has(model)
   let res: Response
   for (;;) {
-    res = await geminiFetch(settings, model, 'streamGenerateContent', body(think), signal)
+    res = await geminiFetch(settings, model, 'streamGenerateContent', body(think), signal, !web)
     if (res.ok || res.status !== 400 || !think) break
     const txt = await res.text().catch(() => '')
     // 생각 정도를 못 받는 모델이면 빼고 다시, 이후 요청에도 안 보낸다
@@ -1777,15 +1809,18 @@ async function streamGemini(settings: LocalSettings, model: string, system: stri
       think = false
       continue
     }
+    if (web) throw new WebRefused(txt.slice(0, 200))
     throw new Error(await describeHttpError(new Response(txt, { status: res.status }), 'Gemini', mode))
   }
+  // 무료 키는 검색이 안 되어 429 · 403 이 온다 — 검색 없이 다시
+  if (!res.ok && web) throw new WebRefused(String(res.status))
   if (!res.ok) throw new Error(await describeHttpError(res, 'Gemini', mode))
   let text = ''
   let finish = ''
   let blocked = ''
   await readSse(res, (data) => {
     let d: {
-      candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[]
+      candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string; groundingMetadata?: unknown }[]
       promptFeedback?: { blockReason?: string }
       error?: { message?: string }
     }
@@ -1804,6 +1839,10 @@ async function streamGemini(settings: LocalSettings, model: string, system: stri
       }
     }
     if (grew) onText(text)
+    if (web && c?.groundingMetadata) {
+      takeGrounding(web.got, c.groundingMetadata, text)
+      web.onSearch()
+    }
     if (c?.finishReason) finish = c.finishReason
     if (d.promptFeedback?.blockReason) blocked = d.promptFeedback.blockReason
   })
@@ -1811,50 +1850,190 @@ async function streamGemini(settings: LocalSettings, model: string, system: stri
   return finish
 }
 
-async function streamClaude(key: string, model: string, system: string, turns: RichTurn[], temperature: number | null, onText: OnText, signal: AbortSignal): Promise<string> {
-  const res = await httpFetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    signal,
-    headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({
+/** 인터넷 검색을 켠 OpenAI — Responses API. 대화는 OpenAI 서버에 남기지 않는다(store: false) */
+async function streamOpenaiWeb(key: string, model: string, system: string, turns: RichTurn[], temperature: number | null, onText: OnText, signal: AbortSignal, web: WebRun, extras?: StreamExtras): Promise<string> {
+  const input = turns.map((t) =>
+    t.role === 'user' && t.files.length
+      ? {
+          role: 'user',
+          content: [
+            { type: 'input_text', text: t.text || '(파일을 보냅니다)' },
+            ...t.files.map((f) =>
+              f.mime.startsWith('image/')
+                ? { type: 'input_image', image_url: `data:${f.mime};base64,${f.data}` }
+                : { type: 'input_file', filename: 'document.pdf', file_data: `data:${f.mime};base64,${f.data}` }
+            )
+          ]
+        }
+      : { role: t.role, content: t.text }
+  )
+  const body = (o: { temp: boolean; effort: boolean }): string =>
+    JSON.stringify({
       model,
-      max_tokens: MAX_OUTPUT_TOKENS,
+      ...(system ? { instructions: system } : {}),
+      input,
       stream: true,
-      ...(system ? { system } : {}),
-      ...(temperature !== null ? { temperature } : {}),
-      messages: turns.map((t) => ({
-        role: t.role,
-        content: t.files.length
-          ? [
-              ...t.files.map((f) =>
-                f.mime === 'application/pdf'
-                  ? { type: 'document', source: { type: 'base64', media_type: f.mime, data: f.data } }
-                  : { type: 'image', source: { type: 'base64', media_type: f.mime, data: f.data } }
-              ),
-              { type: 'text', text: t.text || '(파일을 보냅니다)' }
-            ]
-          : t.text
-      }))
+      store: false,
+      tools: [{ type: 'web_search', user_location: { type: 'approximate', country: 'KR', timezone: 'Asia/Seoul' } }],
+      max_tool_calls: WEB_MAX * 2,
+      ...(o.temp ? { temperature } : {}),
+      ...(o.effort && extras?.effort ? { reasoning: { effort: extras.effort } } : {})
     })
-  })
-  if (!res.ok) throw new Error(await describeHttpError(res, 'Claude'))
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }
+  let res: Response
+  try {
+    res = await openaiPost(model, headers, body, { temp: temperature !== null && openaiSupportsTemperature(model), effort: !!extras?.effort }, signal, OPENAI_RESPONSES_URL)
+  } catch (e) {
+    if (signal.aborted) throw e
+    throw new WebRefused(e instanceof Error ? e.message : String(e))
+  }
+  if (!res.ok) throw new WebRefused(String(res.status))
   let text = ''
   let finish = ''
+  /** 지금 받는 글 조각이 전체 글에서 시작하는 자리 — 출처 자리는 조각 안에서 센다 */
+  let part = ''
+  let base = 0
   await readSse(res, (data) => {
-    let d: { type?: string; delta?: { type?: string; text?: string; stop_reason?: string }; error?: { message?: string } }
+    let d: {
+      type?: string
+      delta?: string
+      message?: string
+      item_id?: string
+      content_index?: number
+      annotation?: { type?: string; url?: string; title?: string; end_index?: number }
+      item?: { type?: string; action?: { type?: string; query?: string; queries?: string[] } }
+      response?: { error?: { message?: string } | null; incomplete_details?: { reason?: string } | null }
+    }
     try {
       d = JSON.parse(data)
     } catch {
       return
     }
-    if (d.type === 'error') throw new Error(`Claude 오류: ${d.error?.message ?? ''}`)
-    if (d.type === 'content_block_delta' && d.delta?.type === 'text_delta' && d.delta.text) {
-      text += d.delta.text
+    if (d.type === 'error') throw new Error(`OpenAI 오류: ${d.message ?? ''}`)
+    if (d.type === 'response.failed') throw new Error(`OpenAI 오류: ${d.response?.error?.message ?? ''}`)
+    if ((d.type === 'response.output_text.delta' || d.type === 'response.refusal.delta') && d.delta) {
+      const id = `${d.item_id ?? ''}/${d.content_index ?? 0}`
+      if (id !== part) {
+        if (text.trim()) text = `${text.trimEnd()}\n\n`
+        part = id
+        base = text.length
+      }
+      text += d.delta
       onText(text)
-    }
-    if (d.type === 'message_delta' && d.delta?.stop_reason) finish = d.delta.stop_reason
+    } else if (d.type === 'response.output_text.annotation.added' && d.annotation?.type === 'url_citation') {
+      const ref = addSource(web.got, d.annotation.url, d.annotation.title)
+      if (ref >= 0) web.got.marks.push({ at: base + pointToIndex(text.slice(base), Number(d.annotation.end_index) || 0), refs: [ref] })
+    } else if (d.type === 'response.web_search_call.in_progress' || d.type === 'response.web_search_call.searching') web.onSearch(false)
+    else if (d.type === 'response.output_item.done' && d.item?.type === 'web_search_call') {
+      for (const q of d.item.action?.queries ?? [d.item.action?.query]) addQuery(web.got, q)
+      web.onSearch()
+    } else if (d.type === 'response.completed') finish = 'stop'
+    else if (d.type === 'response.incomplete') finish = d.response?.incomplete_details?.reason === 'max_output_tokens' ? 'length' : 'incomplete'
   })
+  if (!finish) throw new Error('OpenAI 와의 연결이 답 도중에 끊겼습니다. 다시 해 보세요.')
   return finish
+}
+
+/** Claude 답의 한 덩어리 — 검색이 길어 잠시 멈추면(pause_turn) 받은 그대로 돌려보내 이어 받는다 */
+type ClaudeBlock = Record<string, unknown> & { type?: string; text?: string; citations?: unknown[]; name?: string; input?: unknown }
+
+async function streamClaude(key: string, model: string, system: string, turns: RichTurn[], temperature: number | null, onText: OnText, signal: AbortSignal, web?: WebRun): Promise<string> {
+  const messages: unknown[] = turns.map((t) => ({
+    role: t.role,
+    content: t.files.length
+      ? [
+          ...t.files.map((f) =>
+            f.mime === 'application/pdf'
+              ? { type: 'document', source: { type: 'base64', media_type: f.mime, data: f.data } }
+              : { type: 'image', source: { type: 'base64', media_type: f.mime, data: f.data } }
+          ),
+          { type: 'text', text: t.text || '(파일을 보냅니다)' }
+        ]
+      : t.text
+  }))
+  let text = ''
+  let finish = ''
+  let searched = false
+  for (let round = 0; ; round++) {
+    const res = await httpFetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      signal,
+      headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({
+        model,
+        // 검색하면 생각과 찾은 말도 이 안에서 쓴다
+        max_tokens: web ? 16000 : MAX_OUTPUT_TOKENS,
+        stream: true,
+        ...(system ? { system } : {}),
+        ...(temperature !== null && claudeTakesTemperature(model) ? { temperature } : {}),
+        ...(web ? { tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: WEB_MAX, user_location: { type: 'approximate', timezone: 'Asia/Seoul' } }] } : {}),
+        messages
+      })
+    })
+    if (!res.ok && web && !round) throw new WebRefused(String(res.status))
+    if (!res.ok) throw new Error(await describeHttpError(res, 'Claude'))
+    finish = ''
+    const blocks: ClaudeBlock[] = []
+    const json = new Map<number, string>()
+    await readSse(res, (data) => {
+      let d: {
+        type?: string
+        index?: number
+        content_block?: ClaudeBlock
+        delta?: { type?: string; text?: string; stop_reason?: string; partial_json?: string; thinking?: string; signature?: string; citation?: { url?: string; title?: string } }
+        error?: { message?: string }
+      }
+      try {
+        d = JSON.parse(data)
+      } catch {
+        return
+      }
+      if (d.type === 'error') throw new Error(`Claude 오류: ${d.error?.message ?? ''}`)
+      const i = d.index ?? 0
+      const b = blocks[i]
+      if (d.type === 'content_block_start' && d.content_block) {
+        blocks[i] = { ...d.content_block }
+        if (d.content_block.type === 'server_tool_use') web?.onSearch(false)
+        if (d.content_block.type === 'web_search_tool_result') {
+          searched = true
+          web?.onSearch()
+        }
+      } else if (d.type === 'content_block_delta' && d.delta) {
+        const x = d.delta
+        if (x.type === 'text_delta' && x.text) {
+          // 찾기 전에 한 말과 찾은 뒤의 답이 한 줄로 붙지 않게
+          if (searched && text.trim()) text = `${text.trimEnd()}\n\n`
+          searched = false
+          text += x.text
+          if (b) b.text = `${b.text ?? ''}${x.text}`
+          onText(text)
+        } else if (x.type === 'citations_delta' && b) {
+          b.citations = [...(b.citations ?? []), x.citation]
+        } else if (x.type === 'input_json_delta') json.set(i, `${json.get(i) ?? ''}${x.partial_json ?? ''}`)
+        else if (x.type === 'thinking_delta' && b) b.thinking = `${b.thinking ?? ''}${x.thinking ?? ''}`
+        else if (x.type === 'signature_delta' && b) b.signature = `${b.signature ?? ''}${x.signature ?? ''}`
+      } else if (d.type === 'content_block_stop' && b) {
+        if (json.get(i)) {
+          try {
+            b.input = JSON.parse(json.get(i)!)
+          } catch {
+            // 끊긴 입력 — 그대로 둔다
+          }
+        }
+        if (web && b.type === 'server_tool_use' && b.name === 'web_search') {
+          addQuery(web.got, (b.input as { query?: string } | undefined)?.query)
+          web.onSearch(false)
+        }
+        if (web && b.type === 'text' && b.citations?.length) {
+          const refs = (b.citations as { url?: string; title?: string }[]).map((c) => addSource(web.got, c?.url, c?.title)).filter((n) => n >= 0)
+          if (refs.length) web.got.marks.push({ at: text.length, refs: [...new Set(refs)] })
+        }
+      }
+      if (d.type === 'message_delta' && d.delta?.stop_reason) finish = d.delta.stop_reason
+    })
+    if (finish !== 'pause_turn' || round >= 3) return finish
+    messages.push({ role: 'assistant', content: blocks.filter(Boolean) })
+  }
 }
 
 /**
@@ -1870,7 +2049,9 @@ export async function streamChat(
   temperature: number | null,
   onText: OnText,
   signal: AbortSignal,
-  extras?: StreamExtras
+  extras?: StreamExtras,
+  /** 인터넷 검색 — 켜면 AI 가 필요할 때 찾는다. 못 쓰는 모델 · 키면 검색 없이 답한다 */
+  opts?: { web?: boolean; onStep?: (s: WorkStep) => void }
 ): Promise<StreamResult> {
   const choice = resolveChoice(settings, feature, override)
   const key = keyFor(settings, choice.provider)
@@ -1880,23 +2061,60 @@ export async function streamChat(
     last = full
     onText(full)
   }
+  const step = opts?.onStep ?? ((): void => undefined)
+  const viaSub = key === SUB_KEY && isSubProvider(choice.provider)
+  const offKey = `${choice.provider}|${choice.model}|${key.slice(-6)}`
+  // 검색을 쓸 수 있는 길인가 — 까닭이 있으면 AI 와 화면에 함께 알린다
+  let whyOff = ''
+  if (!opts?.web) whyOff = '선생님이 입력 칸 아래 [인터넷 검색] 을 꺼 두었습니다. 켜면 찾아볼 수 있습니다'
+  else if (choice.provider === 'exaone') whyOff = 'K-EXAONE 은 인터넷 검색을 하지 못합니다. 다른 AI 를 고르면 됩니다'
+  else if (viaSub && choice.provider === 'gemini') whyOff = 'Gemini 구독 로그인으로는 인터넷 검색을 하지 못합니다. API 키로 연결하면 됩니다'
+  else if ((webOffUntil.get(offKey) ?? 0) > Date.now()) whyOff = WEB_REFUSED_WHY
+  if (opts?.web && whyOff) step({ id: 'web', label: '인터넷 검색 없이 답함', state: 'warn', detail: whyOff })
+  const got = newWebCollect()
+  const web: WebRun | undefined = whyOff
+    ? undefined
+    : {
+        got,
+        onSearch: (done = true) => step({ id: 'web', label: done ? '인터넷에서 찾아봄' : '인터넷에서 찾는 중', state: done ? 'done' : 'run', detail: got.queries.slice(-3).join(' · ').slice(0, 120) })
+      }
+  const sysFor = (w: boolean): string => {
+    // 지침을 비워 두고 부르는 쪽(opts 없음)은 그대로 둔다
+    if (!opts) return system
+    return `${system}\n\n${w ? WEB_ON : webOff(whyOff || WEB_REFUSED_WHY)}`
+  }
+  /** 모은 출처를 답에 단다 — 멈춘 답에도 */
+  const wrap = (text: string): { text: string; web?: WebInfo } => {
+    if (!got.queries.length && !got.sources.length) return { text }
+    const r = applyCites(text, got)
+    return { text: r.text, web: r.web }
+  }
   try {
     if (key === SUB_KEY && isSubProvider(choice.provider)) {
       const sub: SubTurn[] = turns.map((t) => ({ role: t.role, text: t.text, ...(t.files.length ? { dropped: t.files.length } : {}) }))
-      const r = await runSub({ provider: choice.provider, model: subModel(settings, choice.model), system, turns: sub, json: false, signal, onText: seen })
-      return { text: r.text, finish: r.stopped ? 'stopped' : 'stop', stopped: r.stopped }
+      const r = await runSub({ provider: choice.provider, model: subModel(settings, choice.model), system: sysFor(!!web), turns: sub, json: false, signal, onText: seen, ...(web ? { web: (q: string, done: boolean) => (addQuery(got, q), web.onSearch(done)) } : {}) })
+      return { ...wrap(r.text), finish: r.stopped ? 'stopped' : 'stop', stopped: r.stopped }
     }
-    const finish =
-      choice.provider === 'openai'
-        ? await streamOpenai(key, choice.model, system, turns, temperature, seen, signal, extras)
-        : choice.provider === 'gemini'
-          ? await streamGemini(settings, choice.model, system, turns, temperature, seen, signal, extras)
-          : choice.provider === 'claude'
-            ? await streamClaude(key, choice.model, system, turns, temperature, seen, signal)
-            : await streamExaone(key, choice.model, system, turns, temperature, seen, signal)
-    return { text: last, finish, stopped: false }
+    const run = (w?: WebRun): Promise<string> => {
+      const sys = sysFor(!!w)
+      if (choice.provider === 'openai') return w ? streamOpenaiWeb(key, choice.model, sys, turns, temperature, seen, signal, w, extras) : streamOpenai(key, choice.model, sys, turns, temperature, seen, signal, extras)
+      if (choice.provider === 'gemini') return streamGemini(settings, choice.model, sys, turns, temperature, seen, signal, extras, w)
+      if (choice.provider === 'claude') return streamClaude(key, choice.model, sys, turns, temperature, seen, signal, w)
+      return streamExaone(key, choice.model, sys, turns, temperature, seen, signal)
+    }
+    let finish: string
+    try {
+      finish = await run(web)
+    } catch (e) {
+      // 검색을 붙여서 거절당했으면 검색 없이 한 번 더. 그래도 안 되면 그 오류를 알린다(키 · 한도 문제)
+      if (!(e instanceof WebRefused) || signal.aborted) throw e
+      finish = await run()
+      webOffUntil.set(offKey, Date.now() + WEB_OFF_MS)
+      step({ id: 'web', label: '인터넷 검색 없이 답함', state: 'warn', detail: WEB_REFUSED_WHY })
+    }
+    return { ...wrap(last), finish, stopped: false }
   } catch (e) {
-    if (signal.aborted) return { text: last, finish: 'stopped', stopped: true }
+    if (signal.aborted) return { ...wrap(last), finish: 'stopped', stopped: true }
     throw e
   }
 }
@@ -1946,7 +2164,7 @@ async function autoRoute(
 export async function chatStream(
   settings: LocalSettings,
   req: ChatStreamRequest,
-  extra: { sources: SourceItem[]; today: string; forms: string[]; mine: string },
+  extra: { sources: SourceItem[]; today: string; forms: string[]; mine: string; memory?: string },
   onText: OnText,
   signal: AbortSignal,
   /** 지금 하는 일을 화면에 알린다 (과정 줄 — 3.8.6~) */
@@ -1958,14 +2176,15 @@ export async function chatStream(
   const lastTurn = [...(Array.isArray(req.history) ? req.history : [])].reverse().find((t) => t && t.role === 'user')
   const atts = Array.isArray(lastTurn?.attachments) ? lastTurn!.attachments! : []
   if (atts.length) step({ id: 'files', label: `올린 파일 ${atts.length}개를 싣는 중`, state: 'run' })
-  const turns = richTurns(req.history, choice.provider)
+  const longs = new Map<string, string>()
+  const turns = richTurns(req.history, choice.provider, req.query, (name, how, used, total) => longs.set(name, `${name}: ${total.toLocaleString()}자 중 ${used.toLocaleString()}자(${how === 'match' ? '질문과 맞는 대목' : '고르게 뽑음'})`))
   const dropped = droppedTurns(req.history)
   if (dropped) step({ id: 'history', label: `대화가 길어 앞의 ${dropped}마디는 빼고 보냄`, state: 'warn', detail: '올린 파일은 그대로 실음' })
   if (atts.length) {
     const bin = atts.filter((a) => a.kind !== 'text').length
-    const long = atts.filter((a) => a.kind === 'text' && String(a.text ?? '').length > CHAT_MAX_TEXT)
-    step({ id: 'files', label: long.length ? `올린 파일 ${atts.length}개를 실음 — 긴 파일은 앞 ${CHAT_MAX_TEXT / 10000}만 자까지만` : `올린 파일 ${atts.length}개를 실음`, state: long.length ? 'warn' : 'done', detail: [...long.map((a) => a.name), atts.length - bin ? `글 ${atts.length - bin}개` : '', bin ? `사진 · PDF ${bin}개는 파일 그대로` : ''].filter(Boolean).join(' · ') })
+    step({ id: 'files', label: `올린 파일 ${atts.length}개를 실음`, state: 'done', detail: [atts.length - bin ? `글 ${atts.length - bin}개` : '', bin ? `사진 · PDF ${bin}개는 파일 그대로` : ''].filter(Boolean).join(' · ') })
   }
+  if (longs.size) step({ id: 'long', label: '긴 파일은 필요한 대목만 골라 실음', state: 'warn', detail: [...longs.values()].join(' · ') })
   if (!turns.length || turns[turns.length - 1].role !== 'user') return { ok: false, answer: '', sources: [], error: '보낼 질문이 없습니다.' }
   // 자동 모델(GPT 자동 · Gemini 자동)이면 이번 질문에 쓸 실제 모델을 먼저 정한다
   let routed: { model: string; label: string } | undefined
@@ -1987,13 +2206,17 @@ export async function chatStream(
     } else choice = { provider: choice.provider, model: concreteDefault(settings, choice.provider) }
   }
   const free = req.mode === 'free'
-  const work = free ? null : workSystem(String(req.jobTitle ?? ''), extra.mine, extra.sources, extra.today, extra.forms)
-  const base = `${free ? freeSystem(String(req.instruction ?? ''), extra.today) : work!.system}${dropped ? `\n\n(대화가 길어 앞의 ${dropped}마디는 빠져 있습니다. 앞에서 한 말을 물으면 지어내지 말고, 그 부분이 보이지 않으니 다시 적어 달라고 하세요.)` : ''}`
+  const work = free ? null : workSystem(String(req.jobTitle ?? ''), extra.mine, extra.sources, extra.today, extra.forms, askedOf(req.history, req.query))
+  const memory = String(extra.memory ?? '').trim()
+  if (memory) step({ id: 'memory', label: '기억해 둔 것을 함께 보냄', state: 'done', detail: `${memory.split('\n').filter((l) => l.trim()).length}줄` })
+  const NO_MEMORY = '\n\n(당신은 다음 대화까지 스스로 기억할 수 없습니다. 앞으로도 기억해 달라고 하면 기억했다고 하지 말고, 왼쪽 목록 아래 [늘 기억할 것] 에 적어 두면 모든 대화에서 알고 있게 된다고 알려 주세요.)'
+  const base = `${free ? freeSystem(String(req.instruction ?? ''), extra.today) : work!.system}${memory ? `\n\n--- 선생님이 늘 기억해 달라고 적어 둔 것 (선생님에 관한 사실과 선호. 이번 질문이나 이 대화의 지침과 부딪히면 그쪽을 따릅니다) ---\n${memory}` : ''}${NO_MEMORY}${dropped ? `\n\n(대화가 길어 앞의 ${dropped}마디는 빠져 있습니다. 앞에서 한 말을 물으면 지어내지 말고, 그 부분이 보이지 않으니 다시 적어 달라고 하세요.)` : ''}`
   // 학생부 이야기일 때만 2026 기재 지식을 붙인다 (다른 질문에는 토큰을 쓰지 않는다)
   const lastAsk = [...(Array.isArray(req.history) ? req.history : [])].reverse().find((t) => t && t.role === 'user')
   const system = wantsSeteukKnowledge(String(lastAsk?.content ?? '')) ? `${base}
 
 ${SETEUK_CHAT_KNOWLEDGE}` : base
+  const useWeb = req.web === true
   try {
     // 구독 로그인은 모델을 공식 프로그램이 고르므로(기본), 쓰지도 않는 모델 이름을 적어 오해하게 하지 않는다
     const viaSub = keyFor(settings, choice.provider) === SUB_KEY
@@ -2008,7 +2231,7 @@ ${SETEUK_CHAT_KNOWLEDGE}` : base
       }
       onText(full)
     }
-    const r = await streamChat(settings, 'chat', choice, system, turns, free ? null : 0.2, seen, signal, extras)
+    const r = await streamChat(settings, 'chat', choice, system, turns, free ? null : 0.2, seen, signal, extras, { web: useWeb, onStep: step })
     if (receiving) step({ id: 'recv', label: r.stopped ? '멈춘 곳까지 받음' : '답을 다 받음', state: r.stopped ? 'warn' : 'done', detail: `${r.text.trim().length.toLocaleString()}자` })
     if (!r.text.trim() && !r.stopped) return { ok: false, answer: '', sources: [], error: 'AI 가 빈 답을 보냈습니다. 다시 해 보거나 다른 모델을 골라 주세요.' }
     const cut = !r.stopped && /^(max_tokens|length|MAX_TOKENS)$/.test(r.finish)
@@ -2016,6 +2239,7 @@ ${SETEUK_CHAT_KNOWLEDGE}` : base
       ok: true,
       answer: r.text.trim() + (cut ? '\n\n(… 답이 길어 여기서 끊겼습니다. "이어서 써 줘" 라고 하면 이어 씁니다)' : ''),
       sources: work?.used ?? [],
+      ...(r.web ? { web: r.web } : {}),
       ...(dropped ? { dropped } : {}),
       ...(routed ? { routed } : {}),
       ...(r.stopped ? { stopped: true } : {})
@@ -2113,7 +2337,7 @@ async function claudeStudio(key: string, model: string, system: string, content:
     method: 'POST',
     ...(signal ? { signal } : {}),
     headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model, max_tokens: 16000, ...(system ? { system } : {}), messages: [{ role: 'user', content }], temperature: 0.2 })
+    body: JSON.stringify({ model, max_tokens: 16000, ...(system ? { system } : {}), messages: [{ role: 'user', content }], ...(claudeTakesTemperature(model) ? { temperature: 0.2 } : {}) })
   })
   if (!res.ok) throw new Error(await describeHttpError(res, 'Claude'))
   const data = (await res.json()) as { content?: { type: string; text?: string }[] }

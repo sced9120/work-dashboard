@@ -409,6 +409,62 @@ function pickDue(found: FoundDate[]): FoundDate | null {
   return [...(submit.length ? submit : pool)].sort((a, b) => b.ymd.localeCompare(a.ymd))[0] ?? null
 }
 
+export interface DueChoices {
+  /** 우리 학교가 지킬 기한들 — 이른 것부터 */
+  dues: { ymd: string; what: string; source: string; check: string }[]
+  /** 날짜가 아니라 말로 적은 기한. ymd 는 셈할 수 있을 때만 */
+  loose: { source: string; what: string; ymd: string }[]
+}
+
+const lastDay = (y: number, m: number): string => ymdOf(y, m, new Date(Date.UTC(y, m, 0)).getUTCDate())
+const plusDays = (ymd: string, n: number): string => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10)
+const LOOSE = /(?:(?:\d{1,2}\s*월|이번\s*달|금월|당월|이달|매월|매달|매\s*학기|학기|학년)\s*(?:말일?|초순?|중순|하순))(?![가-힣]*\s*고사)|\d{1,3}\s*(?:일|주일?|개월)\s*(?:이내|안에|전까지)/
+const DO = /까지|제출|신청|회신|보고|등록|납부|입력|송부/
+
+/** 말로 적은 기한을 날짜로 — 시행일을 알고 셈이 분명할 때만 */
+function looseDate(s: string, c: DateContext): string {
+  const month = /(\d{1,2})\s*월\s*말/.exec(s)
+  const base = c.base || c.today
+  if (month && Number(month[1]) >= 1 && Number(month[1]) <= 12) {
+    const y = Number(base.slice(0, 4))
+    return [lastDay(y, Number(month[1])), lastDay(y + 1, Number(month[1]))].find((x) => x >= base) ?? ''
+  }
+  if (!c.base) return ''
+  if (/(?:이번\s*달|금월|당월|이달)\s*말/.test(s)) return lastDay(Number(c.base.slice(0, 4)), Number(c.base.slice(5, 7)))
+  const within = /(?:시행일|공문\s*시행)\S*\s*(?:후\s*)?(\d{1,3})\s*일\s*(?:이내|안에)/.exec(s)
+  return within ? plusDays(c.base, Number(within[1])) : ''
+}
+
+/** 받은 공문에 기한이 여럿이거나 말로 적혀 있는지 — 확인 화면에서 사람이 고르게 (3.9.12~) */
+export function dueChoices(text: string, today: string): DueChoices {
+  const c = dateContext(text, today)
+  const dues: DueChoices['dues'] = []
+  for (const f of findDates(text, c)) {
+    if (!f.deadline || f.other || (c.base && f.ymd < c.base)) continue
+    const at = dues.findIndex((d) => d.ymd === f.ymd)
+    const one = { ymd: f.ymd, what: f.what || '제출 · 마감', source: f.source, check: f.check }
+    if (at < 0) dues.push(one)
+    else if (SUBMIT.test(f.source) && !SUBMIT.test(dues[at].source)) dues[at] = one
+  }
+  const loose: DueChoices['loose'] = []
+  for (const raw of lines(text)) {
+    if (REF_LINE.test(raw) || OTHER.test(raw)) continue
+    for (const piece of raw.split(/(?<=[가-힣]{2}[다요함임음됨](?:\.|;))\s+/)) {
+      if (!LOOSE.test(piece) || !DO.test(piece) || tokens(piece).length) continue
+      const source = tidy(piece).slice(0, 200)
+      if (!loose.some((x) => x.source === source)) loose.push({ source, what: whatOf(piece, []) || '제출 · 마감', ymd: looseDate(piece, c) })
+    }
+  }
+  return { dues: dues.sort((a, b) => a.ymd.localeCompare(b.ymd)).slice(0, 8), loose: loose.slice(0, 5) }
+}
+
+/** 확인 화면에 물을 것이 있을 때만. 첫 글이 본문 — 본문에 기한이 없으면 붙임까지 본다 */
+export function dueChoicesFor(texts: string[], today: string): DueChoices | undefined {
+  let c = dueChoices(texts[0] ?? '', today)
+  if (!c.dues.length && !c.loose.length && texts.length > 1) c = dueChoices(texts.join('\n'), today)
+  return c.dues.length > 1 || c.loose.length ? c : undefined
+}
+
 /** AI 없이 규칙으로 뽑는다. parts 의 첫 번째가 본문 */
 export function quickFacts(parts: { name: string; text: string }[], kind: DocKind, today: string): QuickFacts {
   const head = parts[0] ?? { name: '', text: '' }

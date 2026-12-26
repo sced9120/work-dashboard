@@ -1,5 +1,5 @@
 import Icon from '../components/Icon'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { ChatAttachment, ChatMeta, ChatMode } from '../../shared/chat'
 import { geminiReady } from '../../shared/gemini'
 import { keyReady } from '../../shared/subscription'
@@ -15,6 +15,7 @@ import type { ChatDoc, Msg, Rec } from '../lib/chatStore'
 import { docsOf,
   altInfo,
   editQuestion,
+  folderChat,
   showAlt,
   allPresets,
   deletePreset,
@@ -33,6 +34,7 @@ import { docsOf,
   setInstruction,
   setMode,
   setTrust,
+  setWeb,
   stopChat,
   updateMsg,
   useChats,
@@ -44,10 +46,15 @@ import { todayStr } from '../lib/util'
 import FormFillCard from '../components/FormFillCard'
 import FlowCard from '../components/FlowCard'
 import Markdown from '../components/Markdown'
+import { WebSources } from '../components/WebSources'
+import { citesToList, stripCites } from '../../shared/websearch'
 import ModelPicker from '../components/ModelPicker'
 import StepList from '../components/StepList'
 import { requestSettingsSection } from '../lib/settingsNav'
 import { useStickScroll } from '../lib/stickScroll'
+import { loadTopicData } from '../lib/topicStore'
+import { UNSORTED } from '../../shared/topics'
+import MemoryBox from '../components/MemoryBox'
 
 interface Props {
   jobTitle: string
@@ -71,6 +78,8 @@ const FREE_SUGGESTIONS = [
 
 const SIDE_KEY = 'wd_chat_side'
 const WIDE_KEY = 'wd_chat_wide'
+const BY_KEY = 'wd_chat_by'
+const NEW_FOLDER = ' new'
 
 /** 도우미가 내민 한글 파일 만들기 카드 */
 function DocCard({
@@ -189,12 +198,34 @@ const kindNote = (a: ChatAttachment): string =>
   a.kind === 'text' ? `${(a.text ?? '').length.toLocaleString()}자` : a.kind === 'image' ? '사진 그대로' : '스캔본 · 파일 그대로'
 
 /** 왼쪽 대화 목록 */
-function ChatList({ currentId, busyIds }: { currentId: string; busyIds: Set<string> }): JSX.Element {
-  const { metas } = useChats()
+function ChatList({ currentId, busyIds, onMemory }: { currentId: string; busyIds: Set<string>; onMemory: () => void }): JSX.Element {
+  const { metas, memory } = useChats()
   const ask = useConfirm()
   const [q, setQ] = useState('')
   const [editing, setEditing] = useState('')
   const [title, setTitle] = useState('')
+  // 날짜별 · 묶음별 (3.9.12~)
+  const [by, setBy] = useState<'date' | 'folder'>(() => (window.localStorage.getItem(BY_KEY) === 'folder' ? 'folder' : 'date'))
+  const [filing, setFiling] = useState('')
+  const [naming, setNaming] = useState<string | null>(null)
+  const [bundles, setBundles] = useState<string[]>([])
+  const pickBy = (v: 'date' | 'folder'): void => {
+    setBy(v)
+    window.localStorage.setItem(BY_KEY, v)
+  }
+  const folders = useMemo(() => [...new Set(metas.map((m) => m.folder ?? '').filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko')), [metas])
+  const startFiling = (id: string): void => {
+    setFiling(filing === id ? '' : id)
+    setNaming(null)
+    // 내 업무의 묶음 이름을 그대로 고를 수 있게
+    void loadTopicData().then((d) => setBundles([...new Set(Object.values(d.pins))].filter((b) => b !== UNSORTED).sort((a, b) => a.localeCompare(b, 'ko')))).catch(() => undefined)
+  }
+  const file = async (m: ChatMeta, folder: string): Promise<void> => {
+    setFiling('')
+    setNaming(null)
+    await folderChat(m.id, folder)
+    if (folder.trim()) pickBy('folder')
+  }
   // 대화 속 말로도 찾는다 — 치는 동안 잠깐 기다렸다가 메인에 묻는다
   const [inside, setInside] = useState<{ q: string; hits: Map<string, string> }>({ q: '', hits: new Map() })
   useEffect(() => {
@@ -216,7 +247,17 @@ function ChatList({ currentId, busyIds }: { currentId: string; busyIds: Set<stri
     return k ? metas.filter((m) => m.title.replace(/\s+/g, '').toLowerCase().includes(k) || hits?.has(m.id)) : metas
   }, [metas, q, hits])
   const groups = useMemo(() => {
-    const out: { name: string; items: ChatMeta[] }[] = []
+    const out: { name: string; items: ChatMeta[]; folder?: string }[] = []
+    if (by === 'folder') {
+      // 최근에 쓴 묶음이 위로, 묶지 않은 대화는 맨 아래로
+      for (const m of list) {
+        const f = m.folder ?? ''
+        const g = out.find((x) => x.folder === f)
+        if (g) g.items.push(m)
+        else out.push({ name: f || '묶지 않은 대화', folder: f, items: [m] })
+      }
+      return [...out.filter((g) => g.folder), ...out.filter((g) => !g.folder)]
+    }
     for (const m of list) {
       const g = chatGroup(m.updated)
       const last = out[out.length - 1]
@@ -224,7 +265,7 @@ function ChatList({ currentId, busyIds }: { currentId: string; busyIds: Set<stri
       else out.push({ name: g, items: [m] })
     }
     return out
-  }, [list])
+  }, [list, by])
 
   const remove = async (m: ChatMeta): Promise<void> => {
     const ok = await ask({
@@ -246,12 +287,30 @@ function ChatList({ currentId, busyIds }: { currentId: string; busyIds: Set<stri
         ＋ 새 채팅
       </button>
       <input type="search" className="chat-search" placeholder="제목 · 내용으로 찾기" aria-label="대화를 제목과 내용으로 찾기" value={q} onChange={(e) => setQ(e.target.value)} />
+      {metas.length > 0 && (
+        <div className="chat-by" role="radiogroup" aria-label="대화 목록 보는 법">
+          <button role="radio" aria-checked={by === 'date'} className={by === 'date' ? 'on' : ''} onClick={() => pickBy('date')}>
+            날짜별
+          </button>
+          <button role="radio" aria-checked={by === 'folder'} className={by === 'folder' ? 'on' : ''} onClick={() => pickBy('folder')}>
+            묶음별
+          </button>
+        </div>
+      )}
       <div className="chat-side-list">
+        {by === 'folder' && metas.length > 0 && !folders.length && <p className="hint">대화 옆의 폴더 단추를 누르면 업무 묶음에 넣을 수 있습니다.</p>}
         {!metas.length && <p className="hint">보관한 대화가 없습니다. 첫 질문을 보내면 여기에 남습니다.</p>}
         {metas.length > 0 && !list.length && !waiting && <p className="hint">「{q}」 이(가) 들어간 대화가 없습니다.</p>}
         {groups.map((g) => (
           <div key={g.name}>
-            <div className="chat-side-group">{g.name}</div>
+            <div className="chat-side-group">
+              <span>{g.name}</span>
+              {g.folder && (
+                <button className="chat-side-add" title={`「${g.folder}」 묶음에서 새 채팅`} aria-label={`${g.folder} 묶음에서 새 채팅`} onClick={() => newChat(undefined, g.folder)}>
+                  ＋
+                </button>
+              )}
+            </div>
             {g.items.map((m) =>
               editing === m.id ? (
                 <div key={m.id} className="chat-side-item active">
@@ -269,7 +328,8 @@ function ChatList({ currentId, busyIds }: { currentId: string; busyIds: Set<stri
                   />
                 </div>
               ) : (
-                <div key={m.id} className={`chat-side-item ${m.id === currentId ? 'active' : ''}`}>
+                <Fragment key={m.id}>
+                <div className={`chat-side-item ${m.id === currentId ? 'active' : ''}`}>
                   <button className="chat-side-open" onClick={() => void openChat(m.id)} title={m.title}>
                     <span className="chat-side-icon">
                       <Icon name={m.mode === 'free' ? 'chat' : 'book'} size={15} />
@@ -279,6 +339,9 @@ function ChatList({ currentId, busyIds }: { currentId: string; busyIds: Set<stri
                       {hits?.get(m.id) && <span className="chat-side-snip">{hits.get(m.id)}</span>}
                     </span>
                     {busyIds.has(m.id) && <span className="chat-side-busy" title="답을 받는 중" />}
+                  </button>
+                  <button className="chat-side-act" title={m.folder ? `묶음: ${m.folder}` : '묶음에 넣기'} aria-label={`${m.title} 묶음에 넣기`} aria-expanded={filing === m.id} onClick={() => startFiling(m.id)}>
+                    <Icon name="folder" size={15} />
                   </button>
                   <button
                     className="chat-side-act"
@@ -295,11 +358,61 @@ function ChatList({ currentId, busyIds }: { currentId: string; busyIds: Set<stri
                     <Icon name="trash" size={15} />
                   </button>
                 </div>
+                {filing === m.id &&
+                  (naming === null ? (
+                    <select
+                      autoFocus
+                      className="chat-side-file"
+                      aria-label="넣을 묶음"
+                      value={m.folder ?? ''}
+                      onChange={(e) => {
+                        if (e.target.value === NEW_FOLDER) setNaming('')
+                        else void file(m, e.target.value)
+                      }}
+                    >
+                      <option value="">묶지 않음</option>
+                      {folders.map((f) => (
+                        <option key={f} value={f}>
+                          {f}
+                        </option>
+                      ))}
+                      {bundles.some((b) => !folders.includes(b)) && (
+                        <optgroup label="내 업무 묶음">
+                          {bundles
+                            .filter((b) => !folders.includes(b))
+                            .map((b) => (
+                              <option key={b} value={b}>
+                                {b}
+                              </option>
+                            ))}
+                        </optgroup>
+                      )}
+                      <option value={NEW_FOLDER}>＋ 새 묶음 이름 적기…</option>
+                    </select>
+                  ) : (
+                    <input
+                      autoFocus
+                      className="chat-side-file"
+                      aria-label="새 묶음 이름"
+                      placeholder="예: 방과후학교 (Enter)"
+                      value={naming}
+                      onChange={(e) => setNaming(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.nativeEvent.isComposing && naming.trim()) void file(m, naming)
+                        if (e.key === 'Escape') setFiling('')
+                      }}
+                    />
+                  ))}
+                </Fragment>
               )
             )}
           </div>
         ))}
       </div>
+      <button className="chat-side-memory" onClick={onMemory} title="담당 업무 · 좋아하는 말투처럼 모든 대화에서 늘 알고 있을 것을 적어 둡니다">
+        <span>늘 기억할 것</span>
+        <span className="muted">{memory.trim() ? `${memory.trim().split('\n').filter((l) => l.trim()).length}줄` : '없음'}</span>
+      </button>
     </aside>
   )
 }
@@ -416,6 +529,8 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
   const rec = chats.recs[chats.currentId]
   const id = chats.currentId
   const live = chats.live[id]
+  /** 늘 기억할 것 칸 — 열려 있으면 더할 말('' 이면 그냥 보기) */
+  const [memo, setMemo] = useState<string | null>(null)
   const busy = !!live
   const busyIds = useMemo(() => new Set(Object.keys(chats.live)), [chats.live])
 
@@ -778,6 +893,11 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
             고치기
           </button>
         )}
+        {m.role === 'user' && !editing && /기억\s*해/.test(m.content) && (
+          <button className="chat-edit-btn chat-memo-btn" onClick={() => setMemo(m.content.trim().slice(0, 500))} title="다음 대화에서도 알고 있도록 [늘 기억할 것] 에 옮겨 적습니다">
+            늘 기억할 것에 적기
+          </button>
+        )}
         {!!m.dropped && (
           <div className="chat-dropped">대화가 길어 앞의 {m.dropped}마디는 빼고 답했습니다. 앞에서 한 이야기가 필요하면 다시 적어 주시거나 새 대화로 시작해 주세요.</div>
         )}
@@ -861,6 +981,8 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
           </div>
         )}
 
+        {m.role === 'assistant' && m.web && <WebSources web={m.web} />}
+
         {m.sources && m.sources.length > 0 && (
           <div className="chat-sources">
             <span className="chat-sources-label">근거</span>
@@ -892,7 +1014,7 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
                 </button>
               </span>
             )}
-            <button className="chat-act" onClick={() => void copy(m.content)} title="답을 복사합니다">
+            <button className="chat-act" onClick={() => void copy(citesToList(m.content, m.web))} title="답을 복사합니다">
               복사
             </button>
             {(() => {
@@ -902,11 +1024,11 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
               return (
                 <>
                   {n > 0 && (
-                    <button className={`chat-act chat-act-xlsx ${want.xlsx ? 'chat-act-hot' : ''}`} onClick={() => void saveXlsx(m.content)} title={n > 1 ? `답의 표 ${n}개를 시트 ${n}장짜리 엑셀 파일로 저장합니다` : '답의 표를 엑셀 파일로 저장합니다'}>
+                    <button className={`chat-act chat-act-xlsx ${want.xlsx ? 'chat-act-hot' : ''}`} onClick={() => void saveXlsx(stripCites(m.content))} title={n > 1 ? `답의 표 ${n}개를 시트 ${n}장짜리 엑셀 파일로 저장합니다` : '답의 표를 엑셀 파일로 저장합니다'}>
                       엑셀로 저장{n > 1 ? ` (표 ${n}개)` : ''}
                     </button>
                   )}
-                  <button className={`chat-act chat-act-hwp ${want.hwp ? 'chat-act-hot' : ''}`} onClick={() => void saveHwp(m.content, `${id}:${i}`)} title="이 답을 제목 · 목록 · 표를 살린 한글 파일(.hwpx)로 저장합니다">
+                  <button className={`chat-act chat-act-hwp ${want.hwp ? 'chat-act-hot' : ''}`} onClick={() => void saveHwp(citesToList(m.content, m.web), `${id}:${i}`)} title="이 답을 제목 · 목록 · 표를 살린 한글 파일(.hwpx)로 저장합니다">
                     한글로 저장
                   </button>
                 </>
@@ -966,7 +1088,7 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
       )}
 
       <div className={`chat-layout ${side ? '' : 'side-closed'}`}>
-        {side && <ChatList currentId={id} busyIds={busyIds} />}
+        {side && <ChatList currentId={id} busyIds={busyIds} onMemory={() => setMemo(memo === null ? '' : null)} />}
 
         <div className="chat-main">
           <div className="chat-bar">
@@ -1002,6 +1124,7 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
             </button>
           </div>
 
+          {memo !== null && <MemoryBox key={memo} add={memo} onClose={() => setMemo(null)} />}
           <div className="chat-thread" ref={scroll.ref}>
             <div className={`chat-col ${wide ? 'wide' : ''}`}>
               {free && rec && <InstructionBox rec={rec} locked={busy} />}
@@ -1074,6 +1197,15 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
               <div className="chat-composer-foot">
                 <button className="chat-tool" onClick={() => void attach()} disabled={busy || reading || !hasKey} title="문서 · 사진을 올려 함께 보며 이야기합니다. 끌어 놓거나, 화면 캡처를 Ctrl+V 로 붙여 넣어도 됩니다.">
                   {reading ? '읽는 중…' : '파일 올리기'}
+                </button>
+                <button
+                  className={`chat-tool ${chats.web ? 'on' : ''}`}
+                  aria-pressed={chats.web}
+                  onClick={() => setWeb(!chats.web)}
+                  disabled={busy || !hasKey}
+                  title={chats.web ? '켜짐 — AI 가 필요할 때만 인터넷에서 찾아보고 출처를 답니다. 찾을 때마다 AI 회사가 요금을 조금 받습니다. 누르면 끕니다.' : '꺼짐 — 인터넷에서 찾지 않고 답합니다. 누르면 켭니다.'}
+                >
+                  인터넷 검색 {chats.web ? '켜짐' : '꺼짐'}
                 </button>
                 <span className="spacer" />
                 {busy ? (

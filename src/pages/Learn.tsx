@@ -1,7 +1,7 @@
 import Icon from '../components/Icon'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DocKind, DraftFile, ExtractedDoc, ModelChoice, TaskDraft } from '../../shared/types'
-import { attachmentsOf, detectKind, DRAFT, draftStep, GUIDE, guessTemplate, KINDS, mixSteps, NOTICE, quickFacts, whenOf } from '../../shared/gongmun'
+import { attachmentsOf, detectKind, DRAFT, draftStep, dueChoicesFor, GUIDE, guessTemplate, KINDS, mixSteps, NOTICE, quickFacts, whenOf } from '../../shared/gongmun'
 import { geminiReady } from '../../shared/gemini'
 import { keyReady } from '../../shared/subscription'
 import { currentSchoolYear, schoolYearLabel } from '../../shared/types'
@@ -210,6 +210,7 @@ export default function Learn({ jobTitle, onGo }: Props): JSX.Element {
     ...d,
     filename: u.items[0].name,
     originals: originalsOf(u),
+    ...(u.kind === NOTICE && d.steps ? { choices: dueChoicesFor(u.items.filter(isRead).map((f) => f.doc!.text), todayStr()) } : {}),
     ...(yearPicked ? { school_year: year } : {})
   })
 

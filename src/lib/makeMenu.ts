@@ -26,7 +26,7 @@ export const MAKE: MakeGroup[] = [
       { page: '학습', icon: 'inbox', label: '문서로 업무 만들기', desc: '공문 · 기안문을 올리면 단계 · 날짜까지' },
       { page: '위원회', icon: 'doc', label: '학교 문서 만들기', desc: '제목 · 양식 · 내용만 적으면 AI가 한글 문서로 · 서식 붙임까지' },
       { page: '발표', icon: 'screen', label: '발표자료 만들기', desc: '연수 · 협의회 슬라이드' },
-      { page: '진도계획', icon: 'bars', label: '교과진도 계획', desc: '학사일정으로 주별 진도표 · 평가 계획' },
+      { page: '진도계획', icon: 'bars', label: '교과진도 계획', desc: '반별로 어디까지 나갔는지 · 진도표 · 평가 계획' },
       { page: '품의', icon: 'box', label: '물품 품의 목록', desc: '쇼핑몰 장바구니를 붙여 넣어 품목내역 엑셀로' },
       { page: '성취기준', icon: 'book', label: '성취기준 찾기', desc: '2022 개정 초 · 중 · 고 성취기준' }
     ]

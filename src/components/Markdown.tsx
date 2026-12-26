@@ -55,7 +55,7 @@ function inline(text: string, key = 'i'): ReactNode[] {
     else if (m[8]) {
       const url = m[9]
       out.push(
-        <a key={k} href={url} onClick={(e) => (e.preventDefault(), open(url))} title={url}>
+        <a key={k} href={url} className={/^웹\d+$/.test(m[8]) ? 'md-cite' : undefined} onClick={(e) => (e.preventDefault(), open(url))} title={url}>
           {inline(m[8], k)}
         </a>
       )

@@ -16,6 +16,35 @@ export interface CourseUnit {
   hours: number
   /** 관련 성취기준 — 한 줄에 하나 "[코드] 문장" */
   standards: string
+  /** 교과서 시작 쪽 · 끝 쪽 (모르면 0) */
+  pageFrom: number
+  pageTo: number
+}
+
+/** 선생님이 "그날 여기까지 했다" 고 맞춘 것 (courseProgress) */
+export interface ProgressMark {
+  date: string
+  /** 교과서 쪽. 0 이면 단원 · 차시로 */
+  page: number
+  unitId: string
+  lesson: number
+  /** 단원을 지웠을 때 쓰는 자리(시간) */
+  pos: number
+}
+
+export interface CourseClass {
+  id: string
+  /** 예: 1-3 */
+  name: string
+  /** 월~금 하루 수업 시간 */
+  hours: number[]
+  /** 손으로 고친 그날의 시간 (0 = 수업 못 함, 더 많으면 보강) */
+  held: Record<string, number>
+  /** 시간표에서 그 날만 바뀐 시간 */
+  moved: Record<string, number>
+  marks: ProgressMark[]
+  /** [수업 마침] 을 누른 날 — 그날 수업을 오늘 안에 마친 것으로 센다 */
+  done: string
 }
 
 export type EvalKind = '지필' | '수행'
@@ -33,6 +62,11 @@ export interface CourseEval {
 }
 
 export interface CoursePlan {
+  id: string
+  /** 교과서 이름 (비워도 된다) */
+  book: string
+  /** 맡은 반 — 비어 있으면 주별 진도표만 */
+  classes: CourseClass[]
   year: number
   term: 1 | 2
   grade: string
@@ -78,6 +112,9 @@ export function emptyPlan(today = new Date()): CoursePlan {
   const year = month >= 9 ? today.getFullYear() + 1 : today.getFullYear()
   const term: 1 | 2 = month >= 3 && month < 9 ? 2 : 1
   return {
+    id: newId('p'),
+    book: '',
+    classes: [],
     year,
     term,
     grade: '',
@@ -105,7 +142,30 @@ export function readPlan(raw: unknown): CoursePlan {
     return Number.isFinite(n) && n >= lo && n <= hi ? n : d
   }
   const arr = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? (v.filter((i) => i && typeof i === 'object') as Record<string, unknown>[]) : [])
+  const day = /^\d{4}-\d{2}-\d{2}$/
+  const hoursBy = (v: unknown): Record<string, number> => {
+    const out: Record<string, number> = {}
+    if (v && typeof v === 'object' && !Array.isArray(v)) for (const [d, h] of Object.entries(v).slice(0, 400)) if (day.test(d) && Number.isInteger(h) && h >= 0 && h <= 9) out[d] = h
+    return out
+  }
+  const real = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 10000 ? v : 0)
   return {
+    id: str(x.id, 40) || base.id,
+    book: str(x.book, 100),
+    classes: arr(x.classes)
+      .map((c) => ({
+        id: str(c.id, 40) || newId('c'),
+        name: str(c.name, 40),
+        hours: [0, 1, 2, 3, 4].map((i) => num(Array.isArray(c.hours) ? c.hours[i] : 0, 0, 0, 9)),
+        held: hoursBy(c.held),
+        moved: hoursBy(c.moved),
+        done: str(c.done, 10),
+        marks: arr(c.marks)
+          .map((m) => ({ date: str(m.date, 10), page: num(m.page, 0, 0, 2000), unitId: str(m.unitId, 40), lesson: real(m.lesson), pos: real(m.pos) }))
+          .filter((m) => day.test(m.date))
+          .slice(0, 400)
+      }))
+      .slice(0, 40),
     year: num(x.year, base.year, 2020, 2100),
     term: x.term === 2 ? 2 : 1,
     grade: str(x.grade, 40),
@@ -124,7 +184,7 @@ export function readPlan(raw: unknown): CoursePlan {
       .filter((e) => e.date && e.label)
       .slice(0, 100),
     units: arr(x.units)
-      .map((u) => ({ id: str(u.id, 40) || newId('u'), name: str(u.name, 200), hours: num(u.hours, 0, 0, 500), standards: str(u.standards, 5000) }))
+      .map((u) => ({ id: str(u.id, 40) || newId('u'), name: str(u.name, 200), hours: num(u.hours, 0, 0, 500), standards: str(u.standards, 5000), pageFrom: num(u.pageFrom, 0, 0, 2000), pageTo: num(u.pageTo, 0, 0, 2000) }))
       .slice(0, 60),
     evals: Array.isArray(x.evals)
       ? arr(x.evals)
@@ -183,7 +243,16 @@ export function distributeUnits(rows: WeekRow[], units: CourseUnit[]): UnitSlot[
 
 export function slotText(s: UnitSlot): string {
   const range = s.from === s.to ? `${s.from}차시` : `${s.from}~${s.to}차시`
-  return `${s.unit.name.trim() || '(단원 이름)'} (${range})`
+  // 교과서 쪽을 적었으면 그 차시에 해당하는 쪽도
+  const { pageFrom: a, pageTo: b, hours } = s.unit
+  let pages = ''
+  if (a > 0 && b >= a && hours > 0) {
+    const n = b - a + 1
+    const p2 = Math.max(a, a - 1 + Math.round((n * s.to) / hours))
+    const p1 = Math.min(p2, a + Math.round((n * (s.from - 1)) / hours))
+    pages = `, ${p1 === p2 ? p1 : `${p1}~${p2}`}쪽`
+  }
+  return `${s.unit.name.trim() || '(단원 이름)'} (${range}${pages})`
 }
 
 /** 표 칸에 넣을 글 — | 와 줄바꿈을 지운다 */
@@ -255,9 +324,10 @@ export function planMarkdown(p: CoursePlan, b: PlanBuild): string {
   L.push(`# ${planTitle(p)}`)
   L.push('')
   const head = [
-    p.grade.trim() ? `대상: ${p.grade.trim()}` : '',
+    p.grade.trim() || p.classes.length ? `대상: ${p.grade.trim() || p.classes.map((c) => c.name).join(', ')}` : '',
     `주당 ${p.weeklyHours}시간`,
     `학기: ${periodText(p.start, p.end)} (${b.rows.length ? `${b.rows.length}${p.group === 2 ? '줄' : '주'}` : ''}, 예정 ${b.total}시간)`,
+    p.book.trim() ? `교과서: ${p.book.trim()}` : '',
     p.teacher.trim() ? `담당: ${p.teacher.trim()}` : ''
   ].filter(Boolean)
   L.push(head.map((h) => `- ${h}`).join('\n'))
@@ -379,8 +449,8 @@ export function mergeSpans(have: DaySpan[], add: DaySpan[]): { list: DaySpan[]; 
 }
 
 /** 진도표를 엑셀에 붙여 넣을 탭 구분 글 */
-export function planTsv(b: PlanBuild): string {
-  const head = ['주', '기간', '수업일', '공제', '시간', '누계', '단원 (차시)', '성취기준', '비고']
+export function planTsv(b: PlanBuild, classes: { name: string; cells: string[] }[] = []): string {
+  const head = ['주', '기간', '수업일', '공제', '시간', '누계', '단원 (차시)', '성취기준', ...classes.map((c) => c.name), '비고']
   const rows = b.rows.map((r, i) => {
     const slots = b.slots[i] ?? []
     return [
@@ -392,6 +462,7 @@ export function planTsv(b: PlanBuild): string {
       String(r.cumulative),
       slots.map(slotText).join(', '),
       [...new Set(slots.flatMap((s) => codesOfLines(s.unit.standards)))].join(' '),
+      ...classes.map((c) => c.cells[i] ?? ''),
       r.notes.join(', ')
     ].map((c) => c.replace(/[\t\n]+/g, ' '))
   })

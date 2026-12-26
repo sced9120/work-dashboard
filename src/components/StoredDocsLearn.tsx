@@ -1,5 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import type { Doc, DocKind, ModelChoice, Task, TaskDraft } from '../../shared/types'
+import { dueChoicesFor, NOTICE } from '../../shared/gongmun'
+import { todayStr } from '../lib/util'
 import { groupNotices, joinNotice, parseNoticeName } from '../../shared/notice'
 import { currentSchoolYear, schoolYearLabel } from '../../shared/types'
 import { useConfirm } from '../lib/confirm'
@@ -264,6 +266,7 @@ export default function StoredDocsLearn({ jobTitle, kind, model, onKind }: Props
             ...x,
             filename: head.filename,
             document_id: head.id,
+            ...(x.steps && (x.kind ?? kind) === NOTICE ? { choices: dueChoicesFor(parts.map((p) => p.text), todayStr()) } : {}),
             ...(x.steps ? { docs: g.items.map((d) => ({ id: d.id, name: d.filename })) } : {}),
             school_year: year === FOLLOW_DOC ? head.school_year : year
           }))

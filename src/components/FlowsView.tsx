@@ -188,6 +188,7 @@ export default function FlowsView({ onGo, onOpenBundles, onOpenTask }: Props): J
               </div>
 
               <WorkflowEditor
+                key={current.topic}
                 topic={current.topic}
                 value={current.wf}
                 onChange={(next) => change(current.topic, next)}

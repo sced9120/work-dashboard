@@ -104,7 +104,7 @@ export default function TaskFlow({ taskId, title, bundle, steps, onOpenBundle }:
           이 그림을 고친 뒤에 단계가 바뀌었습니다. 그림도 맞추려면 고치거나 [단계대로 다시 그리기] 를 누르세요.
         </div>
       )}
-      <WorkflowEditor topic={title} value={value} onChange={change} />
+      <WorkflowEditor key={taskId} topic={title} value={value} onChange={change} />
 
       {(shared.wf.nodes.length > 0 || shared.text.trim()) && (
         <details className="task-flow-shared">

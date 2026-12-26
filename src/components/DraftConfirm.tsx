@@ -83,6 +83,34 @@ export default function DraftConfirm({ draft, year, others, onChange, onSave, on
     onChange({ due: v, due_check: '', due_source: source, steps: placeDue(moved, v, source) })
   }
 
+  /* ---- 기한이 여럿이거나 말로 적힌 공문 (3.9.12~) ---- */
+  const dues = draft.choices?.dues ?? []
+  const loose = draft.choices?.loose ?? []
+  /** 날짜 차례에 맞는 자리에 끼운다 */
+  const insert = (s: DraftStep, list = steps): DraftStep[] => {
+    const at = list.findIndex((x) => x.on && x.due_date > s.due_date)
+    return at < 0 ? [...list, s] : [...list.slice(0, at), s, ...list.slice(at)]
+  }
+  /** 마감으로 고르기 — 다른 단계의 날짜는 건드리지 않는다 */
+  const pickDue = (d: (typeof dues)[number]): void => {
+    setTouched(true)
+    onChange({ due: d.ymd, due_source: d.source, due_check: d.check, steps: steps.some((s) => s.on && s.due_date === d.ymd) ? steps : insert(draftStep({ title: d.what, due_date: d.ymd, source: d.source, origin: '문서' }, { check: d.check })) })
+  }
+  const missing = dues.filter((d) => !steps.some((s) => s.on && s.due_date === d.ymd))
+  const addMissing = (): void => {
+    setTouched(true)
+    setSteps(missing.reduce((list, d) => insert(draftStep({ title: d.what, due_date: d.ymd, source: d.source, origin: '문서' }, { check: d.check }), list), steps))
+  }
+  const looseAt = (source: string): number => steps.findIndex((s) => s.on && s.source === source)
+  /** 말로 적힌 기한에 날짜를 정한다. 마감이 비어 있으면 마감으로 */
+  const setLoose = (l: (typeof loose)[number], v: string): void => {
+    setTouched(true)
+    const at = looseAt(l.source)
+    const own = !due || draft.due_source === l.source
+    const next = at >= 0 ? steps.map((s, i) => (i === at ? { ...s, due_date: v, check: '' } : s)) : own ? placeDue(steps, v, l.source) : insert(draftStep({ title: l.what, due_date: v, source: l.source, origin: '문서' }))
+    onChange({ steps: next, ...(own ? { due: v, due_source: l.source, due_check: '' } : {}) })
+  }
+
   const fill = async (base: StepInput[], label: string): Promise<void> => {
     if (touched && steps.length) {
       const ok = await ask({ title: `단계를 '${label}' 으로 바꿀까요?`, body: '지금 적은 단계는 사라집니다. 문서에서 찾은 날짜 줄은 남습니다.', okText: '바꾸기' })
@@ -170,6 +198,46 @@ export default function DraftConfirm({ draft, year, others, onChange, onSave, on
             </select>
           </div>
         </div>
+        {dues.length > 1 && (
+          <div className="note note-info draft-dues">
+            <b>문서에 적힌 기한이 {dues.length}개입니다.</b> 업무의 마감으로 둘 날을 고르세요.
+            <div className="draft-due-list" role="radiogroup" aria-label="마감으로 둘 기한">
+              {dues.map((d) => (
+                <button key={d.ymd} role="radio" aria-checked={due === d.ymd} className={`draft-due ${due === d.ymd ? 'on' : ''}`} title={d.source} onClick={() => pickDue(d)}>
+                  <b>{shortDate(d.ymd)}</b> {d.what}
+                </button>
+              ))}
+            </div>
+            {missing.length > 0 && (
+              <button className="btn btn-sm" onClick={addMissing}>
+                단계에 없는 기한 {missing.length}개도 단계로 넣기
+              </button>
+            )}
+          </div>
+        )}
+        {loose.length > 0 && (
+          <div className="note note-warn draft-dues">
+            <b>날짜가 아니라 말로 적힌 기한이 있습니다.</b> 문장을 보고 날을 정해 주세요.
+            {loose.map((l) => {
+              const at = looseAt(l.source)
+              const v = at >= 0 ? steps[at].due_date : ''
+              return (
+                <div key={l.source} className="draft-loose">
+                  <blockquote className="draft-source">{l.source}</blockquote>
+                  <div className="row" style={{ gap: 8 }}>
+                    <DateCell value={v} label="말로 적힌 기한의 날짜" onSave={(x) => setLoose(l, x)} />
+                    {l.ymd && v !== l.ymd && (
+                      <button className="btn btn-sm" onClick={() => setLoose(l, l.ymd)}>
+                        {shortDate(l.ymd)}로 넣기
+                      </button>
+                    )}
+                    {v && <span className="small muted">단계에 넣었습니다</span>}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
         {look === -1 && <blockquote className="draft-source">{draft.due_source}</blockquote>}
         {names.length > 0 && (
           <p className="small muted" style={{ margin: 0 }}>

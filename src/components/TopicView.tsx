@@ -654,6 +654,7 @@ export default function TopicView({
                   )}
 
                   <WorkflowEditor
+                    key={current.name}
                     topic={current.name}
                     value={wf}
                     onChange={changeWf}
