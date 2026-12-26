@@ -12,6 +12,9 @@ const ok = (v, m) => {
 const today = new Date().toLocaleDateString('sv')
 const item = { id: 'i1', title: '자료 제출', note: '', date: today, time: '', leads: ['d0'], owner: '김하나', own: false, receiving: true, done: false, closed: false, total: 1, doneCount: 0 }
 let out = false
+let oldServer = false
+const cell = (period, cls, extra) => ({ period, classes: [cls], subjects: ['수학'], block: '', changed: false, ...extra })
+const week = { ready: true, days: 5, times: ['08:40', '09:40'], length: 50, week: [[cell(1, '1-1')], [cell(2, '1-2')], [], [], []], dates: [{ date: today, off: false, lessons: [cell(2, '1-3', { teacher: '박다른' })] }] }
 const got = []
 const server = http.createServer((q, r) => {
   let b = ''
@@ -24,6 +27,7 @@ const server = http.createServer((q, r) => {
     if (q.url === '/api/agent/connect') return body.code === 'ABCD2345' ? reply(200, { token: 'T'.repeat(43), name: '이두리' }) : reply(401, { error: '연결 번호가 맞지 않습니다.' })
     if (out || q.headers.authorization !== `Bearer ${'T'.repeat(43)}`) return reply(401, { error: '연결이 끊어졌습니다.' })
     if (q.url === '/api/agent/me') return reply(200, { me: 'T2', name: '이두리', ...view, people: [{ id: 'T1', name: '김하나', dept: '교무부' }] })
+    if (q.url === '/api/agent/timetable' && !oldServer) return reply(200, week)
     if (q.url === '/api/agent/done') return (item.done = body.done), reply(200, { id: 'i1', ...view, alerts: [] })
     if (q.url === '/api/agent/training/me') return reply(200, { collections: [{ id: 'c1', title: '안전 연수', courses: [{ id: 'x', name: '가' }], myFiles: [] }] })
     if (q.url === '/api/agent/training/upload') return reply(200, { path: 'a/b.pdf' })
@@ -40,11 +44,13 @@ const call = (ch, ...a) => handlers.get(ch)({}, ...a)
   ok((await call('campus:connect', `${base}#WRNG2345`)).error.includes('맞지'), '틀린 번호는 서버의 말을 그대로')
   const r = await call('campus:connect', `${base}#ABCD2345`)
   ok(r.ok && r.data.name === '이두리' && r.data.items.length === 1 && r.data.people.length === 1, '연결하면 바로 받는다')
+  ok(r.data.tt.week[0][0].cls === '1-1' && r.data.tt.dates[0].lessons[0].p === 1 && !JSON.stringify(r.data.tt).includes('박다른'), '내 시간표를 받고, 모르는 값은 버린다')
   const con = got.filter((g) => g.url === '/api/agent/connect').pop()
   ok(con.origin === base && Object.keys(con.body).sort().join() === 'code,name', '연결할 때 보내는 것은 번호와 PC 이름뿐')
   ok(calls.notes.some((n) => JSON.stringify(n).includes('자료 제출')), '윈도우 알림을 띄운다')
   const before = calls.notes.length
   await call('campus:refresh')
+  ok(got.filter((g) => g.url === '/api/agent/timetable').length === 1, '시간표는 1분마다 묻지 않는다')
   ok(calls.notes.length === before, '같은 알림은 다시 띄우지 않는다')
   const raw = fs.readFileSync(path.join(USER_DATA, 'campus.json'), 'utf8')
   ok(JSON.parse(raw).enc ? !raw.includes('T'.repeat(43)) : true, '열쇠를 그대로 적어 두지 않는다')
@@ -60,6 +66,10 @@ const call = (ch, ...a) => handlers.get(ch)({}, ...a)
   next.open.push([pdf])
   ok(!(await call('campus:submit', 'c1', ['x'])).ok, 'PDF 가 아니면 보내지 않는다')
   fs.rmSync(pdf)
+  oldServer = true
+  const older = await call('campus:connect', `${base}#ABCD2345`)
+  ok(older.ok && older.data.tt === null && !older.data.error, '시간표 통로가 없는 예전 캠퍼스뷰와도 연결된다')
+  oldServer = false
   out = true
   const s = await call('campus:refresh')
   ok(!s.connected && s.error.includes('끊어') && !s.items.length && !fs.existsSync(path.join(USER_DATA, 'campus.json')), '서버가 끊으면 이 PC 에서도 지운다')
@@ -69,6 +79,7 @@ const call = (ch, ...a) => handlers.get(ch)({}, ...a)
   server.closeAllConnections()
   await new Promise((r2) => server.close(r2))
   const off = await call('campus:refresh')
+  ok(off.tt?.week[0].length === 1, '학교 밖에서도 내 시간표가 남는다')
   ok(off.connected && off.items.length === 1 && off.error.includes('닿지'), '학교 밖에서는 마지막으로 받은 내용을 보인다')
   ok((await call('campus:disconnect')).told === false && !(await call('campus:state')).connected, '서버에 닿지 않아도 끊고, 그 사실을 알린다')
   process.exit(fail)

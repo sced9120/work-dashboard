@@ -14,7 +14,10 @@ import {
   TT_TIMES_KEY,
   endOf,
   mondayOf,
+  mergeDated,
   myTimetable,
+  ownDated,
+  ownOff,
   parseDated,
   slotText,
   withDated,
@@ -24,6 +27,7 @@ import { ATT_PROOF_DAYS_KEY, ATT_RECORDS_KEY, ATT_ROSTER_KEY, addSchoolDays, rea
 import type { AttRecord } from '../../shared/attendance'
 import * as db from './db'
 import { hasNeisKey, linkedSchool, mealsBetween, scheduleCached } from './neis'
+import { campusState } from './campus'
 import { loadTimetable } from './timetable'
 
 export interface ContextSource {
@@ -158,12 +162,14 @@ export async function schoolContext(question: string, today: string): Promise<Co
     } catch {
       /* 깨진 값은 무시 */
     }
-    const length = times.length || 50
-    if ((tt && me) || Object.keys(manual).length) {
-      const base = myTimetable(tt, me, manual)
+    // 학교 서버에서 받은 것은 내 수업뿐이다 (서버가 다른 선생님 것을 보내지 않는다)
+    const own = campusState().tt
+    const length = times.length || own?.length || 50
+    if (own || (tt && me) || Object.keys(manual).length) {
+      const base = myTimetable(tt, me, manual, own)
       base.periods = withTimes(base.periods, times.starts ?? [])
       // 이번 주에 그 날만 바꾼 수업이 있으면 얹고 따로 밝힌다
-      const my = withDated(base, mondayOf(today), parseDated(db.getSetting(TT_DATED_KEY, '')))
+      const my = withDated(base, mondayOf(today), mergeDated(ownDated(own), parseDated(db.getSetting(TT_DATED_KEY, ''))), ownOff(own))
       const changed = Object.entries(my.changes ?? {}).map(([k, was]) => {
         const [d, p] = k.split('-').map(Number)
         return `${md(my.dates![d])} ${p + 1}교시: ${was || '빈 시간'} → ${slotText(my.grid[d][p]) || '수업 없음'}`

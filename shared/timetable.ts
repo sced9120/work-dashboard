@@ -619,13 +619,97 @@ export function parseTimetable(
   }
 }
 
+/* ---------- 학교 서버(캠퍼스뷰)에서 받은 내 시간표 ---------- */
+
+/**
+ * 서버는 연결한 선생님 본인의 수업만 보낸다(다른 선생님 이름 · 수업은 오지 않는다). 업무 도우미가 내 시간표를
+ * 외부 AI 에 실을 수 있어 처음부터 받지 않는 것이다. 학급 · 선생님 시간표와 수업 바꾸기는 엑셀을 불러와 쓴다.
+ */
+export interface OwnCell {
+  /** 교시 (0부터) */
+  p: number
+  cls: string
+  subject: string
+  group: string
+}
+export interface OwnTimetable {
+  days: number
+  /** 교시 시작 'HH:MM' */
+  times: string[]
+  length: number
+  /** [요일] 매주 시간표 */
+  week: OwnCell[][]
+  /** 이번 주 · 다음 주에 실제로 하는 수업. off 는 수업이 없는 날(휴업일 · 방학 · 시험) */
+  dates: { date: string; off: boolean; lessons: OwnCell[] }[]
+}
+
+/** 3-1 · 3-2 → 3-1·2, 학년이 섞이면 처음 반만 줄이지 않고 나란히 */
+function joinClasses(list: string[]): string {
+  const g = list[0]?.split('-')[0]
+  return list.length > 1 && list.every((c) => c.split('-')[0] === g) ? `${list[0]}·${list.slice(1).map((c) => c.split('-')[1]).join('·')}` : list.join(', ')
+}
+
+/** 서버의 답을 다듬는다. 시간표를 쓰지 않는 학교 · 맡은 수업이 없는 분 · 옛 서버면 null */
+export function readOwn(v: unknown): OwnTimetable | null {
+  const r = (v ?? {}) as { ready?: unknown; days?: unknown; times?: unknown; length?: unknown; week?: unknown; dates?: unknown }
+  if (r.ready !== true || !Array.isArray(r.week)) return null
+  const words = (x: unknown): string[] => (Array.isArray(x) ? x.filter((t): t is string => typeof t === 'string').slice(0, 30).map((t) => norm(t).slice(0, 40)) : [])
+  const cells = (list: unknown): OwnCell[] =>
+    (Array.isArray(list) ? list.slice(0, 20) : []).flatMap((x: { period?: unknown; classes?: unknown; subjects?: unknown; block?: unknown } | null) => {
+      const p = Number(x?.period) - 1
+      if (!Number.isInteger(p) || p < 0 || p > 14) return []
+      const group = typeof x?.block === 'string' ? norm(x.block).slice(0, 40) : ''
+      return [{ p, cls: joinClasses(words(x?.classes)), subject: words(x?.subjects).join(' ') || group || '수업', group }]
+    })
+  const week = r.week.slice(0, 6).map(cells)
+  if (!week.some((d) => d.length)) return null
+  const dates = (Array.isArray(r.dates) ? r.dates.slice(0, 31) : [])
+    .filter((d): d is { date: string; off?: unknown; lessons?: unknown } => !!d && typeof d.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.date))
+    .map((d) => ({ date: d.date, off: d.off === true, lessons: cells(d.lessons) }))
+  const times = (Array.isArray(r.times) ? r.times.slice(0, 15) : []).map((t) => (typeof t === 'string' && /^\d{2}:\d{2}$/.test(t) ? t : ''))
+  const length = Number(r.length)
+  return { days: week.length, times, length: length >= 30 && length <= 90 ? length : 50, week, dates }
+}
+
+const ownText = (c: OwnCell | undefined, alias: Record<string, string> = {}): string => (c ? slotText({ ...c, subject: alias[c.subject] ?? c.subject }) : '')
+
+/** 매주 시간표와 다르게 하는 날(교체 · 보강 등)을 날짜별 바꿈으로. 수업 없는 날은 ownOff 가 맡는다 */
+export function ownDated(own: OwnTimetable | null, alias: Record<string, string> = {}): DatedChanges {
+  const out: DatedChanges = {}
+  for (const day of own?.dates ?? []) {
+    const usual = own!.week[dayIndex(day.date)] ?? []
+    if (day.off) continue
+    const row: Record<string, string> = {}
+    for (const p of new Set([...usual, ...day.lessons].map((c) => c.p))) {
+      const now = ownText(day.lessons.find((c) => c.p === p), alias)
+      if (now !== ownText(usual.find((c) => c.p === p), alias)) row[String(p)] = now
+    }
+    if (Object.keys(row).length) out[day.date] = row
+  }
+  return out
+}
+
+/** 서버가 수업이 없다고 한 날 */
+export const ownOff = (own: OwnTimetable | null): Set<string> => new Set((own?.dates ?? []).filter((d) => d.off).map((d) => d.date))
+
+/** 서버의 바꿈 위에 내가 고친 것을 얹는다 (같은 칸이면 내가 고친 것) */
+export function mergeDated(server: DatedChanges, mine: DatedChanges): DatedChanges {
+  const out: DatedChanges = { ...server }
+  for (const [day, row] of Object.entries(mine)) out[day] = { ...out[day], ...row }
+  return out
+}
+
 /* ---------- 내 시간표 ---------- */
 
-/** 학교 시간표에서 이 선생님의 수업을 뽑고, 손으로 적은 칸을 얹는다 */
-export function myTimetable(tt: SchoolTimetable | null, name: string, manual: Record<string, string>): MyTimetable {
-  const base = tt ?? blankSchool()
+/**
+ * 학교 시간표에서 이 선생님의 수업을 뽑고, 손으로 적은 칸을 얹는다.
+ * own(학교 서버에서 받은 내 시간표)이 있으면 엑셀 대신 그것을 쓴다.
+ */
+export function myTimetable(tt: SchoolTimetable | null, name: string, manual: Record<string, string>, own: OwnTimetable | null = null): MyTimetable {
+  const base = own ? ownFrame(own, tt) : tt ?? blankSchool()
   const grid: (MySlot | null)[][] = base.days.map(() => base.periods.map(() => null))
-  if (tt && name) {
+  if (own) own.week.forEach((col, d) => col.forEach((c) => (grid[d][c.p] = { cls: c.cls, subject: c.subject, group: c.group })))
+  else if (tt && name) {
     for (const c of tt.classes) {
       c.grid.forEach((col, d) =>
         col.forEach((cell, p) => {
@@ -657,7 +741,7 @@ export function myTimetable(tt: SchoolTimetable | null, name: string, manual: Re
     })
     return n
   })
-  return { days: base.days, periods: base.periods, dayPeriods, grid, from: tt && name ? '학교 시간표' : '직접 적음' }
+  return { days: base.days, periods: base.periods, dayPeriods, grid, from: own || (tt && name) ? '학교 시간표' : '직접 적음' }
 }
 
 /* ---------- 날짜별로 바꾼 수업 ---------- */
@@ -712,9 +796,10 @@ export function mondayOf(day: string): string {
 }
 
 /** 그 주(월요일)의 날짜별 바꿈을 얹는다. 바뀐 칸은 changes 에 원래 글을 남겨 화면이 표시한다 */
-export function withDated(my: MyTimetable, monday: string, dated: DatedChanges): MyTimetable {
-  const grid = my.grid.map((col) => [...col])
+export function withDated(my: MyTimetable, monday: string, dated: DatedChanges, off?: Set<string>): MyTimetable {
   const dates = my.days.map((_, d) => weekDate(monday, d))
+  // 수업 없는 날(off)은 통째로 비운다. 칸마다 바뀐 것으로 치지 않는다
+  const grid = my.grid.map((col, d) => (off?.has(dates[d]) ? col.map(() => null) : [...col]))
   const changes: Record<string, string> = {}
   dates.forEach((day, d) => {
     for (const [k, v] of Object.entries(dated[day] ?? {})) {
@@ -742,6 +827,17 @@ function blankSchool(): SchoolTimetable {
     loadedAt: '',
     layouts: [],
     warnings: []
+  }
+}
+
+/** 서버 시간표의 틀. 엑셀도 불러왔으면 요일 · 교시가 많은 쪽에 맞춘다(수업 바꾸기가 같은 칸 번호를 쓴다) */
+function ownFrame(own: OwnTimetable, tt: SchoolTimetable | null): Pick<SchoolTimetable, 'days' | 'periods' | 'dayPeriods'> {
+  const last = Math.max(own.times.filter(Boolean).length, tt?.periods.length ?? 0, ...[...own.week, ...own.dates.map((d) => d.lessons)].flat().map((c) => c.p + 1))
+  const days = DAY_NAMES.slice(0, Math.max(own.days, tt?.days.length ?? 0))
+  return {
+    days,
+    periods: Array.from({ length: last }, (_, i) => ({ no: i + 1, label: `${i + 1}교시`, start: own.times[i] ?? '' })),
+    dayPeriods: days.map((_, d) => tt?.dayPeriods[d] ?? last)
   }
 }
 

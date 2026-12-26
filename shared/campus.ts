@@ -5,6 +5,8 @@
  * 모두 여기서 다듬어 받는다. 오르빗의 업무 · 학생 자료는 서버로 보내지 않는다.
  */
 
+import type { OwnTimetable } from './timetable'
+
 export interface CampusPerson {
   id: string
   name: string
@@ -59,6 +61,8 @@ export interface CampusView {
 }
 
 export interface CampusState extends CampusView {
+  /** 내 시간표. 학교가 캠퍼스뷰 시간표를 쓰지 않거나 맡은 수업이 없으면 null */
+  tt: OwnTimetable | null
   connected: boolean
   server: string
   /** 마지막으로 받은 때 (ms). 0 이면 아직 */

@@ -17,6 +17,7 @@ import {
   lockAt,
   mondayOf,
   myTimetable,
+  ownDated,
   planChange,
   rulesReady,
   setDated,
@@ -236,7 +237,8 @@ function MyTab({ T, onImport }: { T: TT; onImport: () => void }): JSX.Element {
   /** 보고 있는 주의 월요일 — 그 주의 날짜별 바꿈을 얹어 보여 준다 */
   const [monday, setMonday] = useState(thisMonday)
   const base = T.base ?? myTimetable(T.tt, '', {})
-  const my = withDated(base, monday, T.dated)
+  const my = withDated(base, monday, T.shown, T.off)
+  const offDays = (my.dates ?? []).filter((d) => T.off.has(d))
   const goWeek = (m: string): void => {
     setMonday(m)
     setCell(null)
@@ -252,14 +254,15 @@ function MyTab({ T, onImport }: { T: TT; onImport: () => void }): JSX.Element {
     )
 
   const subjects = useMemo(() => {
-    if (!T.tt || !T.me) return []
-    return [...new Set(myTimetable(T.tt, T.me, {}).grid.flat().filter(Boolean).map((s) => s!.subject))]
-  }, [T.tt, T.me])
+    if (!T.own && (!T.tt || !T.me)) return []
+    return [...new Set(myTimetable(T.tt, T.me, {}, T.own).grid.flat().filter(Boolean).map((s) => s!.subject))]
+  }, [T.tt, T.me, T.own])
 
   /** 그 날만 바꾸기(text) · 되돌리기(null) — 매주 시간표는 그대로 둔다 */
   const saveDated = async (day: string, p: number, text: string | null): Promise<void> => {
     const d = dayIndex(day)
-    const original = d >= 0 ? slotText(base.grid[d]?.[p] ?? null) : ''
+    // 학교 서버가 알려 준 그 날의 수업이 있으면 그것이 원래 글이다 (매주 시간표로 되돌리는 것도 '고친 것')
+    const original = d >= 0 ? slotText(withDated(base, mondayOf(day), ownDated(T.own, T.alias), T.off).grid[d]?.[p] ?? null) : ''
     await T.save(TT_DATED_KEY, setDated(T.dated, day, p, text, original, today))
     setCell(null)
   }
@@ -268,7 +271,7 @@ function MyTab({ T, onImport }: { T: TT; onImport: () => void }): JSX.Element {
     if (!cell) return
     const next = { ...T.manual, [`${cell.d}-${cell.p}`]: cell.text.trim() }
     // 학교 시간표와 같은 글로 되돌렸으면 고친 칸에서 뺀다
-    const base = T.tt && T.me ? myTimetable(T.tt, T.me, {}).grid[cell.d][cell.p] : null
+    const base = T.own || (T.tt && T.me) ? myTimetable(T.tt, T.me, {}, T.own).grid[cell.d][cell.p] : null
     if (cell.text.trim() === slotText(base)) delete next[`${cell.d}-${cell.p}`]
     await T.save(TT_MANUAL_KEY, next)
     setCell(null)
@@ -290,9 +293,15 @@ function MyTab({ T, onImport }: { T: TT; onImport: () => void }): JSX.Element {
           <span>나는</span>
           {T.base && <span className="badge badge-accent">한 주 {hoursOf(T.base)}시간</span>}
         </div>
+        {T.own && (
+          <div className="note note-info" style={{ marginBottom: T.tt ? 10 : 0 }}>
+            학교 서버(캠퍼스뷰)에서 <b>내 시간표</b>를 받고 있습니다. 교체 · 보강과 수업 없는 날도 이번 주와 다음 주까지 저절로 바뀝니다. 다른 선생님 수업은 오지 않으므로, 학급
+            시간표 · 선생님 시간표 · 수업 바꾸기를 쓰려면 학교 시간표 엑셀을 불러오세요.
+          </div>
+        )}
         {T.tt ? (
           <MyNameSelect T={T} />
-        ) : (
+        ) : T.own ? null : (
           <div className="note note-info">
             학교 시간표 엑셀을 불러오면 이름만 골라 내 시간표가 바로 만들어집니다.{' '}
             <button className="btn btn-sm btn-primary" onClick={onImport}>
@@ -338,6 +347,7 @@ function MyTab({ T, onImport }: { T: TT; onImport: () => void }): JSX.Element {
               이번 주로
             </button>
           )}
+          {offDays.length > 0 && <span className="badge">수업 없는 날 {offDays.map(md).join(', ')}</span>}
           {my.changes && <span className="badge tt-changed-badge">이 주에 바뀐 수업 {Object.keys(my.changes).length}칸</span>}
         </div>
         <TimetableBoard
@@ -860,10 +870,10 @@ function SettingsTab({ T, onImport, onRules }: { T: TT; onImport: () => void; on
       setRereading(false)
     }
   }
-  const periods = T.tt?.periods ?? T.my?.periods ?? []
+  const periods = (T.own ? T.base?.periods : T.tt?.periods) ?? T.my?.periods ?? []
   const count = Math.max(periods.length, 7)
   const [starts, setStarts] = useState<string[]>(() =>
-    Array.from({ length: count }, (_, i) => T.times.starts[i] || T.tt?.periods[i]?.start || '')
+    Array.from({ length: count }, (_, i) => T.times.starts[i] || T.own?.times[i] || T.tt?.periods[i]?.start || '')
   )
   const [length, setLength] = useState(T.times.length)
 

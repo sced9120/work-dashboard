@@ -72,10 +72,10 @@ export default function CoursePlan({ onGo }: { onGo: (p: PageId) => void }): JSX
     d.setDate(d.getDate() - 55)
     const keep = ymd(d)
     change((b) => {
-      const list = b.list.map((p) => applyDated(p, T.base, T.dated, T.alias, keep))
+      const list = b.list.map((p) => applyDated(p, T.base, T.shown, T.alias, keep))
       return list.some((p, i) => p !== b.list[i]) ? { ...b, list } : b
     })
-  }, [ready, T.base, T.dated, T.alias, today, change])
+  }, [ready, T.base, T.shown, T.alias, today, change])
 
   const subjects = useMemo(() => subjectsOfTimetable(T.base), [T.base])
   const plan = book?.list.find((p) => p.id === book.cur) ?? book?.list[0]
