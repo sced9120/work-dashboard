@@ -57,6 +57,8 @@ export interface NeisMealDay {
   date: string
   meals: NeisMeal[]
   error?: string
+  /** 학교 서버에 닿지 않아 전에 받아 둔 것일 때, 언제 것인지 */
+  note?: string
 }
 
 /** 학사일정 하루치 한 줄 */
@@ -83,6 +85,7 @@ export interface NeisResult<T> {
   ok: boolean
   data: T
   error?: string
+  note?: string
 }
 
 /** 알레르기 번호 표 (학교 급식 표준) */

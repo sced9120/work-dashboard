@@ -9,6 +9,9 @@ import type { NeisDay, NeisLesson, NeisMeal, NeisMealDay, NeisResult, NeisSchool
 import { NEIS_SCHOOL_KEY, addDays, compact, dashed, gradesOf, parseDishes, sortMeals } from '../../shared/neis'
 import * as db from './db'
 import { httpFetch } from './http'
+import type { NeisLink } from '../../shared/campusSchool'
+import { schoolDays } from '../../shared/campusSchool'
+import { campusClass, campusSchool } from './campus'
 import { loadLocalSettings } from './secrets'
 
 const HUB = 'https://open.neis.go.kr/hub/'
@@ -80,13 +83,55 @@ export function hasNeisKey(): boolean {
   return !!loadLocalSettings().neis_key.trim()
 }
 
-export function linkedSchool(): NeisSchool | null {
+/** 이 PC 의 설정에서 고른 학교 */
+function ownSchool(): NeisSchool | null {
   try {
     const v = JSON.parse(db.getSetting(NEIS_SCHOOL_KEY, '') || 'null') as NeisSchool | null
     return v && v.atpt && v.code ? v : null
   } catch {
     return null
   }
+}
+
+/** 학교 서버가 알려 준 학교가 먼저다. 서버가 없거나 나이스 학교를 정하지 않았으면 이 PC 에서 고른 학교 */
+export const linkedSchool = (): NeisSchool | null => campusSchool()?.data.school ?? ownSchool()
+
+/** 학교 서버에 학사일정이 하나라도 있을 때만 그것을 쓴다 */
+function serverEvents(): ReturnType<typeof campusSchool> {
+  const c = campusSchool()
+  return c?.data.events.length ? c : null
+}
+
+/** 학사일정을 받을 길이 있는지 (학교 서버 또는 내 인증키) */
+export const hasSchedule = (): boolean => !!serverEvents() || (!!linkedSchool() && hasNeisKey())
+
+export function neisLink(): NeisLink {
+  const c = campusSchool()
+  return {
+    school: linkedSchool(),
+    own: ownSchool(),
+    schedule: hasSchedule(),
+    calendar: !!serverEvents(),
+    server: c && { at: c.data.at, live: c.live, events: c.data.events.length, meals: !!c.data.mealFrom, mealError: c.data.mealError }
+  }
+}
+
+const oldNote = (at: number): string => {
+  const d = new Date(at)
+  return `학교 서버에 닿지 않아 ${d.getMonth() + 1}월 ${d.getDate()}일에 받아 둔 것을 보여 줍니다.`
+}
+
+/** 서버가 받아 둔 급식. 그날을 덮지 않으면 null */
+function serverMeals(day: string): NeisMealDay | null {
+  const c = campusSchool()
+  if (!c?.data.mealFrom || day < c.data.mealFrom || day > c.data.mealTo) return null
+  return { ...(c.data.meals.find((m) => m.date === day) ?? { ok: true, date: day, meals: [] }), ...(c.live ? {} : { note: oldNote(c.data.at) }) }
+}
+/** 며칠째 서버에 닿지 않으면 그 사이 바뀌었을 수 있어 나이스에 먼저 묻는다 */
+const STALE = 2 * 24 * 60 * 60 * 1000
+const freshMeals = (day: string): NeisMealDay | null => {
+  const c = campusSchool()
+  return c && (c.live || Date.now() - c.data.at < STALE) ? serverMeals(day) : null
 }
 
 /**
@@ -147,6 +192,13 @@ function toMeal(r: Row): NeisMeal {
 
 /** 하루치 급식 (조식·중식·석식) */
 export async function mealsOn(day: string): Promise<NeisMealDay> {
+  const kept = freshMeals(day)
+  if (kept) return kept
+  const r = await askMeals(day)
+  return r.ok ? r : (serverMeals(day) ?? r)
+}
+
+async function askMeals(day: string): Promise<NeisMealDay> {
   const school = linkedSchool()
   if (!school) return { ok: false, date: day, meals: [], error: '연결한 학교가 없습니다.' }
   const cacheKey = `${school.code}:${day}`
@@ -181,6 +233,9 @@ export async function nextMealDay(from: string, dir: 1 | -1 = 1): Promise<NeisMe
     }
     return { ok: true, date: addDays(from, -1), meals: [] }
   }
+  for (let day = addDays(from, 1), kept = freshMeals(day); kept; day = addDays(day, 1), kept = freshMeals(day)) {
+    if (kept.meals.length) return kept
+  }
   try {
     const start = addDays(from, 1)
     const rows = await hub('mealServiceDietInfo', {
@@ -202,6 +257,17 @@ export async function nextMealDay(from: string, dir: 1 | -1 = 1): Promise<NeisMe
 
 /** 학사일정. 한 해치는 5건을 넘으므로 인증키가 있어야 한다 */
 export async function schedule(from: string, to: string): Promise<NeisResult<NeisDay[]>> {
+  const c = serverEvents()
+  if (!c) return askSchedule(from, to)
+  // 학교 밖에서 서버에 닿지 않을 때, 내 인증키가 있으면 나이스에서 바로 받는다
+  if (!c.live && hasNeisKey() && linkedSchool()) {
+    const r = await askSchedule(from, to)
+    if (r.ok) return r
+  }
+  return { ok: true, data: schoolDays(c.data.events, from, to), ...(c.live ? {} : { note: oldNote(c.data.at) }) }
+}
+
+async function askSchedule(from: string, to: string): Promise<NeisResult<NeisDay[]>> {
   const school = linkedSchool()
   if (!school) return { ok: false, data: [], error: '연결한 학교가 없습니다. [설정 → 나이스 연결] 에서 학교를 먼저 고르세요.' }
   if (!hasNeisKey()) {
@@ -239,12 +305,14 @@ const scheduleCache = new Map<string, { at: number; data: NeisDay[] }>()
 const SCHEDULE_TTL = 6 * 60 * 60 * 1000
 
 export async function scheduleCached(from: string, to: string): Promise<NeisResult<NeisDay[]>> {
+  const c = serverEvents()
+  if (c?.live || (c && !hasNeisKey())) return schedule(from, to) // 이미 이 PC 에 있다
   const school = linkedSchool()
   const k = `${school?.code}:${from}:${to}`
   const hit = scheduleCache.get(k)
   if (hit && Date.now() - hit.at < SCHEDULE_TTL) return { ok: true, data: hit.data }
   const r = await schedule(from, to)
-  if (r.ok) scheduleCache.set(k, { at: Date.now(), data: r.data })
+  if (r.ok && !r.note) scheduleCache.set(k, { at: Date.now(), data: r.data })
   return r
 }
 
@@ -254,6 +322,8 @@ export async function mealsBetween(from: string, to: string): Promise<NeisMealDa
   if (!school) return []
   const days: string[] = []
   for (let d = from; d <= to && days.length < 14; d = addDays(d, 1)) days.push(d)
+  const kept = days.map(freshMeals)
+  if (kept.every((x) => x)) return kept as NeisMealDay[]
   if (!hasNeisKey()) {
     const out: NeisMealDay[] = []
     for (const d of days.slice(0, 7)) out.push(await mealsOn(d))
@@ -288,6 +358,8 @@ const lessonCache = new Map<string, { at: number; data: NeisLesson[] }>()
 
 /** 학급 시간표(나이스). 한 주가 5건을 넘어 키가 있어야 한다 */
 export async function classTimetable(grade: number, cls: number, from: string, to: string): Promise<NeisResult<NeisLesson[]>> {
+  const c = await campusClass(`${grade}-${cls}`)
+  if (c && c.from <= from && to <= c.to) return { ok: true, data: c.rows.filter((r) => from <= r.date && r.date <= to), ...(c.live ? {} : { note: oldNote(c.at) }) }
   const school = linkedSchool()
   if (!school) return { ok: false, data: [], error: '연결한 학교가 없습니다.' }
   if (!hasNeisKey()) return { ok: false, data: [], error: '학급 시간표는 한 주가 5건을 넘어 나이스 인증키가 있어야 받을 수 있습니다.' }

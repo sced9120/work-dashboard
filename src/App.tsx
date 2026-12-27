@@ -25,6 +25,7 @@ import { setOcrNotifier, useOcrTabs } from './lib/ocrStore'
 import { setBatchNotifier, useBatch } from './lib/batchStore'
 import { setConvertNotifier, useConvert } from './lib/convertStore'
 import { newChat, useChats } from './lib/chatStore'
+import { eventsChanged } from './lib/events'
 import { useToast } from './lib/toast'
 import { PaneActive } from './lib/pane'
 import { parentOf } from './lib/navTree'
@@ -134,6 +135,8 @@ function Shell(): JSX.Element {
   const chatBusy = Object.keys(useChats().live).length > 0
   // 자주 쓰는 화면을 켠 뒤 한가할 때 미리 받아 둔다
   useEffect(() => warmPages(), [])
+  // 학교 서버의 학사일정이 바뀌면 달력 · 오늘 할 일을 다시 그린다
+  useEffect(() => window.api.neis.onSchool(eventsChanged), [])
   // 스캔 문서 → 엑셀 화면 밖에서 읽기가 끝나면 알린다
   useEffect(() => {
     setOcrNotifier((message, ok) => toast(message, ok ? 'ok' : 'err'))

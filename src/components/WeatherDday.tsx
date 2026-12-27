@@ -298,8 +298,7 @@ interface Pick {
 async function schoolDays(today: string): Promise<Pick[]> {
   const to = addDays(today, 365)
   let list: Pick[] = []
-  const local = await window.api.local.load()
-  if (local.neis_key?.trim()) {
+  if ((await window.api.neis.link()).schedule) {
     const r = await window.api.neis.schedule(today, to)
     if (r.ok) list = scheduleToEvents(r.data, { skipSaturdayOff: true, skipHolidays: true, color: '' }).map((e) => ({ title: e.title, date: e.event_date }))
   }

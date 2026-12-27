@@ -9,6 +9,7 @@ import type { CalEvent, CalEventInput, Deadline, Task } from '../../shared/types
 import type { IcsEvent } from '../../shared/ics'
 import { BLANK_EVENT, EVENT_COLORS } from '../../shared/types'
 import { eventsChanged, useEventsChanged } from '../lib/events'
+import { SCHOOL_MARK, fromServer } from '../../shared/campusSchool'
 import { checkStep } from '../lib/dueSteps'
 import { stepOver, type DatedStep } from '../../shared/work'
 import { DateCell } from './StepChecklist'
@@ -455,6 +456,7 @@ export default function Calendar({
   }
 
   const openEdit = (e: CalEvent): void => {
+    if (fromServer(e)) return toast('학교 서버의 학사일정이라 여기서는 고칠 수 없습니다. 학교 관리자가 고칩니다.')
     setForm({ ...e })
   }
 
@@ -703,12 +705,12 @@ export default function Calendar({
                           b.event.end_date && b.event.end_date !== b.event.event_date
                             ? ` (${short(b.event.event_date)} ~ ${short(b.event.end_date)})`
                             : ''
-                        } — 끌어서 다른 날로 옮길 수 있습니다`
+                        } — ${fromServer(b.event) ? '학교 서버의 학사일정' : '끌어서 다른 날로 옮길 수 있습니다'}`
                       : b.step
                         ? `${b.step.title} — 내 업무 「${b.step.task_title}」${b.done ? ' (마침)' : ''}`
                         : b.label
                   }
-                  draggable={!!b.event || !!b.step}
+                  draggable={b.event ? !fromServer(b.event) : !!b.step}
                   onDragStart={
                     b.event
                       ? (e) => startDrag(e, b.event!.id, dayUnder(e, b, days))
@@ -855,7 +857,19 @@ export default function Calendar({
               </div>
             ))}
 
-            {selectedEvents.map((e) => (
+            {selectedEvents.filter(fromServer).map((e) => (
+              <div className="item" key={`sv-${e.id}`}>
+                <div className="item-title">
+                  <span className="badge badge-accent">학사일정</span> {e.title}
+                </div>
+                <div className="item-meta">
+                  {e.end_date !== e.event_date ? `${e.event_date} ~ ${e.end_date} · ` : ''}학교 서버에서 받음
+                </div>
+                {e.content !== SCHOOL_MARK && <div className="item-body small">{e.content.replace(`\n${SCHOOL_MARK}`, '')}</div>}
+              </div>
+            ))}
+
+            {selectedEvents.filter((e) => !fromServer(e)).map((e) => (
               <div
                 className="item cal-drag-item"
                 key={e.id}

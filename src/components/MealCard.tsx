@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { NeisMealDay, NeisSchool } from '../../shared/neis'
-import { NEIS_SCHOOL_KEY, allergyNames, ymd } from '../../shared/neis'
+import type { NeisMealDay } from '../../shared/neis'
+import { allergyNames, ymd } from '../../shared/neis'
 import type { PageId } from '../App'
+import { useNeisLink } from '../lib/neis'
 import { requestSettingsSection } from '../lib/settingsNav'
 
 interface Props {
@@ -21,20 +22,12 @@ function label(day: string): string {
  */
 export default function MealCard({ onGo }: Props): JSX.Element | null {
   const today = ymd(new Date())
-  const [school, setSchool] = useState<NeisSchool | null | undefined>(undefined)
+  const link = useNeisLink()
+  const school = link && link.school
+  const code = school?.code
   const [day, setDay] = useState<NeisMealDay | null>(null)
   const [busy, setBusy] = useState(false)
 
-  useEffect(() => {
-    void (async () => {
-      try {
-        const s = JSON.parse((await window.api.setting.get(NEIS_SCHOOL_KEY)) || 'null') as NeisSchool | null
-        setSchool(s?.code ? s : null)
-      } catch {
-        setSchool(null)
-      }
-    })()
-  }, [])
 
   const show = useCallback(async (fn: () => Promise<NeisMealDay>) => {
     setBusy(true)
@@ -46,7 +39,7 @@ export default function MealCard({ onGo }: Props): JSX.Element | null {
   }, [])
 
   useEffect(() => {
-    if (!school) return
+    if (!code) return
     void show(async () => {
       const r = await window.api.neis.meals(today)
       // 오늘 급식이 없으면(주말 · 방학) 다음 급식일을 보여 준다
@@ -56,7 +49,7 @@ export default function MealCard({ onGo }: Props): JSX.Element | null {
       }
       return r
     })
-  }, [school, today, show])
+  }, [code, link, today, show])
 
   if (school === undefined) return <div className="muted small">불러오는 중…</div>
 
@@ -115,6 +108,7 @@ export default function MealCard({ onGo }: Props): JSX.Element | null {
         </span>
       </div>
 
+      {day?.note && <div className="muted small">{day.note}</div>}
       {busy && !day ? (
         <div className="muted small">불러오는 중…</div>
       ) : day && !day.ok ? (
