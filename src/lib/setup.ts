@@ -71,7 +71,7 @@ export function confirmStep(id: SetupStepId): void {
 /** 저장된 값에서 어느 단계가 채워져 있는지 본다 */
 export async function setupFacts(): Promise<SetupFacts> {
   const get = window.api.setting.get
-  const [job, roster, help, neis, me, manual, tt, local] = await Promise.all([
+  const [job, roster, help, neis, me, manual, tt, local, campus] = await Promise.all([
     get('job_title'),
     get('duty_roster'),
     get(MY_HELP_KEY, '[]'),
@@ -79,14 +79,15 @@ export async function setupFacts(): Promise<SetupFacts> {
     get(TT_ME_KEY),
     get(TT_MANUAL_KEY),
     window.api.tt.get(),
-    window.api.local.load()
+    window.api.local.load(),
+    window.api.campus.state()
   ])
   return {
     job,
     roster,
     help: parseMine(help).length,
     neis: neis.includes('"code"'),
-    tt: (!!tt && !!me) || manual.length > 2,
+    tt: !!campus.tt || (!!tt && !!me) || manual.length > 2,
     ai: !!(geminiReady(local) || keyReady(local, 'openai') || keyReady(local, 'claude') || local.exaone_key)
   }
 }

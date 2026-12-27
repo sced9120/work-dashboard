@@ -26,6 +26,13 @@ ok(c.campusOpen(items).map((i) => i.id).join() === '1,2,4,6', '달력: 안 끝�
 const al = (k, acked) => ({ key: k, id: k, title: k, owner: '김', dateText: '12월 28일(월)', when: '오늘', over: false, acked: !!acked })
 ok(c.campusNotice([al('a', 1)], new Set()) === null && c.campusNotice([al('a')], new Set(['a'])) === null, '확인했거나 이미 띄운 것은 다시 알리지 않는다')
 ok(c.campusNotice(['a', 'b', 'c', 'd', 'e'].map((k) => al(k)), new Set()).body.includes('그 밖에 1건'), '여럿이면 하나로 묶는다')
+const nw = (k, o) => ({ ...al(k), news: true, title: '시간표가 바뀌었습니다', note: '내일 3교시', when: '새 소식', ...o })
+const nv = c.readView({ alerts: [nw('n'), nw('m', { acked: true }), al('a')] })
+ok(nv.alerts[0].news && nv.alerts[0].note === '내일 3교시' && nv.alerts[2].news === false && nv.alerts[2].note === '', '새 소식은 내용과 함께 받고, 옛 서버의 알림은 소식이 아니다')
+ok(c.campusNews(nv.alerts).map((a) => a.key).join() === 'n', '화면에는 확인하지 않은 소식만')
+const n1 = c.campusNotice([nv.alerts[0]], new Set())
+ok(n1.title === '학교 새 소식 — 시간표가 바뀌었습니다' && n1.body === '내일 3교시', '소식 하나는 내용을 그대로')
+ok(c.campusNotice([nw('x'), nw('y')], new Set()).title === '학교 새 소식 2건' && c.campusNotice([nw('x'), al('a')], new Set()).title === '학교 알림 2건', '소식과 기한이 섞이면 그렇게 부른다')
 
 const d = { title: '가', note: '', date: T, time: '', leads: ['d0'], people: ['T1'] }
 ok(!c.draftError(d) && c.draftError({ ...d, leads: ['m60'] }) && c.draftError({ ...d, people: [] }) && c.draftError({ ...d, title: ' ' }), '보내기 전에 빠진 것을 알린다')

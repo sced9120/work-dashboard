@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ymd } from '../../shared/neis'
-import type { DatedChanges, MyTimetable, SchoolTimetable, TtRules } from '../../shared/timetable'
+import type { DatedChanges, MyTimetable, OwnTimetable, SchoolTimetable, TtRules } from '../../shared/timetable'
 import {
   MY_CLASS_KEY,
   TT_DATED_KEY,
@@ -8,12 +8,16 @@ import {
   TT_ME_KEY,
   TT_RULES_KEY,
   TT_TIMES_KEY,
+  mergeDated,
   mondayOf,
   myTimetable,
+  ownDated,
+  ownOff,
   parseDated,
   withDated,
   withTimes
 } from '../../shared/timetable'
+import { useCampus } from './campus'
 import type { PeerPrefs } from '../../shared/ttpeers'
 import type { SwapRecord } from '../../shared/ttswap'
 import { TT_SWAPS_KEY, parseSwaps, swapActive } from '../../shared/ttswap'
@@ -42,8 +46,14 @@ export interface TimetableState {
   tt: SchoolTimetable | null
   me: string
   manual: Record<string, string>
-  /** 그 날만 바꾼 수업 (날짜 → 교시 → 글) */
+  /** 학교 서버에서 받은 내 시간표. 있으면 엑셀 대신 이것이 내 시간표의 바탕이다 */
+  own: OwnTimetable | null
+  /** 내가 그 날만 바꾼 수업 (날짜 → 교시 → 글) */
   dated: DatedChanges
+  /** dated 에 학교 서버가 알려 준 교체 · 보강까지 — 보여 줄 때 쓴다 */
+  shown: DatedChanges
+  /** 학교 서버가 수업이 없다고 한 날 */
+  off: Set<string>
   /** 수업 바꾸기에서 반영한 것 중 아직 그대로인 것 */
   swaps: SwapRecord[]
   /** 반영 기록 전부 (저장할 때 쓴다) */
@@ -71,7 +81,7 @@ export function useTimetable(): TimetableState {
   const [manual, setManual] = useState<Record<string, string>>({})
   const [dated, setDated] = useState<DatedChanges>({})
   const [swapLog, setSwapLog] = useState<SwapRecord[]>([])
-  const [times, setTimes] = useState<TimesSetting>({ starts: [], length: 50 })
+  const [savedTimes, setTimes] = useState<TimesSetting>({ starts: [], length: 0 })
   const [alias, setAlias] = useState<Record<string, string>>({})
   const [myClass, setMyClass] = useState('')
   const [rules, setRules] = useState<TtRules | null>(null)
@@ -94,7 +104,7 @@ export function useTimetable(): TimetableState {
     setMe(m)
     setManual(parse(man, {}))
     const ts = parse<Partial<TimesSetting>>(tm, {})
-    setTimes({ starts: Array.isArray(ts.starts) ? ts.starts : [], length: Number(ts.length) || 50 })
+    setTimes({ starts: Array.isArray(ts.starts) ? ts.starts : [], length: Number(ts.length) || 0 })
     setAlias(parse(al, {}))
     setMyClass(mc)
     const r = parse<TtRules | null>(ru, null)
@@ -117,23 +127,31 @@ export function useTimetable(): TimetableState {
     [reload]
   )
 
+  const own = useCampus().tt
+  // 1분마다 새 값이 오므로 내용이 같으면 다시 셈하지 않는다
+  const ownKey = JSON.stringify(own)
+  const server = useMemo(() => own, [ownKey])
+  const times = useMemo(() => ({ ...savedTimes, length: savedTimes.length || server?.length || 50 }), [savedTimes, server])
+  const shown = useMemo(() => mergeDated(ownDated(server, alias), dated), [server, alias, dated])
+  const off = useMemo(() => ownOff(server), [server])
+
   const base = useMemo(() => {
-    if (!(tt && me) && !Object.keys(manual).length) return null
-    const raw = myTimetable(tt, me, manual)
+    if (!server && !(tt && me) && !Object.keys(manual).length) return null
+    const raw = myTimetable(tt, me, manual, server)
     return {
       ...raw,
       periods: withTimes(raw.periods, times.starts),
       grid: raw.grid.map((col) => col.map((s) => (s && (!s.manual || s.lesson) && alias[s.subject] ? { ...s, subject: alias[s.subject] } : s)))
     }
-  }, [tt, me, manual, times, alias])
+  }, [tt, me, manual, times, alias, server])
 
   // 날짜가 바뀌면(자정을 넘겨 켜 둔 경우) 다음 그리기에서 새 주로
   const monday = mondayOf(ymd(new Date()))
-  const my = useMemo(() => (base ? withDated(base, monday, dated) : null), [base, monday, dated])
+  const my = useMemo(() => (base ? withDated(base, monday, shown, off) : null), [base, monday, shown, off])
 
   const swaps = useMemo(() => swapLog.filter((r) => swapActive({ manual, dated }, r)), [swapLog, manual, dated])
 
-  return { loaded, tt, me, manual, dated, swaps, swapLog, times, alias, myClass, rules, peers, base, my, reload, save }
+  return { loaded, tt, me, manual, own: server, dated, shown, off, swaps, swapLog, times, alias, myClass, rules, peers, base, my, reload, save }
 }
 
 /** 오늘 요일 칸(월=0, 주말은 -1)과 지금 시각 HH:MM */

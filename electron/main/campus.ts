@@ -10,12 +10,16 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { CampusCollection, CampusResult, CampusState, CampusView } from '../../shared/campus'
-import { EMPTY_VIEW, campusNotice, parseConnect, readCollections, readView } from '../../shared/campus'
+import type { OwnTimetable } from '../../shared/timetable'
+import { readOwn } from '../../shared/timetable'
+import { EMPTY_VIEW, campusNews, campusNotice, parseConnect, readCollections, readView } from '../../shared/campus'
 import { httpFetch } from './http'
 import { showNotice } from './notify'
 import { encryptionAvailable } from './secrets'
 
 const EVERY_MS = 60_000
+/** 시간표는 자주 바뀌지 않는다 — 10분마다, 그리고 새 소식이 오면 바로 */
+const TT_EVERY_MS = 600_000
 const TIMEOUT = 15_000
 const UPLOAD_TIMEOUT = 180_000
 const MAX_PDF = 20 * 1024 * 1024
@@ -27,10 +31,14 @@ interface Saved {
   token: string
   at: number
   view: CampusView
+  /** 내 수업만 있는 시간표 (서버가 다른 선생님 것은 보내지 않는다) */
+  tt: OwnTimetable | null
 }
 
 let saved: Saved | null = null
 let error = ''
+let ttAt = 0
+let ttNews = ''
 let timer: NodeJS.Timeout | null = null
 let emit: (s: CampusState) => void = () => undefined
 /** 연결이 바뀌면 오른다 — 앞 연결의 늦은 답이 새 연결을 덮지 않게 */
@@ -50,11 +58,14 @@ class CampusError extends Error {
 
 const file = (): string => path.join(app.getPath('userData'), 'campus.json')
 
+/** 다듬어 저장한 것이라 모양만 확인한다 */
+const ownSaved = (t: OwnTimetable | null | undefined): OwnTimetable | null => (t && Array.isArray(t.week) && Array.isArray(t.dates) && Array.isArray(t.times) ? t : null)
+
 function readFile(): Saved | null {
   try {
     const raw = JSON.parse(fs.readFileSync(file(), 'utf-8')) as { enc?: string; plain?: Saved }
     const v = raw.enc ? (JSON.parse(safeStorage.decryptString(Buffer.from(raw.enc, 'base64'))) as Saved) : raw.plain
-    return v?.server && v.token ? { server: v.server, token: v.token, at: Number(v.at) || 0, view: readView(v.view) } : null
+    return v?.server && v.token ? { server: v.server, token: v.token, at: Number(v.at) || 0, view: readView(v.view), tt: ownSaved(v.tt) } : null
   } catch {
     return null
   }
@@ -71,7 +82,7 @@ function writeFile(): void {
 }
 
 export function campusState(): CampusState {
-  return { ...(saved?.view ?? EMPTY_VIEW), connected: !!saved, server: saved?.server ?? '', at: saved?.at ?? 0, error }
+  return { ...(saved?.view ?? EMPTY_VIEW), tt: saved?.tt ?? null, connected: !!saved, server: saved?.server ?? '', at: saved?.at ?? 0, error }
 }
 
 async function call(server: string, token: string, route: string, body?: unknown, timeout = TIMEOUT): Promise<unknown> {
@@ -126,12 +137,34 @@ function take(data: unknown): void {
   if (n && showNotice(n.title, n.body)) n.keys.forEach((k) => shown.add(k))
 }
 
+/** 내 시간표 받기. 못 받으면 갖고 있던 것을 그대로 쓴다 (예전 캠퍼스뷰에는 이 통로가 없다) */
+async function refreshTimetable(): Promise<void> {
+  if (!saved) return
+  const news = campusNews(saved.view.alerts).map((a) => a.key).join()
+  if (news === ttNews && Date.now() - ttAt < TT_EVERY_MS) return
+  const [mine, { server, token }] = [gen, saved]
+  let tt: OwnTimetable | null
+  try {
+    tt = readOwn(await call(server, token, 'timetable'))
+  } catch (e) {
+    if (!(e instanceof CampusError) || e.status !== 404) return
+    tt = null
+  }
+  if (mine !== gen || !saved) return
+  ttAt = Date.now()
+  ttNews = news
+  if (JSON.stringify(tt) === JSON.stringify(saved.tt)) return
+  saved = { ...saved, tt }
+  writeFile()
+}
+
 export async function campusRefresh(): Promise<CampusState> {
   if (!saved) return campusState()
   const [mine, before, { server, token }] = [gen, edits, saved]
   try {
     const data = await call(server, token, 'me')
     if (mine === gen && before === edits) take(data)
+    if (mine === gen) await refreshTimetable()
   } catch (e) {
     if (mine === gen) dropIfOut(e)
   }
@@ -167,7 +200,8 @@ export async function campusConnect(text: string): Promise<CampusResult<CampusSt
     const old = saved
     gen++
     shown.clear()
-    saved = { server: p.server, token: r.token, at: 0, view: EMPTY_VIEW }
+    ttAt = 0
+    saved = { server: p.server, token: r.token, at: 0, view: EMPTY_VIEW, tt: null }
     writeFile()
     start()
     if (old) void call(old.server, old.token, 'disconnect', {}).catch(() => undefined)

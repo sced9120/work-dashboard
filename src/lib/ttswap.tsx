@@ -39,7 +39,7 @@ export function useSwapActions(T: TimetableState): {
     const monday = weekDate(target.date, 0)
     const label = (p: number): string => base.periods[p]?.label ?? `${p + 1}교시`
     const where = (c: MyChange): string => (scope === 'week' ? `${md(weekDate(monday, c.day))} ${label(c.period)}` : `매주 ${base.days[c.day]}요일 ${label(c.period)}`)
-    const current = scope === 'week' ? withDated(base, monday, T.dated) : base
+    const current = scope === 'week' ? withDated(base, monday, T.shown, T.off) : base
     const problems = swapProblems(changes, current, T.alias, where)
     if (problems.length) {
       toast(`반영하지 않았습니다. ${problems[0]} 먼저 바꾼 것을 되돌리거나 [내 시간표] 를 확인해 주세요.`, 'err')
@@ -73,7 +73,7 @@ export function useSwapActions(T: TimetableState): {
       monday,
       today,
       base,
-      file: myTimetable(T.tt, T.me, {}),
+      file: myTimetable(T.tt, T.me, {}, T.own),
       alias: T.alias,
       id: `s${Date.now().toString(36)}`,
       title: `${md(target.date)} ${label(target.period)} ${target.cls} ${T.alias[target.subject] ?? target.subject} 비우기`,

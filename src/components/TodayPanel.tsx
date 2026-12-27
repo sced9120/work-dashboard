@@ -12,7 +12,7 @@ import type { PageId } from '../App'
 import { queueChat } from '../lib/chatBridge'
 import { nowInfo, useTimetable } from '../lib/timetable'
 import { eventsChanged, useEventsChanged } from '../lib/events'
-import { campusToday } from '../../shared/campus'
+import { campusNews, campusToday } from '../../shared/campus'
 import { useCampus } from '../lib/campus'
 import { checkStep, openTask } from '../lib/dueSteps'
 import { pendingSteps, stepOver } from '../../shared/work'
@@ -164,12 +164,18 @@ function TodoModule({ onGo }: { onGo: Go }): JSX.Element {
 
   const todos = (list ?? []).filter((t) => !t.school)
   const left = todos.filter((t) => !t.done).length
+  const news = campusNews(campus.alerts).length
 
   return (
     <div className="td-todo">
       <div className="td-agenda-h">
         오늘 할 일
         {todos.length > 0 && <span>{left ? `남은 ${left}건` : '모두 끝냈습니다'}</span>}
+        {news > 0 && (
+          <button type="button" className="td-ghost" onClick={() => onGo('기한')} title="기한 화면에서 보고 확인합니다">
+            학교 새 소식 {news}
+          </button>
+        )}
         <i className="spacer" />
         <button type="button" className="td-ghost" onClick={() => setAdding(true)} title="달력으로 가지 않고 메모 · 일정을 넣습니다">
           ＋ 메모 추가
