@@ -4,6 +4,8 @@ import type { NeisSchool } from '../../shared/neis'
 import { NEIS_KEY_PAGE, NEIS_PORTAL, NEIS_SCHOOL_KEY } from '../../shared/neis'
 import { SCHOOL_LEVELS } from '../../shared/helpdocs'
 import { useToast } from '../lib/toast'
+import { useNeisLink } from '../lib/neis'
+import { campusAt } from '../lib/campus'
 
 interface Props {
   /** 설정의 학교명·학교급 — 연결한 학교와 다르면 맞출지 묻는다 */
@@ -27,6 +29,8 @@ function levelOf(kind: string): string {
  */
 export default function NeisSettings({ schoolName, level, onApplyProfile, brief, onLinked }: Props): JSX.Element {
   const toast = useToast()
+  const link = useNeisLink()
+  const server = link?.server
   const [school, setSchool] = useState<NeisSchool | null>(null)
   const [query, setQuery] = useState('')
   const [found, setFound] = useState<NeisSchool[] | null>(null)
@@ -73,7 +77,7 @@ export default function NeisSettings({ schoolName, level, onApplyProfile, brief,
     }
   }
 
-  const link = async (s: NeisSchool): Promise<void> => {
+  const linkTo = async (s: NeisSchool): Promise<void> => {
     await window.api.setting.set(NEIS_SCHOOL_KEY, JSON.stringify(s))
     await window.api.neis.clearCache()
     setSchool(s)
@@ -111,13 +115,16 @@ export default function NeisSettings({ schoolName, level, onApplyProfile, brief,
     }
   }
 
-  const want = school ? { name: school.name, level: levelOf(school.kind) } : null
+  /** 학교 서버가 학교를 알려 주면 여기서 고를 것이 없다 */
+  const given = server && link?.school ? link.school : null
+  const target = given ?? school
+  const want = target ? { name: target.name, level: levelOf(target.kind) } : null
   const profileDiffers = !!want && (want.name !== schoolName.trim() || (!!want.level && want.level !== level))
 
   /* 2. 인증키 */
   const keyBox = (
     <div className="field">
-      <label>2. 인증키 (선택)</label>
+      <label>{given ? '인증키 (선택)' : '2. 인증키 (선택)'}</label>
       <div className="neis-need">
         <div>
           <b>키 없이도 되는 것</b> — 학교 찾기, 홈의 오늘 급식
@@ -193,10 +200,30 @@ export default function NeisSettings({ schoolName, level, onApplyProfile, brief,
         학교 코드와 날짜뿐이고, 학생 개인정보는 오가지 않습니다.
       </p>
 
+      {server && (
+        <div className="note note-ok" style={{ marginBottom: 10 }}>
+          <b>학교 서버에서 받고 있습니다{given ? ` — ${given.name}` : ''}</b>
+          <div>
+            학사일정 {link?.calendar ? `${server.events}건 (달력에 저절로 나옵니다)` : '아직 없음'} · 급식{' '}
+            {server.meals ? '받음' : given ? '아직 받지 못함' : '서버에서 나이스 학교를 정하면 나옵니다'} · 마지막으로 받은 때 {campusAt(server.at)}
+          </div>
+          {server.mealError && <div>서버가 급식을 새로 받지 못했습니다. {server.mealError}</div>}
+          {!server.live && <div>지금은 학교 서버에 닿지 않아 받아 둔 것을 보여 줍니다.</div>}
+          {given && <div>인증키는 넣지 않아도 됩니다. 학교 밖에서도 새로 받고 싶을 때만 아래에 넣으세요.</div>}
+        </div>
+      )}
+
       {/* 1. 학교 */}
       <div className="field">
-        <label>{brief ? '우리 학교' : '1. 우리 학교'}</label>
-        {school ? (
+        <label>{brief || given ? '우리 학교' : '1. 우리 학교'}</label>
+        {given ? (
+          <div className="neis-school">
+            <div style={{ minWidth: 0 }}>
+              <div className="item-title">{given.name}</div>
+              <div className="item-meta">{[given.atptName, given.kind, given.address, '학교 서버가 알려 줌'].filter(Boolean).join(' · ')}</div>
+            </div>
+          </div>
+        ) : school ? (
           <div className="neis-school">
             <div style={{ minWidth: 0 }}>
               <div className="item-title">{school.name}</div>
@@ -242,7 +269,7 @@ export default function NeisSettings({ schoolName, level, onApplyProfile, brief,
                       {s.address ? ` · ${s.address}` : ''}
                     </div>
                   </div>
-                  <BusyButton className="btn btn-sm btn-primary" onRun={() => link(s)}>
+                  <BusyButton className="btn btn-sm btn-primary" onRun={() => linkTo(s)}>
                     이 학교로 연결
                   </BusyButton>
                 </div>
@@ -269,9 +296,9 @@ export default function NeisSettings({ schoolName, level, onApplyProfile, brief,
         )}
       </div>
 
-      {brief ? (
+      {brief || given ? (
         <details className="neis-howto">
-          <summary>인증키도 지금 넣기 (선택 — 학사일정을 한꺼번에 가져올 때 필요)</summary>
+          <summary>{given ? '학교 밖에서 쓸 내 인증키 넣기 (선택)' : '인증키도 지금 넣기 (선택 — 학사일정을 한꺼번에 가져올 때 필요)'}</summary>
           {keyBox}
         </details>
       ) : (

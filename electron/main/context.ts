@@ -26,7 +26,7 @@ import {
 import { ATT_PROOF_DAYS_KEY, ATT_RECORDS_KEY, ATT_ROSTER_KEY, addSchoolDays, readProofDays, readRecords, readRoster, summarize } from '../../shared/attendance'
 import type { AttRecord } from '../../shared/attendance'
 import * as db from './db'
-import { hasNeisKey, linkedSchool, mealsBetween, scheduleCached } from './neis'
+import { hasSchedule, linkedSchool, mealsBetween, neisLink, scheduleCached } from './neis'
 import { campusState } from './campus'
 import { loadTimetable } from './timetable'
 
@@ -126,11 +126,11 @@ export async function schoolContext(question: string, today: string): Promise<Co
     const to = addDays(today, 150)
     let days: NeisDay[] = []
     let where = ''
-    if (school && hasNeisKey()) {
+    if (hasSchedule()) {
       const r = await scheduleCached(from, to)
       if (r.ok) {
         days = r.data
-        where = '나이스'
+        where = neisLink().calendar ? '학교 서버의' : '나이스'
       }
     }
     let events = days.length ? scheduleToEvents(days, { skipSaturdayOff: true, skipHolidays: false, color: '' }) : []

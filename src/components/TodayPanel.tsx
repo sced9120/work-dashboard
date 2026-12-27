@@ -3,7 +3,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { CalEvent, Deadline } from '../../shared/types'
 import type { NeisMealDay, NeisSchool } from '../../shared/neis'
-import { NEIS_MARK, NEIS_SCHOOL_KEY, addDays, ymd } from '../../shared/neis'
+import { addDays, ymd } from '../../shared/neis'
+import { isSchoolEvent } from '../../shared/campusSchool'
+import { useNeisLink } from '../lib/neis'
 import type { MySlot } from '../../shared/timetable'
 import type { HeroModule, HeroModuleId } from '../../shared/heroModules'
 import { HERO_KEY, HERO_NAMES, defaultHero, moveModule, parseHero } from '../../shared/heroModules'
@@ -126,7 +128,7 @@ function TodoModule({ onGo }: { onGo: Go }): JSX.Element {
         .filter((e: CalEvent) => e.event_date <= today && (e.end_date || e.event_date) >= today)
         .sort((a, b) => (a.start_time || '99').localeCompare(b.start_time || '99') || a.id - b.id)
         .map((e): Todo => {
-          const school = e.content.includes(NEIS_MARK)
+          const school = isSchoolEvent(e)
           return { key: `e${e.id}`, id: e.id, kind: '일정', time: e.start_time, title: e.title, note: school ? '' : e.content, done: e.done === 1, school }
         })
       const due = dls
@@ -606,18 +608,14 @@ function Deadlines({ onGo, list, onChanged }: { onGo: Go; list: Due[] | null; on
 
 function Meals({ onGo }: { onGo: Go }): JSX.Element {
   const today = ymd(new Date())
+  const link = useNeisLink()
   const [state, setState] = useState<{ linked: boolean; day: NeisMealDay | null } | null>(null)
   const [front, setFront] = useState<string | null>(null)
 
   useEffect(() => {
     void (async () => {
-      let school: NeisSchool | null = null
-      try {
-        school = JSON.parse((await window.api.setting.get(NEIS_SCHOOL_KEY)) || 'null') as NeisSchool | null
-      } catch {
-        school = null
-      }
-      if (!school?.code) {
+      if (!link) return
+      if (!link.school) {
         setState({ linked: false, day: null })
         return
       }
@@ -629,7 +627,7 @@ function Meals({ onGo }: { onGo: Go }): JSX.Element {
       }
       setState({ linked: true, day: r })
     })()
-  }, [today])
+  }, [link, today])
 
   const meals = state?.day?.ok ? state.day.meals.slice(0, 3) : []
   const hhmm = nowInfo().hhmm

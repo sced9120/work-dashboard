@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { geminiReady } from '../../shared/gemini'
 import { MY_HELP_KEY, parseMine } from '../../shared/helpdocs'
-import { NEIS_SCHOOL_KEY } from '../../shared/neis'
 import type { SetupFacts, SetupState, SetupStepId } from '../../shared/setup'
 import { readSetup } from '../../shared/setup'
 import { keyReady } from '../../shared/subscription'
@@ -75,7 +74,7 @@ export async function setupFacts(): Promise<SetupFacts> {
     get('job_title'),
     get('duty_roster'),
     get(MY_HELP_KEY, '[]'),
-    get(NEIS_SCHOOL_KEY),
+    window.api.neis.link(),
     get(TT_ME_KEY),
     get(TT_MANUAL_KEY),
     window.api.tt.get(),
@@ -86,7 +85,7 @@ export async function setupFacts(): Promise<SetupFacts> {
     job,
     roster,
     help: parseMine(help).length,
-    neis: neis.includes('"code"'),
+    neis: !!neis.school,
     tt: !!campus.tt || (!!tt && !!me) || manual.length > 2,
     ai: !!(geminiReady(local) || keyReady(local, 'openai') || keyReady(local, 'claude') || local.exaone_key)
   }

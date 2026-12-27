@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { CalEventInput } from '../../shared/types'
 import { EVENT_COLORS } from '../../shared/types'
-import type { NeisSchool } from '../../shared/neis'
-import { NEIS_SCHOOL_KEY, schoolYearRange, scheduleToEvents, ymd } from '../../shared/neis'
+import { schoolYearRange, scheduleToEvents, ymd } from '../../shared/neis'
 import type { PageId } from '../App'
 import { useToast } from '../lib/toast'
+import { useNeisLink } from '../lib/neis'
 import { requestSettingsSection } from '../lib/settingsNav'
 
 interface Props {
@@ -35,26 +35,14 @@ export default function ScheduleImport({ onDone, onClose, onGo }: Props): JSX.El
   const toast = useToast()
   const today = ymd(new Date())
   const year = schoolYearRange(today)
-  const [school, setSchool] = useState<NeisSchool | null | undefined>(undefined)
-  const [hasKey, setHasKey] = useState(false)
+  const link = useNeisLink()
+  const school = link && link.school
   const [range, setRange] = useState<Range>('남은')
   const [skipSat, setSkipSat] = useState(true)
   const [skipHol, setSkipHol] = useState(true)
   const [color, setColor] = useState('purple')
   const [busy, setBusy] = useState(false)
   const [picks, setPicks] = useState<Pick[] | null>(null)
-
-  useEffect(() => {
-    void (async () => {
-      try {
-        const s = JSON.parse((await window.api.setting.get(NEIS_SCHOOL_KEY)) || 'null') as NeisSchool | null
-        setSchool(s?.code ? s : null)
-      } catch {
-        setSchool(null)
-      }
-      setHasKey(!!(await window.api.local.load()).neis_key?.trim())
-    })()
-  }, [])
 
   const load = async (): Promise<void> => {
     const from = range === '남은' ? today : year.from
@@ -111,7 +99,12 @@ export default function ScheduleImport({ onDone, onClose, onGo }: Props): JSX.El
 
       {school === undefined ? (
         <div className="muted small">확인하는 중…</div>
-      ) : !school || !hasKey ? (
+      ) : link?.calendar ? (
+        <p className="hint" style={{ margin: 0 }}>
+          학교 서버의 학사일정이 달력에 저절로 나옵니다. 학교에서 고치면 여기도 바뀌므로 따로 가져오지 않아도 됩니다. 전에 가져와 손대지 않은 일정은
+          겹쳐 보이지 않게 숨겨 두었고, 서버 연결을 끊으면 다시 나옵니다.
+        </p>
+      ) : !school || !link?.schedule ? (
         <div className="note note-warn">
           {!school ? (
             <>학교를 먼저 연결해야 합니다. </>

@@ -45,7 +45,7 @@ import { extractRef, formatGianmun, GIANMUN_BUDGET, type GianmunDraftRequest } f
 import { exportFileName } from '../../shared/answerdoc'
 import { buildFromFrame, readFrame } from './hwpgen'
 import { helpCatalog, helpForChat, helpMatch, helpSearch, myHelpLine } from './helpdocs'
-import { campusAct, campusConnect, campusDisconnect, campusRefresh, campusState, campusSubmit, campusSwapAct, campusSwapPicks, campusSwaps, campusTraining, campusUnsubmit, startCampus } from './campus'
+import { campusAct, campusConnect, campusDisconnect, campusRefresh, campusSchool, campusState, campusSubmit, campusSwapAct, campusSwapPicks, campusSwaps, campusTraining, campusUnsubmit, startCampus } from './campus'
 import { clearGcalCache, exportIcs, gcalEvents, gcalTest } from './gcal'
 import type { PlanInput, RecordInput } from '../../shared/counsel'
 import { counselDelete, counselLoad, counselMetaSave, counselPlan, counselPlanCancel, counselSave } from './counsel'
@@ -71,7 +71,7 @@ import type { WorkStep } from '../../shared/steps'
 import { hancomProblem, runHancom, said } from './hancomDoc'
 import type { OcrRequest } from '../../shared/ocr'
 import type { MdTable } from '../../shared/mdtable'
-import { classTimetable, clearNeisCache, mealsOn, nextMealDay, scheduleCached, schoolInfoForDocs, searchSchools, testNeis } from './neis'
+import { classTimetable, clearNeisCache, mealsOn, neisLink, nextMealDay, scheduleCached, schoolInfoForDocs, searchSchools, testNeis } from './neis'
 import type { TtRow } from '../../shared/timetable'
 import type { PumuiLine } from '../../shared/pumui'
 import { pumuiWorkbook } from './pumui'
@@ -82,6 +82,7 @@ import { curriculumCheck, curriculumGet, curriculumSearch, curriculumSubjects } 
 import type { CurriculumQuery } from '../../shared/curriculum'
 import { extractMessages, inboxList, inboxRemove, maskMessages, relayConnect, relayDisconnect, relayForm, relayInfo, relayNewKey, relayPull, relayPushSoon, relaySeenQr, startRelayWatch, stopRelayWatch } from './messenger'
 import { ymd } from '../../shared/neis'
+import { withSchool } from '../../shared/campusSchool'
 import { buildFromTemplate, buildWithTheme, readDesignMd, readPptxDesign } from './slides'
 import type {
   ComposeResult,
@@ -441,9 +442,10 @@ function registerIpc(): void {
   ipcMain.handle('memos:delete', (_e, id: number) => db.deleteMemo(Number(id)))
 
   /* ---------- 달력 일정 ---------- */
-  ipcMain.handle('events:list', () => db.listEvents())
+  // 학교 서버의 학사일정은 저장하지 않고 얹어서 보여 준다 (id 가 음수, 읽기 전용)
+  ipcMain.handle('events:list', () => withSchool(db.listEvents(), campusSchool()?.data ?? null))
   ipcMain.handle('events:between', (_e, from: string, to: string) =>
-    db.listEventsBetween(from, to)
+    withSchool(db.listEventsBetween(from, to), campusSchool()?.data ?? null, from, to)
   )
   ipcMain.handle('events:add', (_e, v: CalEventInput) => db.addEvent(v))
   ipcMain.handle('events:update', (_e, id: number, patch: Partial<CalEventInput>) =>
@@ -1449,6 +1451,7 @@ function registerIpc(): void {
   /* ---------- 나이스 교육정보 개방 포털 ---------- */
   const dayOk = (v: unknown): string => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '')
   ipcMain.handle('neis:schools', (_e, name: string) => searchSchools(String(name ?? '')))
+  ipcMain.handle('neis:link', () => neisLink())
   ipcMain.handle('neis:meals', (_e, day: string) => mealsOn(dayOk(day) || ymd(new Date())))
   ipcMain.handle('neis:nextMeals', (_e, day: string, dir: number) => nextMealDay(dayOk(day), dir === -1 ? -1 : 1))
   ipcMain.handle('neis:schedule', (_e, from: string, to: string) => scheduleCached(dayOk(from), dayOk(to)))
@@ -1835,7 +1838,7 @@ app.whenReady().then(async () => {
     send('notify:open', t)
   })
   applyLocalSettings()
-  startCampus((s) => send('campus:changed', s))
+  startCampus((s) => send('campus:changed', s), () => send('school:changed', null))
   startRelayWatch()
 
   // 날마다 자동 백업 — 켤 때 한 번, 켜 둔 채 날이 바뀌어도 되게 3시간마다 (오늘 것이 있으면 그냥 넘어간다)

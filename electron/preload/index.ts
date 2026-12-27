@@ -39,6 +39,7 @@ import type {
 } from '../../shared/types'
 import type { DatedStep, StepCount, StepInput, StepPatch, TaskFile, TaskStep, WorkMeta } from '../../shared/work'
 import type { HelpCatalog, HelpHit, HelpMatch } from '../../shared/helpdocs'
+import type { NeisLink } from '../../shared/campusSchool'
 import type { NeisDay, NeisLesson, NeisMealDay, NeisResult, NeisSchool } from '../../shared/neis'
 import type { IcsEvent } from '../../shared/ics'
 import type { CampusCollection, CampusResult, CampusState, CampusSwapLesson, CampusSwapPick, CampusSwaps } from '../../shared/campus'
@@ -510,6 +511,14 @@ const api = {
   },
   /** 나이스 교육정보 개방 포털 (학교 공개 자료) */
   neis: {
+    /** 어느 학교에, 어디(학교 서버 · 내 인증키)로 이어져 있는지 */
+    link: (): Promise<NeisLink> => ipcRenderer.invoke('neis:link'),
+    /** 학교 서버의 학사일정 · 급식이 바뀌었다 */
+    onSchool: (cb: () => void): (() => void) => {
+      const handler = (): void => cb()
+      ipcRenderer.on('school:changed', handler)
+      return () => ipcRenderer.removeListener('school:changed', handler)
+    },
     schools: (name: string): Promise<NeisResult<NeisSchool[]>> => ipcRenderer.invoke('neis:schools', name),
     meals: (day: string): Promise<NeisMealDay> => ipcRenderer.invoke('neis:meals', day),
     /** day 다음(dir=1) 또는 앞(dir=-1)으로 급식이 있는 날 */

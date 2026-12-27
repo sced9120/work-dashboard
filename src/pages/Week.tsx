@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Task } from '../../shared/types'
-import { NEIS_MARK, addDays } from '../../shared/neis'
+import { addDays } from '../../shared/neis'
+import { isSchoolEvent } from '../../shared/campusSchool'
 import { DDAY_KEY, parseDdays } from '../../shared/weather'
 import { pendingSteps } from '../../shared/work'
 import { campusOpen } from '../../shared/campus'
@@ -72,7 +73,7 @@ export default function Week({ onGo }: { onGo: (p: PageId) => void }): JSX.Eleme
       }
       for (const e of events) {
         if (e.done) continue
-        const neis = e.content.includes(NEIS_MARK)
+        const neis = isSchoolEvent(e)
         list.push({ date: e.event_date < today ? today : e.event_date, time: e.start_time, title: e.title, kind: neis ? '학사' : '일정', go: '달력' })
       }
       for (const d of parseDdays(ddRaw)) {

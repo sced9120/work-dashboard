@@ -16,6 +16,17 @@ let oldServer = false
 const cell = (period, cls, extra) => ({ period, classes: [cls], subjects: ['수학'], block: '', changed: false, ...extra })
 const week = { ready: true, days: 5, times: ['08:40', '09:40'], length: 50, week: [[cell(1, '1-1')], [cell(2, '1-2')], [], [], []], dates: [{ date: today, off: false, lessons: [cell(2, '1-3', { teacher: '박다른' })] }] }
 const got = []
+const shift = (n) => new Date(Date.now() + n * 864e5).toLocaleDateString('sv')
+let events = [{ start: today, end: '', title: '학교 행사', category: '행사', note: '' }]
+const school = () => ({
+  school: { atpt: 'Z99', atptName: '가상교육청', code: '9999999', name: '샘플고등학교', kind: '고등학교', address: '가상시 샘플구', tel: '', homepage: '' },
+  from: shift(-200), to: shift(200), events,
+  meals: { pending: false, error: '', from: shift(-3), to: shift(10), days: [{ date: shift(2), meals: [{ kind: '중식', dishes: '밥 (1)<br/>국', cal: '' }] }] }
+})
+/** 나이스로 나간 요청 */
+const neis = []
+const realFetch = global.fetch
+global.fetch = (u, o) => (String(u).includes('open.neis.go.kr') ? (neis.push(String(u)), Promise.reject(new Error('막힘'))) : realFetch(u, o))
 const server = http.createServer((q, r) => {
   let b = ''
   q.on('data', (x) => (b += x))
@@ -28,6 +39,8 @@ const server = http.createServer((q, r) => {
     if (out || q.headers.authorization !== `Bearer ${'T'.repeat(43)}`) return reply(401, { error: '연결이 끊어졌습니다.' })
     if (q.url === '/api/agent/me') return reply(200, { me: 'T2', name: '이두리', ...view, people: [{ id: 'T1', name: '김하나', dept: '교무부' }] })
     if (q.url === '/api/agent/timetable' && !oldServer) return reply(200, week)
+    if (q.url === '/api/agent/school' && !oldServer) return reply(200, school())
+    if (q.url.startsWith('/api/agent/school/class?') && !oldServer) return reply(200, { ready: true, from: shift(-7), to: shift(7), rows: [{ date: today, period: 1, subject: '수학', teacher: '박다른' }] })
     if (q.url.startsWith('/api/agent/swaps/') && oldServer) return reply(404, { error: '없는 기능입니다.' })
     if (q.url === '/api/agent/swaps/me') return reply(200, { canRequest: true, settings: { approval: 'manager' }, today, mine: [], inbox: [{ id: 7, status: 'asked', statusLabel: '수락 기다림', ownerName: '박다른', reason: '출장', items: [{ id: 'a', text: '1-3 2교시', parties: [] }], waitingMe: ['a'] }] })
     if (q.url.startsWith('/api/agent/swaps/candidates?')) return reply(200, { swaps: [{ teacher: 'T9', teacherName: '박다른', subject: '영어', date: today, period: 4, dateText: '오늘' }], covers: [] })
@@ -49,6 +62,18 @@ const call = (ch, ...a) => handlers.get(ch)({}, ...a)
   const r = await call('campus:connect', `${base}#ABCD2345`)
   ok(r.ok && r.data.name === '이두리' && r.data.items.length === 1 && r.data.people.length === 1, '연결하면 바로 받는다')
   ok(r.data.tt.week[0][0].cls === '1-1' && r.data.tt.dates[0].lessons[0].p === 1 && !JSON.stringify(r.data.tt).includes('박다른'), '내 시간표를 받고, 모르는 값은 버린다')
+  const own = await call('events:add', { event_date: today, end_date: today, start_time: '', title: '내 일정', content: '', color: 'blue', remind: 0, done: 0 })
+  const link = await call('neis:link')
+  ok(link.school.name === '샘플고등학교' && link.schedule && link.calendar && link.server.live && link.server.meals, '학교를 고르거나 인증키를 넣지 않아도 학교가 이어진다')
+  const cal = await call('events:between', today, today)
+  ok(cal.length === 2 && cal.some((e) => e.id === own) && cal.some((e) => e.id < 0 && e.title === '학교 행사'), '달력에 서버의 학사일정이 함께 나온다')
+  ok((await call('neis:schedule', today, shift(30))).data[0].name === '학교 행사', '학사일정도 서버에서')
+  const noMeal = await call('neis:meals', today)
+  const nextMeal = await call('neis:nextMeals', today, 1)
+  ok(noMeal.ok && !noMeal.meals.length && nextMeal.date === shift(2) && nextMeal.meals[0].dishes[0].allergy === '1', '급식 없는 날과 다음 급식일')
+  const cls = await call('neis:classTimetable', 1, 1, today, today)
+  ok(cls.ok && cls.data[0].subject === '수학' && !JSON.stringify(cls).includes('박다른'), '학급 시간표도 서버에서, 과목만')
+  ok(neis.length === 0, '나이스에는 한 번도 묻지 않는다')
   const con = got.filter((g) => g.url === '/api/agent/connect').pop()
   ok(con.origin === base && Object.keys(con.body).sort().join() === 'code,name', '연결할 때 보내는 것은 번호와 PC 이름뿐')
   ok(calls.notes.some((n) => JSON.stringify(n).includes('자료 제출')), '윈도우 알림을 띄운다')
@@ -88,6 +113,8 @@ const call = (ch, ...a) => handlers.get(ch)({}, ...a)
   ok(older.ok && older.data.tt === null && !older.data.error, '시간표 통로가 없는 예전 캠퍼스뷰와도 연결된다')
   const none = await call('campus:swaps')
   ok(none.ok && none.data === null, '교체 통로가 없는 예전 캠퍼스뷰면 그 자리를 보이지 않는다')
+  const bare = await call('neis:link')
+  ok(bare.server === null && !bare.school && !bare.schedule && (await call('events:between', today, today)).length === 1, '학교 자료 통로가 없는 예전 캠퍼스뷰면 이 PC 의 나이스 설정을 쓴다')
   oldServer = false
   out = true
   const s = await call('campus:refresh')
@@ -99,8 +126,12 @@ const call = (ch, ...a) => handlers.get(ch)({}, ...a)
   await new Promise((r2) => server.close(r2))
   const off = await call('campus:refresh')
   ok(off.tt?.week[0].length === 1, '학교 밖에서도 내 시간표가 남는다')
+  const away = await call('neis:schedule', today, shift(30))
+  ok(away.ok && away.data.length === 1 && away.note.includes('받아 둔'), '학교 밖에서는 받아 둔 학사일정과 받은 날')
+  ok((await call('neis:nextMeals', today, 1)).note?.includes('받아 둔') && (await call('events:list')).some((e) => e.id < 0), '급식과 달력도 받아 둔 것')
   ok(off.connected && off.items.length === 1 && off.error.includes('닿지'), '학교 밖에서는 마지막으로 받은 내용을 보인다')
   ok((await call('campus:disconnect')).told === false && !(await call('campus:state')).connected, '서버에 닿지 않아도 끊고, 그 사실을 알린다')
+  ok((await call('neis:link')).server === null && !(await call('events:list')).some((e) => e.id < 0) && !fs.existsSync(path.join(USER_DATA, 'campus-school.json')), '끊으면 서버에서 받은 학교 자료도 지운다')
   process.exit(fail)
 })().catch((e) => {
   console.error('✗', e)

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import BusyButton from './BusyButton'
 import { useEventsChanged } from '../lib/events'
+import { useNeisLink } from '../lib/neis'
 import { openTask } from '../lib/dueSteps'
 import { pendingSteps } from '../../shared/work'
 import type { Notice, Task } from '../../shared/types'
 import type { NeisLesson, NeisSchool } from '../../shared/neis'
-import { NEIS_MARK, NEIS_SCHOOL_KEY, addDays, scheduleToEvents, ymd } from '../../shared/neis'
+import { NEIS_MARK, addDays, scheduleToEvents, ymd } from '../../shared/neis'
 import type { HelpCatalog, HelpItem } from '../../shared/helpdocs'
 import { MY_HELP_KEY, parseMine } from '../../shared/helpdocs'
 import { hoursOf, periodNow, slotText, weekDate } from '../../shared/timetable'
@@ -32,22 +33,11 @@ function dday(day: string, today: string): string {
   return n === 0 ? '오늘' : n > 0 ? `D-${n}` : `${-n}일 지남`
 }
 
-async function linkedSchool(): Promise<NeisSchool | null> {
-  try {
-    const s = JSON.parse((await window.api.setting.get(NEIS_SCHOOL_KEY)) || 'null') as NeisSchool | null
-    return s?.code ? s : null
-  } catch {
-    return null
-  }
-}
-
 /* ---------- 학교 정보 (작은 띠) ---------- */
 
 export function SchoolStrip({ onGo }: { onGo: (p: PageId) => void }): JSX.Element {
-  const [school, setSchool] = useState<NeisSchool | null | undefined>(undefined)
-  useEffect(() => {
-    void (async () => setSchool(await linkedSchool()))()
-  }, [])
+  const link = useNeisLink()
+  const school = link && link.school
   if (school === undefined) return <span className="muted small">…</span>
   if (!school) {
     return (
@@ -90,17 +80,19 @@ export function ScheduleWidget({ onGo }: { onGo: (p: PageId) => void }): JSX.Ele
   const today = ymd(new Date())
   const [items, setItems] = useState<Upcoming[] | null>(null)
   const [note, setNote] = useState('')
+  const link = useNeisLink()
 
   useEffect(() => {
     void (async () => {
       const to = addDays(today, 45)
-      const school = await linkedSchool()
-      const local = await window.api.local.load()
-      if (school && local.neis_key?.trim()) {
+      if (!link) return
+      setNote('')
+      if (link.schedule) {
         const r = await window.api.neis.schedule(today, to)
         if (r.ok) {
           const evs = scheduleToEvents(r.data, { skipSaturdayOff: true, skipHolidays: false, color: '' })
           setItems(evs.map((e) => ({ date: e.event_date, end: e.end_date, title: e.title, off: /휴업일|공휴일/.test(e.content) })))
+          setNote(r.note ?? '')
           return
         }
         setNote(r.error ?? '')
@@ -112,10 +104,10 @@ export function ScheduleWidget({ onGo }: { onGo: (p: PageId) => void }): JSX.Ele
         return
       }
       setItems([])
-      if (!school) setNote('나이스에 학교를 연결하고 인증키를 넣으면 학사일정이 여기 뜹니다.')
-      else if (!local.neis_key?.trim()) setNote('인증키가 없으면 [달력 → 나이스 학사일정 가져오기] 로 넣어 둔 일정만 보입니다. 인증키를 넣으면 바로 받아 옵니다.')
+      if (!link.school) setNote('나이스에 학교를 연결하고 인증키를 넣으면 학사일정이 여기 뜹니다.')
+      else if (!link.schedule) setNote('인증키가 없으면 [달력 → 나이스 학사일정 가져오기] 로 넣어 둔 일정만 보입니다. 인증키를 넣으면 바로 받아 옵니다.')
     })()
-  }, [today])
+  }, [link, today])
 
   if (!items) return <div className="muted small">불러오는 중…</div>
   if (!items.length) {
@@ -208,7 +200,7 @@ export function MyTtWidget({ onGo, wide }: { onGo: (p: PageId) => void; wide: bo
 
 export function ClassTtWidget({ onGo }: { onGo: (p: PageId) => void }): JSX.Element {
   const T = useTimetable()
-  const [neis, setNeis] = useState<{ rows: NeisLesson[]; error?: string } | null>(null)
+  const [neis, setNeis] = useState<{ rows: NeisLesson[]; error?: string; note?: string } | null>(null)
   const monday = weekDate(ymd(new Date()), 0)
   const inFile = !!T.tt?.classes.some((c) => c.id === T.myClass)
 
@@ -217,7 +209,7 @@ export function ClassTtWidget({ onGo }: { onGo: (p: PageId) => void }): JSX.Elem
     void (async () => {
       const [g, n] = T.myClass.split('-').map(Number)
       const r = await window.api.neis.classTimetable(g, n, monday, weekDate(monday, 4))
-      setNeis({ rows: r.data, error: r.ok ? undefined : r.error })
+      setNeis({ rows: r.data, error: r.ok ? undefined : r.error, note: r.note })
     })()
   }, [T.loaded, T.myClass, inFile, monday])
 
@@ -235,7 +227,12 @@ export function ClassTtWidget({ onGo }: { onGo: (p: PageId) => void }): JSX.Elem
   if (inFile && T.tt) return <ClassTable tt={T.tt} id={T.myClass} compact />
   if (!neis) return <div className="muted small">불러오는 중…</div>
   if (neis.error) return <div className="muted small">{neis.error} 학교 시간표 엑셀을 불러오면 키 없이도 보입니다.</div>
-  return <NeisWeek rows={neis.rows} monday={monday} />
+  return (
+    <>
+      {neis.note && <div className="muted small">{neis.note}</div>}
+      <NeisWeek rows={neis.rows} monday={monday} />
+    </>
+  )
 }
 
 /* ---------- 다가오는 기한 — 절차 기한과 업무 단계 ---------- */

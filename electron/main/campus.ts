@@ -14,6 +14,9 @@ import type { CampusCollection, CampusResult, CampusState, CampusSwapLesson, Cam
 import type { OwnTimetable } from '../../shared/timetable'
 import { readOwn } from '../../shared/timetable'
 import { EMPTY_VIEW, campusNews, campusNotice, parseConnect, readCollections, readPicks, readSwaps, readView, swapItem } from '../../shared/campus'
+import type { CampusSchool } from '../../shared/campusSchool'
+import { readClassWeeks, readSchool } from '../../shared/campusSchool'
+import type { NeisLesson } from '../../shared/neis'
 import { httpFetch } from './http'
 import { showNotice } from './notify'
 import { encryptionAvailable } from './secrets'
@@ -44,6 +47,17 @@ let timer: NodeJS.Timeout | null = null
 let emit: (s: CampusState) => void = () => undefined
 /** 연결이 바뀌면 오른다 — 앞 연결의 늦은 답이 새 연결을 덮지 않게 */
 let gen = 0
+/* 학교 자료(누구나 보는 것)는 따로 둔다 — 1분마다 새로 쓰는 campus.json 이 커지지 않게 */
+interface SchoolFile extends CampusSchool {
+  at: number
+  server: string
+  /** 학급 시간표: 반 → 이번 주와 다음 주 */
+  classes: Record<string, { at: number; from: string; to: string; rows: NeisLesson[] }>
+}
+let school: SchoolFile | null = null
+/** 다음에 물을 때 */
+let schoolNext = 0
+let onSchool: () => void = () => undefined
 /** 고친 때마다 오른다 — 고치기 전에 물어 둔 답이 고친 것을 되돌리지 않게 */
 let edits = 0
 const shown = new Set<string>()
@@ -86,6 +100,33 @@ export function campusState(): CampusState {
   return { ...(saved?.view ?? EMPTY_VIEW), tt: saved?.tt ?? null, connected: !!saved, server: saved?.server ?? '', at: saved?.at ?? 0, error }
 }
 
+const schoolFile = (): string => path.join(app.getPath('userData'), 'campus-school.json')
+
+function readSchoolFile(server: string): SchoolFile | null {
+  try {
+    const v = JSON.parse(fs.readFileSync(schoolFile(), 'utf-8')) as SchoolFile
+    return v.server === server && Array.isArray(v.events) && Array.isArray(v.meals) && v.classes ? v : null
+  } catch {
+    return null
+  }
+}
+
+function setSchool(next: SchoolFile | null): void {
+  school = next
+  try {
+    if (!next) return fs.rmSync(schoolFile(), { force: true })
+    fs.writeFileSync(`${schoolFile()}.tmp`, JSON.stringify(next), 'utf-8')
+    fs.renameSync(`${schoolFile()}.tmp`, schoolFile())
+  } catch {
+    /* 저장하지 못해도 켜 있는 동안은 쓴다 */
+  }
+}
+
+/** 학교 서버에서 받아 둔 학교 자료. live 가 false 면 지금 서버에 닿지 않는다 */
+export function campusSchool(): { data: SchoolFile; live: boolean } | null {
+  return saved && school ? { data: school, live: !error } : null
+}
+
 async function call(server: string, token: string, route: string, body?: unknown, timeout = TIMEOUT): Promise<unknown> {
   const ctrl = new AbortController()
   const t = setTimeout(() => ctrl.abort(), timeout)
@@ -121,6 +162,7 @@ function dropIfOut(e: unknown): string {
     gen++
     saved = null
     writeFile()
+    dropSchool()
     stop()
     // 조용히 끊기면 알림이 오는 줄 알고 기한을 놓친다
     showNotice('학교 서버 연결이 끊어졌습니다', '이제 학교 기한 알림이 오지 않습니다. [설정 → 학교 서버]에서 다시 연결해 주세요.')
@@ -159,6 +201,51 @@ async function refreshTimetable(): Promise<void> {
   writeFile()
 }
 
+function dropSchool(): void {
+  const had = !!school
+  setSchool(null)
+  schoolNext = 0
+  if (had) onSchool()
+}
+
+/** 학교 정보 · 학사일정 · 급식 받기. 예전 캠퍼스뷰(404)면 이 PC 의 나이스 설정을 그대로 쓴다 */
+async function refreshSchool(): Promise<void> {
+  if (!saved || Date.now() < schoolNext) return
+  const [mine, { server, token }] = [gen, saved]
+  let next: CampusSchool | null
+  try {
+    next = readSchool(await call(server, token, 'school'))
+  } catch (e) {
+    if (!(e instanceof CampusError) || e.status !== 404) return
+    next = null
+  }
+  if (mine !== gen || !saved) return
+  // 서버가 급식을 받는 중이면 다음 번(1분 뒤)에 다시 묻는다
+  schoolNext = next?.pending ? 0 : Date.now() + TT_EVERY_MS
+  if (!next) return dropSchool()
+  const { at: _at, server: _server, classes: _classes, ...old } = school ?? ({} as Partial<SchoolFile>)
+  const changed = JSON.stringify(old) !== JSON.stringify(next)
+  setSchool({ ...next, at: Date.now(), server, classes: school?.classes ?? {} })
+  if (changed) onSchool()
+}
+
+/** 한 반의 이번 주와 다음 주. 받지 못하면 받아 둔 것, 그것도 없으면 null */
+export async function campusClass(cls: string): Promise<{ rows: NeisLesson[]; from: string; to: string; at: number; live: boolean } | null> {
+  if (!saved || !school) return null
+  const [mine, { server, token }] = [gen, saved]
+  const hit = school.classes[cls]
+  if (hit && Date.now() - hit.at < TT_EVERY_MS) return { ...hit, live: true }
+  try {
+    const got = readClassWeeks(await call(server, token, `school/class?${new URLSearchParams({ cls })}`))
+    if (mine !== gen || !school) return null
+    const { [cls]: _old, ...rest } = school.classes
+    setSchool({ ...school, classes: got ? { ...rest, [cls]: { at: Date.now(), ...got } } : rest })
+    return got && { ...got, at: Date.now(), live: true }
+  } catch {
+    return hit ? { ...hit, live: false } : null
+  }
+}
+
 export async function campusRefresh(): Promise<CampusState> {
   if (!saved) return campusState()
   const [mine, before, { server, token }] = [gen, edits, saved]
@@ -166,6 +253,7 @@ export async function campusRefresh(): Promise<CampusState> {
     const data = await call(server, token, 'me')
     if (mine === gen && before === edits) take(data)
     if (mine === gen) await refreshTimetable()
+    if (mine === gen) await refreshSchool()
   } catch (e) {
     if (mine === gen) dropIfOut(e)
   }
@@ -184,10 +272,12 @@ function start(): void {
   timer.unref?.()
 }
 
-export function startCampus(onChange: (s: CampusState) => void): void {
+export function startCampus(onChange: (s: CampusState) => void, onSchoolChange: () => void = () => undefined): void {
   emit = onChange
+  onSchool = onSchoolChange
   saved = readFile()
   if (!saved) return
+  school = readSchoolFile(saved.server)
   start()
   void campusRefresh()
 }
@@ -202,6 +292,7 @@ export async function campusConnect(text: string): Promise<CampusResult<CampusSt
     gen++
     shown.clear()
     ttAt = 0
+    dropSchool()
     saved = { server: p.server, token: r.token, at: 0, view: EMPTY_VIEW, tt: null }
     writeFile()
     start()
@@ -220,6 +311,7 @@ export async function campusDisconnect(): Promise<{ told: boolean }> {
   error = ''
   stop()
   writeFile()
+  dropSchool()
   emit(campusState())
   if (!old) return { told: true }
   return call(old.server, old.token, 'disconnect', {}).then(

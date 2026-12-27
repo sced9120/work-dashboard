@@ -6,12 +6,11 @@
  */
 
 import { app } from 'electron'
-import type { NeisSchool } from '../../shared/neis'
-import { NEIS_SCHOOL_KEY } from '../../shared/neis'
 import type { WeatherPlace, WeatherResult } from '../../shared/weather'
 import { parseWeather, regionOf } from '../../shared/weather'
 import * as db from './db'
 import { httpFetch } from './http'
+import { linkedSchool } from './neis'
 
 const TIMEOUT = 10000
 /** 같은 자리는 15분 안에 다시 묻지 않는다 */
@@ -103,13 +102,7 @@ export async function searchPlaces(q: string): Promise<{ ok: boolean; places: We
 
 /** 나이스에 연결한 학교 주소의 시 · 군 · 구 자리 (연결 안 했거나 못 찾으면 null) */
 export async function schoolPlace(): Promise<WeatherPlace | null> {
-  let school: NeisSchool | null = null
-  try {
-    school = JSON.parse(db.getSetting(NEIS_SCHOOL_KEY, '') || 'null') as NeisSchool | null
-  } catch {
-    school = null
-  }
-  const region = regionOf(school?.address ?? '')
+  const region = regionOf(linkedSchool()?.address ?? '')
   if (!region) return null
   // 구까지 → 시 · 군까지 → 시도만 차례로 줄여 찾는다
   const words = region.split(' ')
