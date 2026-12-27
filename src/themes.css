@@ -10395,6 +10395,9 @@ button.link { padding-block: 3px; margin-block: -3px; }
 .campus-file { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; }
 .campus-submit { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-top: 10px; }
 .campus-submit .btn { flex: none; }
+.campus-ask { flex-wrap: wrap; border-color: var(--accent); }
+.campus-ask .row { flex: none; }
+.campus-ask input { width: 190px; }
 
 /* ================= 줄 맞춤 · 제목 · 숫자 · 저장 중 · 이어지는 제목 (3.9.11) ================= */
 /* 로고 · 작은 메뉴 · 제목 · 카드의 왼쪽 끝을 한 줄에 (24 · 32 · 18 로 제각각이던 것). 오른쪽은 스크롤 막대 자리 15px 를 뺀 만큼 */

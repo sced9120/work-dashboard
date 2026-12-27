@@ -43,6 +43,8 @@ export interface CampusAlert {
   title: string
   /** 새 소식의 내용 ('내일 3교시 …') */
   note: string
+  /** 무엇에 대한 소식인지 ('swapask' = 교체 부탁) */
+  about: string
   /** 서버가 알려 주는 소식(시간표 바뀜 · 곧 수업). 할 일이 아니라서 items 에 없고, [확인] 하면 끝난다 */
   news: boolean
   owner: string
@@ -182,7 +184,7 @@ export function readView(v: unknown, prev: CampusView = EMPTY_VIEW): CampusView 
       }))
       .filter((i) => i.id && i.title && /^\d{4}-\d{2}-\d{2}$/.test(i.date)),
     alerts: arr(r.alerts)
-      .map((a) => ({ key: str(a.key), id: str(a.id), title: str(a.title), note: str(a.note, 1000), news: a.news === true, owner: str(a.owner), dateText: str(a.dateText), when: str(a.when), over: a.over === true, acked: a.acked === true }))
+      .map((a) => ({ key: str(a.key), id: str(a.id), title: str(a.title), note: str(a.note, 1000), about: str(a.about, 40), news: a.news === true, owner: str(a.owner), dateText: str(a.dateText), when: str(a.when), over: a.over === true, acked: a.acked === true }))
       .filter((a) => a.key && a.title),
     people: Array.isArray(r.people)
       ? arr(r.people)
@@ -213,6 +215,128 @@ export function readCollections(v: unknown): CampusCollection[] {
       }))
     }))
     .filter((c) => c.id && c.title)
+}
+
+/* ---------- 수업 교체 (캠퍼스뷰 1.2.12~) ---------- */
+
+/** 바꿀 짝(맞교체)이나 보강할 분. 다른 선생님의 이름이 들어 있어 저장하지 않고 AI 에도 보내지 않는다 */
+export interface CampusSwapPick {
+  type: 'swap' | 'cover'
+  /** 서버가 부르는 선생님 열쇠 */
+  teacher: string
+  name: string
+  subject: string
+  /** 맞바꿀 수업의 날과 교시 (보강이면 빈 글자 · 0) */
+  date: string
+  period: number
+  note: string
+}
+
+export interface CampusSwapItem {
+  id: string
+  text: string
+  parties: { id: string; name: string; answer: '' | 'yes' | 'no'; comment: string }[]
+}
+
+export interface CampusSwapBundle {
+  id: number
+  status: string
+  statusLabel: string
+  owner: string
+  reason: string
+  items: CampusSwapItem[]
+  canCancel: boolean
+  /** 내가 답해야 하는 것 */
+  waiting: string[]
+}
+
+export interface CampusSwaps {
+  /** 요청할 수 있는 분인지 (맡은 수업이 있고 학교가 교체 요청을 쓴다) */
+  canRequest: boolean
+  /** 모두 수락한 뒤 담당 선생님의 승인도 받는다 */
+  approval: boolean
+  today: string
+  /** 아직 보내지 않은 묶음 */
+  draft: CampusSwapBundle | null
+  sent: CampusSwapBundle[]
+  inbox: CampusSwapBundle[]
+}
+
+/** 바꿀 수업 하나 */
+export interface CampusSwapLesson {
+  date: string
+  /** 교시 (1부터) */
+  period: number
+  cls: string
+}
+
+const readBundle = (b: Raw): CampusSwapBundle => ({
+  id: num(b.id),
+  status: str(b.status),
+  statusLabel: str(b.statusLabel),
+  owner: str(b.ownerName),
+  reason: str(b.reason),
+  items: arr(b.items)
+    .map((i) => ({
+      id: str(i.id),
+      text: str(i.text, 300),
+      parties: arr(i.parties).map((p) => ({ id: str(p.id), name: str(p.name), answer: p.answer === 'yes' || p.answer === 'no' ? (p.answer as 'yes' | 'no') : ('' as const), comment: str(p.comment) }))
+    }))
+    .filter((i) => i.id && i.text),
+  canCancel: b.canCancel === true,
+  waiting: strs(b.waitingMe)
+})
+
+export function readSwaps(v: unknown): CampusSwaps {
+  const r = obj(v)
+  // 담당 선생님이 웹에서 [바로 반영] 으로 만들던 묶음은 여기서 다루지 않는다
+  const mine = arr(r.mine)
+    .filter((b) => b.direct !== true)
+    .map(readBundle)
+    .filter((b) => b.id)
+  return {
+    canRequest: r.canRequest === true,
+    approval: obj(r.settings).approval !== 'agreed',
+    today: str(r.today),
+    draft: mine.find((b) => b.status === 'draft') ?? null,
+    sent: mine.filter((b) => b.status !== 'draft'),
+    inbox: arr(r.inbox)
+      .map(readBundle)
+      .filter((b) => b.id && b.waiting.length)
+  }
+}
+
+/** 맞바꿀 수업을 앞에(서버가 같은 날부터 늘어놓음), 보강할 분을 뒤에(서버가 학교 기준으로 늘어놓음) */
+export function readPicks(v: unknown): CampusSwapPick[] {
+  const r = obj(v)
+  const swaps = arr(r.swaps).map((x): CampusSwapPick => ({ type: 'swap', teacher: str(x.teacher, 40), name: str(x.teacherName), subject: str(x.subject), date: str(x.date), period: num(x.period), note: str(x.dateText) }))
+  const covers = arr(r.covers).map((x): CampusSwapPick => ({
+    type: 'cover',
+    teacher: str(x.key, 40),
+    name: str(x.name),
+    subject: str(x.subject),
+    date: '',
+    period: 0,
+    note: [x.sameSubject === true && '같은 교과', `그날 ${num(x.lessons)}시간`, `이번 학기 보강 ${num(x.covered)}번`].filter(Boolean).join(' · ')
+  }))
+  return [...swaps, ...covers].filter((p) => p.teacher && p.name && (p.type === 'cover' || (/^\d{4}-\d{2}-\d{2}$/.test(p.date) && p.period > 0)))
+}
+
+/** 서버에 담을 모양 */
+export const swapItem = (me: string, l: CampusSwapLesson, p: CampusSwapPick): Raw => ({
+  type: p.type,
+  date: l.date,
+  period: l.period,
+  cls: l.cls,
+  teacher: me,
+  ...(p.type === 'swap' ? { date2: p.date, period2: p.period, teacher2: p.teacher } : { cover: p.teacher })
+})
+
+/** 이번 주 · 다음 주의 내 수업 가운데 바꿀 수 있는 날. 블록이나 여러 반이 함께 듣는 수업은 한 반만 바꿀 수 없어 cls 가 비어 있다 */
+export function swapDays(tt: OwnTimetable | null, today: string): { date: string; lessons: { period: number; cls: string; label: string }[] }[] {
+  return (tt?.dates ?? [])
+    .filter((d) => !d.off && d.date >= today && d.lessons.length)
+    .map((d) => ({ date: d.date, lessons: d.lessons.map((c) => ({ period: c.p + 1, cls: !c.group && /^\d{1,2}-\d{1,2}$/.test(c.cls) ? c.cls : '', label: [c.cls, c.subject].filter(Boolean).join(' ') })) }))
 }
 
 /* ---------- 화면에 쓰는 것 ---------- */
