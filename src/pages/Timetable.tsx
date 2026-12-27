@@ -32,6 +32,7 @@ import TimetableSetup, { rulesSummary } from '../components/TimetableSetup'
 import MyNameSelect from '../components/MyNameSelect'
 import ChainList from '../components/ChainList'
 import PeerPanel from '../components/PeerPanel'
+import CampusSwap from '../components/CampusSwap'
 import { findPeers, peerList } from '../../shared/ttpeers'
 import TimetableBoard, { drawTimetable } from '../components/TimetableBoard'
 import { useConfirm } from '../lib/confirm'
@@ -39,6 +40,7 @@ import { useToast } from '../lib/toast'
 import { TT_ALIAS_KEY, nowInfo, useTimetable } from '../lib/timetable'
 import { useSwapActions } from '../lib/ttswap'
 import { requestSettingsSection } from '../lib/settingsNav'
+import { takeChangeTab } from '../lib/timetableNav'
 
 interface Props {
   onGo: (p: PageId) => void
@@ -71,7 +73,7 @@ export default function Timetable({ onGo }: Props): JSX.Element {
   const [aiOffer, setAiOffer] = useState('')
   /** AI 로 읽는 중이면 진행 글 */
   const [aiBusy, setAiBusy] = useState('')
-  const [tab, setTab] = useState<Tab>('내 시간표')
+  const [tab, setTab] = useState<Tab>(() => (takeChangeTab() ? '수업 바꾸기' : '내 시간표'))
   const [busy, setBusy] = useState(false)
   /** 블록 · 창체 확인 화면을 (이미 정했어도) 다시 여는 중 */
   const [rulesEdit, setRulesEdit] = useState(false)
@@ -197,6 +199,7 @@ export default function Timetable({ onGo }: Props): JSX.Element {
 
       {tab === '내 시간표' && <MyTab T={T} onImport={() => void importFile()} />}
       {tab === '학급별' && <ClassTab T={T} onGo={onGo} />}
+      {tab === '수업 바꾸기' && <CampusSwap />}
       {tab === '수업 바꾸기' && (
         <ChangeTab
           T={T}
@@ -296,7 +299,7 @@ function MyTab({ T, onImport }: { T: TT; onImport: () => void }): JSX.Element {
         {T.own && (
           <div className="note note-info" style={{ marginBottom: T.tt ? 10 : 0 }}>
             학교 서버(캠퍼스뷰)에서 <b>내 시간표</b>를 받고 있습니다. 교체 · 보강과 수업 없는 날도 이번 주와 다음 주까지 저절로 바뀝니다. 다른 선생님 수업은 오지 않으므로, 학급
-            시간표 · 선생님 시간표 · 수업 바꾸기를 쓰려면 학교 시간표 엑셀을 불러오세요.
+            시간표 · 선생님 시간표 · 여러 분이 함께 바꾸는 방법 찾기를 쓰려면 학교 시간표 엑셀을 불러오세요.
           </div>
         )}
         {T.tt ? (
@@ -687,7 +690,7 @@ function ChangeTab({
   if (!T.tt) {
     return (
       <div className="note note-info">
-        수업 바꿀 짝을 찾으려면 학교 전체 시간표가 있어야 합니다.{' '}
+        {T.own ? '순환 교체처럼 여러 분이 함께 바꾸는 방법까지 찾으려면' : '수업 바꿀 짝을 찾으려면'} 학교 전체 시간표가 있어야 합니다.{' '}
         <button className="btn btn-sm btn-primary" onClick={onImport}>
           학교 시간표 엑셀 불러오기
         </button>

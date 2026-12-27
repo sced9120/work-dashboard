@@ -41,7 +41,7 @@ import type { DatedStep, StepCount, StepInput, StepPatch, TaskFile, TaskStep, Wo
 import type { HelpCatalog, HelpHit, HelpMatch } from '../../shared/helpdocs'
 import type { NeisDay, NeisLesson, NeisMealDay, NeisResult, NeisSchool } from '../../shared/neis'
 import type { IcsEvent } from '../../shared/ics'
-import type { CampusCollection, CampusResult, CampusState } from '../../shared/campus'
+import type { CampusCollection, CampusResult, CampusState, CampusSwapLesson, CampusSwapPick, CampusSwaps } from '../../shared/campus'
 import type { WeatherPlace, WeatherResult } from '../../shared/weather'
 import type { CurriculumCheck, CurriculumQuery, CurriculumResult, CurriculumSubject, Standard } from '../../shared/curriculum'
 import type { InboxItem, MsgResult } from '../../shared/messenger'
@@ -197,6 +197,9 @@ const api = {
     training: (): Promise<CampusResult<CampusCollection[]>> => ipcRenderer.invoke('campus:training'),
     submit: (id: string, courses: string[]): Promise<CampusResult<CampusCollection[] | null>> => ipcRenderer.invoke('campus:submit', id, courses),
     unsubmit: (fileId: string): Promise<CampusResult<CampusCollection[]>> => ipcRenderer.invoke('campus:unsubmit', fileId),
+    swaps: (): Promise<CampusResult<CampusSwaps | null>> => ipcRenderer.invoke('campus:swaps'),
+    swapPicks: (lesson: CampusSwapLesson): Promise<CampusResult<CampusSwapPick[]>> => ipcRenderer.invoke('campus:swapPicks', lesson),
+    swapAct: (action: 'item/add' | 'item/remove' | 'send' | 'discard' | 'cancel' | 'answer', body: unknown): Promise<CampusResult<CampusSwaps>> => ipcRenderer.invoke('campus:swapAct', action, body),
     onChanged: (cb: (s: CampusState) => void): (() => void) => {
       const handler = (_e: unknown, s: CampusState): void => cb(s)
       ipcRenderer.on('campus:changed', handler)

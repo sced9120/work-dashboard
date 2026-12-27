@@ -45,7 +45,7 @@ import { extractRef, formatGianmun, GIANMUN_BUDGET, type GianmunDraftRequest } f
 import { exportFileName } from '../../shared/answerdoc'
 import { buildFromFrame, readFrame } from './hwpgen'
 import { helpCatalog, helpForChat, helpMatch, helpSearch, myHelpLine } from './helpdocs'
-import { campusAct, campusConnect, campusDisconnect, campusRefresh, campusState, campusSubmit, campusTraining, campusUnsubmit, startCampus } from './campus'
+import { campusAct, campusConnect, campusDisconnect, campusRefresh, campusState, campusSubmit, campusSwapAct, campusSwapPicks, campusSwaps, campusTraining, campusUnsubmit, startCampus } from './campus'
 import { clearGcalCache, exportIcs, gcalEvents, gcalTest } from './gcal'
 import type { PlanInput, RecordInput } from '../../shared/counsel'
 import { counselDelete, counselLoad, counselMetaSave, counselPlan, counselPlanCancel, counselSave } from './counsel'
@@ -474,6 +474,9 @@ function registerIpc(): void {
   ipcMain.handle('campus:training', () => campusTraining())
   ipcMain.handle('campus:submit', (_e, id: string, courses: string[]) => campusSubmit(mainWindow, id, Array.isArray(courses) ? courses : []))
   ipcMain.handle('campus:unsubmit', (_e, fileId: string) => campusUnsubmit(fileId))
+  ipcMain.handle('campus:swaps', () => campusSwaps())
+  ipcMain.handle('campus:swapPicks', (_e, lesson: unknown) => campusSwapPicks(lesson))
+  ipcMain.handle('campus:swapAct', (_e, action: unknown, body: unknown) => campusSwapAct(action, body))
 
   /* ---------- 도구 모음 · 받은 테마 (저장소의 remote/catalog.json) ---------- */
   ipcMain.handle('catalog:get', (_e, force?: boolean) => getCatalog(force === true))

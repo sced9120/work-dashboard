@@ -38,4 +38,18 @@ const d = { title: '가', note: '', date: T, time: '', leads: ['d0'], people: ['
 ok(!c.draftError(d) && c.draftError({ ...d, leads: ['m60'] }) && c.draftError({ ...d, people: [] }) && c.draftError({ ...d, title: ' ' }), '보내기 전에 빠진 것을 알린다')
 const col = c.readCollections({ collections: [{ id: 'c', title: '안전', courses: [{ id: 'x', name: '가' }], myFiles: [{ fileId: 'f', path: '김_T1/가.pdf', courses: [{ id: 'x', name: '가' }] }] }] })
 ok(col[0].files[0].id === 'f' && col[0].files[0].name === '가.pdf' && col[0].files[0].courses[0] === '가', '낸 이수증')
+
+// 수업 교체 (캠퍼스뷰 1.2.12~)
+const bd = (o) => ({ id: 1, status: 'asked', statusLabel: '수락 기다림', ownerName: '김', reason: '출장', items: [{ id: 'i', text: '1-1 3교시', parties: [{ id: 'T1', name: '이', answer: 'maybe' }] }], canCancel: true, waitingMe: [], ...o })
+const sw = c.readSwaps({ canRequest: true, settings: { approval: 'agreed' }, today: T, mine: [bd({ id: 2, status: 'draft', direct: true }), bd({ id: 3, status: 'draft' }), bd()], inbox: [bd({ id: 4, waitingMe: ['i'] }), bd({ id: 5 })], secret: 1 })
+ok(sw.draft.id === 3 && sw.sent.map((b) => b.id).join() === '1' && sw.inbox.map((b) => b.id).join() === '4' && !sw.approval, '교체: 담는 중 · 보낸 것 · 내가 답할 것을 나누고, 담당의 바로 반영 묶음은 빼 둔다')
+ok(sw.sent[0].items[0].parties[0].answer === '' && !c.readSwaps(null).canRequest, '교체: 모르는 답은 아직 답하지 않은 것')
+const pk = c.readPicks({ swaps: [{ teacher: 'T2', teacherName: '박', subject: '영어', date: '2026-12-28', period: 2, dateText: '12월 28일(월)' }, { teacher: 'T3', teacherName: '최', date: '모름', period: 2 }], covers: [{ key: 'T4', name: '정', sameSubject: true, lessons: 3, covered: 1 }, { name: '열쇠 없음' }] })
+ok(pk.map((x) => x.teacher).join() === 'T2,T4' && pk[1].note === '같은 교과 · 그날 3시간 · 이번 학기 보강 1번', '교체: 맞바꿀 수업과 보강할 분')
+const ls = { date: T, period: 3, cls: '1-1' }
+ok(JSON.stringify(c.swapItem('T1', ls, pk[0])) === JSON.stringify({ type: 'swap', date: T, period: 3, cls: '1-1', teacher: 'T1', date2: T, period2: 2, teacher2: 'T2' }) && c.swapItem('T1', ls, pk[1]).cover === 'T4', '교체: 서버에 담을 모양')
+const dd = (date, off, lessons) => ({ date, off, lessons })
+const days = c.swapDays({ dates: [dd('2026-12-25', false, [{ p: 0, cls: '1-1', subject: '수학', group: '' }]), dd(T, false, [{ p: 0, cls: '1-1', subject: '수학', group: '' }, { p: 1, cls: '2-1·2', subject: '미적분', group: 'A' }]), dd('2026-12-29', true, [{ p: 0, cls: '1-1', subject: '수학', group: '' }]), dd('2026-12-30', false, [])] }, T)
+ok(days.length === 1 && days[0].lessons.map((l) => l.cls).join('|') === '1-1|' && days[0].lessons[0].period === 1, '교체: 지난 날 · 수업 없는 날은 빼고, 블록 수업은 고를 수 없다')
+
 process.exit(fail)

@@ -2,17 +2,18 @@
  * 학교 서버(캠퍼스뷰) 연결 — 1분마다 기한 알림을 받아 윈도우 알림으로 띄운다.
  *
  * 연결 열쇠와 받은 내용은 userData/campus.json 에 암호화해 둔다. DB 에 넣지 않으므로 인수인계 파일 · 백업으로
- * 넘어가지 않는다. 서버로 보내는 것은 연결할 때의 PC 이름과, 선생님이 누른 확인 · 완료 · 만들기 · 이수증 제출뿐이다.
+ * 넘어가지 않는다. 서버로 보내는 것은 연결할 때의 PC 이름과, 선생님이 누른 확인 · 완료 · 만들기 · 이수증 제출 ·
+ * 수업 교체(바꿀 수업, 사유, 수락 · 거절)뿐이다.
  */
 
 import { app, dialog, safeStorage, type BrowserWindow } from 'electron'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { CampusCollection, CampusResult, CampusState, CampusView } from '../../shared/campus'
+import type { CampusCollection, CampusResult, CampusState, CampusSwapLesson, CampusSwapPick, CampusSwaps, CampusView } from '../../shared/campus'
 import type { OwnTimetable } from '../../shared/timetable'
 import { readOwn } from '../../shared/timetable'
-import { EMPTY_VIEW, campusNews, campusNotice, parseConnect, readCollections, readView } from '../../shared/campus'
+import { EMPTY_VIEW, campusNews, campusNotice, parseConnect, readCollections, readPicks, readSwaps, readView, swapItem } from '../../shared/campus'
 import { httpFetch } from './http'
 import { showNotice } from './notify'
 import { encryptionAvailable } from './secrets'
@@ -246,9 +247,9 @@ export async function campusAct(action: string, body: unknown): Promise<CampusRe
   }
 }
 
-/* ---------- 연수 이수증 ---------- */
+/* ---------- 물어서 바로 보여 주는 것 (저장하지 않는다) ---------- */
 
-async function training<T>(run: (s: Saved) => Promise<T>): Promise<CampusResult<T>> {
+async function ask<T>(run: (s: Saved) => Promise<T>): Promise<CampusResult<T>> {
   if (!saved) return { ok: false, error: '학교 서버에 연결되어 있지 않습니다.' }
   const mine = gen
   try {
@@ -263,13 +264,15 @@ async function training<T>(run: (s: Saved) => Promise<T>): Promise<CampusResult<
   }
 }
 
+/* ---------- 연수 이수증 ---------- */
+
 const collections = async (s: Saved): Promise<CampusCollection[]> => readCollections(await call(s.server, s.token, 'training/me'))
 
-export const campusTraining = (): Promise<CampusResult<CampusCollection[]>> => training(collections)
+export const campusTraining = (): Promise<CampusResult<CampusCollection[]>> => ask(collections)
 
 /** 이수증 PDF 를 골라 낸다. 고르기를 그만두면 null */
 export function campusSubmit(win: BrowserWindow | null, id: string, courses: string[]): Promise<CampusResult<CampusCollection[] | null>> {
-  return training(async (s) => {
+  return ask(async (s) => {
     if (!courses.length) throw new Error('이수한 연수를 하나 이상 체크해 주세요.')
     const opts = { title: '이수증 PDF 고르기', properties: ['openFile' as const], filters: [{ name: 'PDF', extensions: ['pdf'] }] }
     const pick = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
@@ -283,7 +286,47 @@ export function campusSubmit(win: BrowserWindow | null, id: string, courses: str
 }
 
 export const campusUnsubmit = (fileId: string): Promise<CampusResult<CampusCollection[]>> =>
-  training(async (s) => {
+  ask(async (s) => {
     await call(s.server, s.token, 'training/delete', { fileId })
     return collections(s)
+  })
+
+/* ---------- 수업 교체 (캠퍼스뷰 1.2.12~). 수락 · 승인 규칙은 모두 서버가 맡는다 ---------- */
+
+const SWAP_ACTIONS = ['item/add', 'item/remove', 'send', 'discard', 'cancel', 'answer']
+
+const swaps = async (s: Saved): Promise<CampusSwaps> => readSwaps(await call(s.server, s.token, 'swaps/me'))
+
+/** 이 통로가 없는 예전 캠퍼스뷰나 시간표를 쓰지 않는 학교면 null */
+export const campusSwaps = (): Promise<CampusResult<CampusSwaps | null>> =>
+  ask((s) =>
+    swaps(s).catch((e: unknown) => {
+      if (e instanceof CampusError && e.status === 404) return null
+      throw e
+    })
+  )
+
+const lessonOf = (v: unknown): CampusSwapLesson => {
+  const l = (v ?? {}) as Partial<CampusSwapLesson>
+  if (typeof l.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(l.date) || typeof l.cls !== 'string' || l.cls.length > 10 || !Number.isInteger(l.period)) throw new Error('바꿀 수업을 다시 골라 주세요.')
+  return { date: l.date, period: l.period as number, cls: l.cls }
+}
+
+/** 그 수업을 맞바꿀 수 있는 수업과 그 시간에 비는 분 */
+export const campusSwapPicks = (lesson: unknown): Promise<CampusResult<CampusSwapPick[]>> =>
+  ask(async (s) => {
+    const l = lessonOf(lesson)
+    const q = new URLSearchParams({ date: l.date, period: String(l.period), cls: l.cls, teacher: s.view.me })
+    return readPicks(await call(s.server, s.token, `swaps/candidates?${q}`))
+  })
+
+/** 담는 것만 화면에서 고른 것을 서버의 모양으로 바꾼다. 다른 분의 수업을 내 이름으로 담지 못하게 teacher 는 늘 나다 */
+export const campusSwapAct = (action: unknown, body: unknown): Promise<CampusResult<CampusSwaps>> =>
+  ask(async (s) => {
+    if (typeof action !== 'string' || !SWAP_ACTIONS.includes(action)) throw new Error('할 수 없는 일입니다.')
+    const b = (body ?? {}) as { lesson?: unknown; pick?: CampusSwapPick }
+    await call(s.server, s.token, `swaps/${action}`, action === 'item/add' ? { item: swapItem(s.view.me, lessonOf(b.lesson), b.pick as CampusSwapPick) } : (body ?? {}))
+    const out = await swaps(s)
+    void campusRefresh() // 답한 부탁은 새 소식에서도 바로 빠진다
+    return out
   })

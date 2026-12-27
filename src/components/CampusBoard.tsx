@@ -4,6 +4,7 @@ import { CAMPUS_LEADS, CAMPUS_LIMITS, campusNews, draftError, leadLabel } from '
 import type { PageId } from '../App'
 import { campusAt, useCampus } from '../lib/campus'
 import { requestSettingsSection } from '../lib/settingsNav'
+import { requestChangeTab } from '../lib/timetableNav'
 import { useToast } from '../lib/toast'
 import { todayStr } from '../lib/util'
 import { daysLeft } from '../pages/Deadlines'
@@ -121,6 +122,17 @@ export default function CampusBoard({ onGo }: { onGo: (p: PageId) => void }): JS
                     {a.note && <small>{a.note}</small>}
                     <small className="muted">{a.dateText}</small>
                   </span>
+                  {(a.about === 'swapask' || a.about === 'swapback') && (
+                    <button
+                      className="btn btn-sm"
+                      onClick={() => {
+                        requestChangeTab()
+                        onGo('시간표')
+                      }}
+                    >
+                      {a.about === 'swapask' ? '답하기' : '보기'}
+                    </button>
+                  )}
                   <button className="btn btn-sm" disabled={busy} aria-label={`${a.title} 확인`} title="확인하면 다시 알리지 않습니다" onClick={() => void act('ack', { keys: [a.key] })}>
                     확인
                   </button>
