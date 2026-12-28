@@ -274,7 +274,7 @@ export function readStudents(raw: string): SeteukStudent[] {
     if (grade) st.grade = grade
     out.push(st)
   }
-  return out
+  return fillCls(out)
 }
 
 export function readRows(raw: string): SeteukRows {
@@ -493,6 +493,24 @@ export function groupOf(s: Pick<SeteukStudent, 'cls' | 'group'>): string {
   return s.group?.trim() || (s.cls ? `${s.cls}반` : '')
 }
 
+/** 수업반 이름이 담임 반 그대로면 그 반 — '1반' · '1학년 1반' · '1-1' · '1-1반' → '1'. '미적분A반' · '과학탐구실험 2반' 은 '' */
+export function clsOfGroup(group: string): string {
+  const m = String(group || '').trim().match(/^(?:[1-3]\s*학년\s*(\d{1,2})\s*반|[1-3]\s*-\s*(\d{1,2})\s*반?|(\d{1,2})\s*반)$/)
+  const n = Number(m?.[1] ?? m?.[2] ?? m?.[3] ?? 0)
+  return n > 0 ? String(n) : ''
+}
+
+/**
+ * 번호 · 이름만 붙여 넣고 반 이름을 '1반' 으로 지은 명단은 담임 반이 비어 나이스 양식과 맞출 수 없다 — 반 이름에서 채운다.
+ * 이미 적힌 반과 id 는 그대로 둔다(적어 둔 글이 id 로 이어진다).
+ */
+export function fillCls(list: SeteukStudent[], group?: string): SeteukStudent[] {
+  return list.map((s) => {
+    const cls = s.cls ? '' : clsOfGroup(group ?? s.group ?? '')
+    return cls ? { ...s, cls } : s
+  })
+}
+
 /** 명단의 수업반 — 나온 차례가 아니라 이름 차례(1반 · 2반 · 10반 · 미적분A반) */
 export function groupsOf(list: Pick<SeteukStudent, 'cls' | 'group'>[]): { name: string; count: number }[] {
   const m = new Map<string, number>()
@@ -517,10 +535,10 @@ export function cleanGroup(v: string): string {
 export function mergeGroup(cur: SeteukStudent[], group: string, incoming: SeteukStudent[]): SeteukStudent[] {
   const g = cleanGroup(group)
   const keep = cur.filter((s) => groupOf(s) !== g)
-  const old = cur.filter((s) => groupOf(s) === g)
+  const old = fillCls(cur.filter((s) => groupOf(s) === g))
   const used = new Set(keep.map((s) => s.id))
   const out: SeteukStudent[] = []
-  for (const s of incoming) {
+  for (const s of fillCls(incoming, g)) {
     const prev = old.find((o) => o.cls === s.cls && o.no === s.no && !used.has(o.id))
     let id = prev?.id ?? `${s.cls || '0'}-${s.no}`
     if (used.has(id)) {

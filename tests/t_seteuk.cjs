@@ -162,5 +162,39 @@ console.log('\n직접 쓴 전체 프롬프트')
   ok(S.usesCustomPrompt(mine) && !S.usesCustomPrompt(base), 'usesCustomPrompt')
 }
 
+console.log('번호 · 이름만 넣고 반 이름을 지은 명단')
+{
+  ok(['1반', '1학년 1반', '1-1', '1-1반', '01반'].every((g) => S.clsOfGroup(g) === '1') && S.clsOfGroup('12반') === '12', '반 이름에서 담임 반')
+  ok(['미적분A반', '과학탐구실험 2반', 'A반', '', '0반', '2'].every((g) => S.clsOfGroup(g) === ''), '이동수업 이름에서는 채우지 않음')
+  let list = S.mergeGroup([], '1반', S.parseRoster('1 가나다\n2 라마바').students)
+  list = S.mergeGroup(list, '2반', S.parseRoster('1 사아자\n2 차카타').students)
+  ok(list.map((s) => `${s.cls}-${s.no}`).join() === '1-1,1-2,2-1,2-2' && new Set(list.map((s) => s.id)).size === 4, '새로 넣는 명단은 반이 채워짐')
+  // 3.9.13 까지 저장된 모양
+  const old = [
+    { id: '0-1', cls: '', no: '1', name: '가나다', group: '1반' },
+    { id: '0-1@2반', cls: '', no: '1', name: '사아자', group: '2반' },
+    { id: '5-1', cls: '5', no: '1', name: '파하가', group: '5반' },
+    { id: '0-9', cls: '', no: '9', name: '나다라', group: '미적분A반' }
+  ]
+  const now = S.readStudents(JSON.stringify(old))
+  ok(now.map((s) => s.cls).join() === '1,2,5,' && now.map((s) => s.id).join() === old.map((s) => s.id).join(), '이미 저장된 명단도 읽을 때 채우고 id 는 그대로')
+  ok(S.studentLabel(now[0]) === '1반 1번', '이름표에 반이 나옴')
+  ok(S.mergeGroup(old, '1반', S.parseRoster('1 1 가나다').students).find((s) => s.name === '가나다').id === '0-1', '반을 넣어 다시 붙여도 글이 이어짐')
+  const N = load('seteukNeis.ts')
+  const row = (cls, no, name) => ({ r: 2, year: 1, cls, no, name, status: '재학', content: '' })
+  const src = now.map((s) => ({ cls: s.cls, no: s.no, name: s.name, text: `${s.name} 글.` }))
+  const plan = N.matchNeisRows([row(1, 1, '가나다'), row(2, 1, '사아자'), row(5, 1, '파하가'), row(1, 1, '사아자')], src, {})
+  ok(plan.slice(0, 3).every((p) => p.ok) && plan[0].text === '가나다 글.' && plan[1].text === '사아자 글.' && !plan[3].ok, '나이스 양식 1반 · 2반이 제 학생에게만 들어감')
+  // 예전에 내보낸 엑셀(반 칸이 빔)을 다시 넣어도 학생이 두 벌 생기지 않음
+  const X = load('seteukXlsx.ts')
+  const act = { ...S.newActivity('a1', '활동', S.SETEUK_RECORDS[0].key), id: 'a1' }
+  const data = (roster) => ({ rosters: { subject: roster, club: [], homeroom: [] }, acts: [act], rows: { a1: { '0-1': { ...S.emptyRow(), note: '하나' }, '0-1@2반': { ...S.emptyRow(), note: '둘' } } }, sums: {} })
+  let k = 0
+  for (const [what, roster] of [['예전', old], ['지금', now]]) {
+    const m = X.mergeBook({ ...data(now), rows: {} }, X.readBook(X.buildBook(data(roster))), {}, () => `n${++k}`)
+    ok(m.data.rosters.subject.length === 4 && m.data.rows.a1['0-1'].note === '하나' && m.data.rows.a1['0-1@2반'].note === '둘', `${what} 엑셀을 다시 넣어도 같은 학생에게`)
+  }
+}
+
 console.log(fails ? `\n실패 ${fails}` : '\n모두 통과')
 process.exit(fails ? 1 : 0)

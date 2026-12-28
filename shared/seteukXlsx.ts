@@ -7,7 +7,7 @@
  * 명단은 모드(교과 · 동아리 · 담임)마다 따로다. 활동 시트에 있는 학생은 그 활동의 모드 명단으로 들어간다.
  * 명단 시트에는 수업반 · 학번 칸도 있다(3.7.0~). 같은 학생이 두 수업반에 있으면(id 뒤 '@수업반') 활동 시트의 몇 번째 줄인지로 가른다.
  */
-import { SETEUK_AMOUNTS, SETEUK_MODES, SETEUK_RECORDS, byteLen, cleanCls, cleanGroup, cleanNo, groupOf, emptyRosters, emptyRow, limitOf, modeOfRec, newActivity } from './seteuk'
+import { SETEUK_AMOUNTS, SETEUK_MODES, SETEUK_RECORDS, byteLen, cleanCls, cleanGroup, cleanNo, groupOf, emptyRosters, emptyRow, fillCls, limitOf, modeOfRec, newActivity } from './seteuk'
 import type { SeteukActivity, SeteukAmount, SeteukMode, SeteukRosters, SeteukRow, SeteukRows, SeteukStudent } from './seteuk'
 import { areasOf, mergedOf, partsOf, sumFinal } from './seteukSum'
 import type { SeteukSum, SeteukSums } from './seteukSum'
@@ -303,8 +303,9 @@ export function mergeBook(cur: SeteukData, book: SeteukBook, opt: { overwrite?: 
   /** 파일의 학생 id → 지금 작성실의 id (같은 반 · 번호 · 수업반인데 id 가 다를 때 — 두 수업반에 있는 학생) */
   const remap: Record<SeteukMode, Map<string, string>> = { subject: new Map(), club: new Map(), homeroom: new Map() }
   for (const m of SETEUK_MODES) {
-    const students: SeteukStudent[] = cur.rosters[m.key].map((x) => ({ ...x }))
-    for (const s of book.rosters[m.key]) {
+    const students: SeteukStudent[] = fillCls(cur.rosters[m.key]).map((x) => ({ ...x }))
+    // 예전에 내보낸 파일은 반 칸이 비어 있을 수 있다 — 수업반 이름('1반')에서 채워 견준다
+    for (const s of fillCls(book.rosters[m.key])) {
       const mine =
         (s.group ? students.find((x) => x.cls === s.cls && x.no === s.no && groupOf(x) === s.group && (!s.grade || !x.grade || x.grade === s.grade)) : undefined) ??
         students.find((x) => x.id === s.id) ??

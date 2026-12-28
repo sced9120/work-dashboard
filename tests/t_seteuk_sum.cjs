@@ -102,6 +102,10 @@ ok(again.rows[0].content === '첫 학생 글 <A&B>.' && again.rows[1].content ==
 const noCell = N.fillNeisSheetXml('<sheetData><row r="2"><c r="A2"/><c r="K2"/></row><row r="3"/></sheetData>', 9, { 2: '끼움', 3: '빈 줄' })
 ok(noCell.includes('<c r="A2"/><c r="J2" t="inlineStr"><is><t xml:space="preserve">끼움</t></is></c><c r="K2"/>') && noCell.includes('<row r="3"><c r="J3" t="inlineStr">'), '칸이 없으면 열 순서에 맞게 끼움')
 
+// 명단에 반이 비어 있을 때
+const noCls = N.matchNeisRows([{ r: 2, year: 1, cls: 1, no: 1, name: '가나다', status: '재학', content: '' }], [{ cls: '', no: '1', name: '가나다', text: '글.' }], {})[0]
+ok(!noCls.ok && noCls.why.startsWith('명단에 반이 비어 있음'), '반이 빈 명단은 넣지 않고 까닭을 바로 알림')
+
 const headB = ['영역 구분', '학년도', '학년', '학과', '반', '번호', '동아리활동 부서명', '학생개인번호', '성명', '특기사항']
 const sheetB = `<worksheet><sheetData><row r="1">${headB.map((h, i) => `<c r="${L[i]}1" t="s"><v>${i}</v></c>`).join('')}</row><row r="2"><c r="A2" t="s"><v>10</v></c><c r="E2"><v>3</v></c><c r="F2"><v>12</v></c><c r="I2" t="s"><v>11</v></c></row></sheetData></worksheet>`
 const formB = N.readNeisForm({

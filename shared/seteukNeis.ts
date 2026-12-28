@@ -250,7 +250,10 @@ export function matchNeisRows(formRows: NeisFormRow[], src: NeisSource[], opt: N
     if (f.status && f.status !== '재학') return { ...out, why: `학적변동: ${f.status}` }
     if (f.content && !opt.overwrite) return { ...out, why: '나이스 양식에 이미 내용이 있음' }
     const same = list.filter((s) => s.cls === f.cls && s.no === f.no)
-    if (!same.length) return { ...out, why: '명단에 없는 학생' }
+    if (!same.length) {
+      const noCls = list.some((s) => s.cls === null && s.no === f.no && s.name && s.name === noSpace(f.name))
+      return { ...out, why: noCls ? '명단에 반이 비어 있음 — 명단을 반 · 번호 · 이름으로 다시 넣어 주세요' : '명단에 없는 학생' }
+    }
     const hit = same.filter((s) => !s.name || s.name === noSpace(f.name))
     if (!hit.length) return { ...out, why: '반 · 번호는 같은데 이름이 다름' }
     if (hit.length > 1) return { ...out, why: '같은 반 · 번호 · 이름이 명단에 둘 이상' }
