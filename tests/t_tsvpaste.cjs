@@ -44,5 +44,13 @@ const c2 = P.pasteClipped([['a', 'b', 'c', 'd']], 0, 1, 3, 3)
 ok(c2.rows === 0 && c2.cells === 2, '열이 모자라 2칸 버림')
 ok(P.pasteClipped(g, 0, 0, 3, 3).rows === 0, '다 들어가면 0')
 
+console.log('4. 나누지 않기 · 문단별')
+ok(P.wholeText('첫 문단\r\n\r\n둘째 문단\r\n') === '첫 문단\n\n둘째 문단', '빈 줄은 두고 끝 줄바꿈만 뗌')
+ok(P.wholeText('"칸 안\n줄바꿈 ""강조"""') === '칸 안\n줄바꿈 "강조"', '엑셀이 감싼 따옴표는 걷음')
+ok(P.wholeText('"안녕" 이라고 말함\n다음') === '"안녕" 이라고 말함\n다음', '글에 원래 있던 따옴표는 그대로')
+ok(P.wholeText('"발표"\n다음') === '"발표"\n다음', '한 줄을 통째로 감싼 따옴표도 그대로')
+ok(same(P.paragraphs('  첫 문단\n\n\t둘째 문단\n'), ['첫 문단', '둘째 문단']), '빈 줄 버리고 들여쓰기 다듬음')
+ok(same(P.paragraphs('"가\n나"'), ['가', '나']), '엑셀 한 칸 속 문단도 나눔')
+
 console.log(fails ? `\n실패 ${fails}` : '\n모두 통과')
 process.exit(fails ? 1 : 0)

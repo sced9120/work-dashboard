@@ -10938,3 +10938,7 @@ button.link { padding-block: 3px; margin-block: -3px; }
   .cw-unit-acts { grid-column: 2 / -1; }
   .cd-list li { grid-template-columns: 92px 1fr; }
 }
+
+/* 세특 작성실 — 붙여 넣는 방법 고르기 */
+.stk-pasteopts { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.stk-pasteopts .btn { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; height: auto; padding: 10px 14px; text-align: left; white-space: normal; }

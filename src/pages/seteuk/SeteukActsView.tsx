@@ -44,7 +44,7 @@ import {
   validateSeteuk
 } from '../../../shared/seteuk'
 import { pairsOf } from '../../../shared/seteukSum'
-import { parseTsv, pasteClipped, planPaste } from '../../../shared/tsvpaste'
+import { paragraphs, parseTsv, pasteClipped, planPaste, wholeText } from '../../../shared/tsvpaste'
 import type { PasteCell } from '../../../shared/tsvpaste'
 import type { SeteukActivity, SeteukAmount, SeteukCheck, SeteukConfig, SeteukImportHit, SeteukMode, SeteukOptions, SeteukRosters, SeteukRow, SeteukRows, SeteukStyle } from '../../../shared/seteuk'
 import Icon from '../../components/Icon'
@@ -115,7 +115,8 @@ export default function SeteukActsView({ c, rosterPanel }: { c: SeteukState; ros
   const closeDlg = (): void => (setMakerOpen(false), setCfgOpen(false))
   const NO_KEY_TIP = 'AI 키가 없어 쓸 수 없습니다. [설정]에서 키를 넣으면 쓸 수 있습니다.'
 
-  /* ---------- 엑셀에서 복사해 붙여 넣기 — 줄은 아래 학생으로, 탭은 오른쪽 칸으로 ---------- */
+  /* ---------- 여러 줄 붙여 넣기 — 어떻게 넣을지 고른다 (셀별 · 문단별 · 한 칸에) ---------- */
+  const [pasting, setPasting] = useState<{ text: string; rowId: string; colKey: string; from: number; to: number } | null>(null)
   const rowIds = shown.map((s) => s.id)
   /** 보이는 칸 순서 — 관찰 기록(또는 입력 항목 칸들) → AI 초안 → 최종본. 최종본만 보기면 최종본 하나 */
   const colKeys = finalOnly ? ['final'] : [...(act && act.columns.length >= 2 ? act.columns.map((c) => `f:${c}`) : ['note']), 'ai', 'final']
@@ -163,26 +164,83 @@ export default function SeteukActsView({ c, rosterPanel }: { c: SeteukState; ros
       applyCells([{ rowId, colKey, value: old.slice(0, a) + t + old.slice(b) }])
       return
     }
+    if (!rowIds.includes(rowId) || !colKeys.includes(colKey)) return
+    e.preventDefault()
+    setPasting({ text, rowId, colKey, from: e.currentTarget.selectionStart, to: e.currentTarget.selectionEnd })
+  }
+  /** 고를 수 있는 세 가지 — 누르기 전에 어디에 몇 칸이 들어가는지 보여 준다 */
+  const pasteChoices = (): { key: string; label: string; desc: string; run: () => void }[] => {
+    if (!pasting) return []
+    const { text, rowId, colKey, from, to } = pasting
     const r0 = rowIds.indexOf(rowId)
     const c0 = colKeys.indexOf(colKey)
-    if (r0 < 0 || c0 < 0) return
-    e.preventDefault()
-    const plan = planPaste(grid, r0, c0, rowIds, colKeys)
-    const clip = pasteClipped(grid, r0, c0, rowIds.length, colKeys.length)
-    void (async () => {
+    const spread = (key: string, label: string, how: string, grid: string[][]): { key: string; label: string; desc: string; run: () => void } => {
+      const plan = planPaste(grid, r0, c0, rowIds, colKeys)
+      const clip = pasteClipped(grid, r0, c0, rowIds.length, colKeys.length)
       const had = plan.filter((x) => cellVal(x.rowId, x.colKey).trim()).length
-      if (plan.length > 1 && had > 0) {
-        const ok = await ask({ title: `${plan.length}칸에 붙여 넣습니다. 이미 글이 있는 ${had}칸은 바뀝니다.`, okText: '붙여 넣기' })
-        if (!ok) return
+      const tail = (clip.rows ? ` 학생 수보다 많은 ${clip.rows}줄은 넣지 않습니다.` : '') + (clip.cells ? ` 칸이 모자라 ${clip.cells}칸은 넣지 않습니다.` : '')
+      return {
+        key,
+        label,
+        desc: `${how} → ${new Set(plan.map((x) => x.rowId)).size}명 · ${plan.length}칸.${had ? ` 이미 글이 있는 ${had}칸은 바뀝니다.` : ''}${tail}`,
+        run: () => {
+          applyCells(plan)
+          toast(`${plan.length}칸에 붙여 넣었습니다.`, 'ok')
+        }
       }
-      applyCells(plan)
-      const tail = (clip.rows ? ` 학생 수보다 많은 ${clip.rows}줄은 넣지 않았습니다.` : '') + (clip.cells ? ` 칸이 모자라 ${clip.cells}칸은 넣지 않았습니다.` : '')
-      toast(`${plan.length}칸에 붙여 넣었습니다.${tail}`, 'ok')
-    })()
+    }
+    return [
+      spread('cell', '셀 별로 나눠서 넣기', '엑셀 표처럼 줄은 아래 학생, 탭은 옆 칸으로', parseTsv(text)),
+      spread('para', '문단별로 나눠서 넣기', '문단 하나씩 아래 학생으로', paragraphs(text).map((x) => [x])),
+      {
+        key: 'one',
+        label: '나누지 않고 한 칸에 넣기',
+        desc: '줄바꿈을 그대로 두고 지금 이 학생의 칸에 넣습니다.',
+        run: () => {
+          const old = cellVal(rowId, colKey)
+          applyCells([{ rowId, colKey, value: old.slice(0, from) + wholeText(text) + old.slice(to) }])
+          toast('한 칸에 붙여 넣었습니다.', 'ok')
+        }
+      }
+    ]
   }
 
   return (
     <>
+        {pasting && (
+          <div
+            className="ask-back"
+            onClick={() => setPasting(null)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setPasting(null)
+            }}
+          >
+            <div className="ask" role="dialog" aria-modal="true" aria-label="붙여 넣는 방법" onClick={(e) => e.stopPropagation()}>
+              <div className="ask-title">여러 줄의 글입니다. 어떻게 넣을까요?</div>
+              <div className="stk-pasteopts">
+                {pasteChoices().map((o, i) => (
+                  <button
+                    key={o.key}
+                    className="btn"
+                    autoFocus={i === 0}
+                    onClick={() => {
+                      setPasting(null)
+                      o.run()
+                    }}
+                  >
+                    <b>{o.label}</b>
+                    <span className="small muted">{o.desc}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="row row-end" style={{ marginTop: 12 }}>
+                <button className="btn btn-ghost" onClick={() => setPasting(null)}>
+                  취소
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
         {view === 'acts' && (
           <>
             <section className="card stk-top">
