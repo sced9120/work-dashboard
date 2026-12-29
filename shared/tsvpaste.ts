@@ -50,6 +50,25 @@ export function parseTsv(text: string): string[][] {
   return rows
 }
 
+/**
+ * 나누지 않고 읽기 — 줄바꿈 · 탭은 그대로 두고, 엑셀이 칸을 감싼 따옴표만 걷는다.
+ * parseTsv 와 달리 안에 줄바꿈 · 탭이 없는 따옴표(글에 원래 있던 것)는 건드리지 않는다.
+ */
+export function wholeText(text: string): string {
+  return String(text ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/(^|[\t\n])"((?:[^"]|"")*)"(?=$|[\t\n])/g, (all: string, head: string, inner: string) => (/[\t\n]/.test(inner) ? head + inner.replace(/""/g, '"') : all))
+    .replace(/\n+$/, '')
+}
+
+/** 문단별로 읽기 — 줄바꿈마다 한 문단. 빈 줄은 버리고 앞뒤 공백(들여쓰기)은 다듬는다 */
+export function paragraphs(text: string): string[] {
+  return wholeText(text)
+    .split('\n')
+    .map((x) => x.trim())
+    .filter(Boolean)
+}
+
 export interface PasteCell {
   rowId: string
   colKey: string
