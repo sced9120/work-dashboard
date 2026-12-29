@@ -37,7 +37,7 @@ global.fetch = async (url) => { throw new Error('바깥으로 나가면 안 됨 
   const f7 = ws.getRow(4).getCell(7).value
   const f8 = ws.getRow(4).getCell(8).value
   ok(ws.getRow(3).getCell(6).value === '수정본' && f7 && /^IF\(F4<>""/.test(f7.formula) && f7.result === '다듬은 글.', '최종본 = 수정본 우선 수식')
-  ok(f8 && /UNICODE/.test(f8.formula) && f8.result === 14 && ws.getCell('B2').value === 600, `바이트 수식 · 한도 칸 (14, 한도 ${ws.getCell('B2').value})`)
+  ok(f8 && /_xlfn\.UNICODE\(/.test(f8.formula) && f8.result === 14 && ws.getCell('B2').value === 600, `바이트 수식 · 한도 칸 (14, 한도 ${ws.getCell('B2').value})`)
   ok(!ws.getRow(5).getCell(6).value && !ws.getRow(5).getCell(7).value.result && !ws.getRow(5).getCell(8).value.result, '글이 없는 학생은 빈 칸')
   const vw = wb.getWorksheet('👁 한명씩 보기')
   ok(vw.getCell('B3').value === '함수 탐구' && vw.getCell('B5').value === '1' && vw.getCell('B3').dataValidation?.type === 'list' && vw.getCell('B9').value.result === '다듬은 글.' && vw.getCell('B7').value.result === '기울기를 비교함\n발표함', '한 명씩 보기 — 활동 · 번호 → 글')
