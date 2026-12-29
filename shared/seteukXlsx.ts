@@ -401,10 +401,11 @@ const colName = (n: number): string => {
 /**
  * 칸의 바이트 수식 — 앱의 byteLen 과 같은 셈법(한글 등 128 이상은 3, 나머지 1, 줄바꿈 1).
  * LENB 는 엑셀의 언어 설정에 따라 값이 달라서 쓰지 않고, 글자 수(LEN) + 128 이상 글자 수 × 2 로 센다.
- * (SUMPRODUCT 안이라 Ctrl+Shift+Enter 없이 된다. UNICODE 는 엑셀 2013 이상.)
+ * (SUMPRODUCT 안이라 Ctrl+Shift+Enter 없이 된다. UNICODE 는 엑셀 2013 이상.
+ * 2013 에 생긴 함수라 파일에는 _xlfn. 을 붙여 적어야 한다 — 빼면 엑셀이 모르는 함수로 보고 @UNICODE 로 바꿔 #NAME? 이 뜬다.)
  */
 export const bytesFx = (ref: string): string =>
-  `IF(LEN(${ref})=0,"",LEN(${ref})+2*SUMPRODUCT(--(UNICODE(MID(${ref},ROW(INDIRECT("1:"&LEN(${ref}))),1))>127)))`
+  `IF(LEN(${ref})=0,"",LEN(${ref})+2*SUMPRODUCT(--(_xlfn.UNICODE(MID(${ref},ROW(INDIRECT("1:"&LEN(${ref}))),1))>127)))`
 
 /** 활동 입력 시트 — 머리글(3행) 열 번호 */
 const COL = { note: 4, ai: 5, edit: 6, fin: 7, bytes: 8 }
