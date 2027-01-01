@@ -19,6 +19,16 @@ ok(eq(S.parseAgyModels(''), []) && eq(S.parseAgyModels('Error: not logged in\nGe
 const base = { provider: 'gemini', gemini_model: 'gemini-3.6-flash', openai_model: 'gpt-6.2-sol', claude_model: 'claude-opus-5-6', exaone_model: 'k-exaone', feature_models: { chat: { provider: 'gemini', model: 'gemini-3.5-flash-lite' } } }
 const on = { ...base, sub_login: { gemini: true, claude: true, openai: true } }
 
+console.log('\n1-2. agy 가 한 번에 여는 쪽 · 구독으로 갈 때만 안내')
+const op = (...a) => S.agyPagesOpened(...a).join('~')
+ok(op(25) === '1~10' && op(6) === '1~6' && op(25, 3) === '3~12' && op(25, 20) === '20~25', '안 적으면 앞 10쪽 · 처음만 적으면 거기서 10쪽')
+ok(op(25, undefined, 14) === '5~14' && op(25, undefined, 7) === '1~7', '끝만 적으면 그 끝까지의 10쪽')
+ok(op(25, 1, 25) === '1~25' && op(130, 1, 130) === '1~100' && op(130, 31, 130) === '31~130', '둘 다 적으면 100쪽까지')
+ok(S.filesGoSub({ provider: 'gemini', model: 'x', sub: true }) && !S.filesGoSub({ provider: 'gemini', model: 'x' }) && !S.filesGoSub({ provider: 'claude', model: 'x', sub: true }) && !S.filesGoSub(null), '사본이 남는다는 안내는 Gemini 구독일 때만')
+const src = (f) => require('fs').readFileSync(require('path').join(__dirname, '../src/pages', f), 'utf8')
+ok(/subNote && \([\s\S]{0,260}SUB_FILE_NOTE[\s\S]{0,120}chat-composer/.test(src('Chat.tsx')), '업무 도우미: 입력 칸 바로 위에')
+ok((src('committee/CommitteeWorkspace.tsx').match(/filesGoSub\(model\)[\s\S]{0,330}\{SUB_FILE_NOTE\}/g) || []).length === 2, '문서 작업실: 그림 보내기 · 쪽 보고 고치기 둘 다')
+
 console.log('\n2. 기본 모델')
 ok(S.defaultModelOf(base, 'gemini') === 'gemini-3.6-flash' && S.defaultModelOf(on, 'gemini') === 'gemini-4-neon', '구독을 켜면 구독용, 끄면 API 용')
 ok(S.defaultModelOf(on, 'claude') === 'opus' && S.defaultModelOf(on, 'openai') === 'gpt-6.2-sol', 'Claude 는 고른 등급의 별칭 · OpenAI 는 지금 모델')

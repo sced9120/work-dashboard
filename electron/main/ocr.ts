@@ -6,6 +6,8 @@
  * 다만 OpenAI 는 쪽이 많으면 몇 사람만 읽고 줄이는 버릇이 있어, 4쪽이 넘으면 PDF 를 4쪽씩 잘라(pdf-lib)
  * 묶음마다 따로 읽고(동시에 3개까지) 표를 하나로 합친다. 지침에는 OpenAI 용 규칙(OCR_OPENAI_RULES)을 덧붙인다.
  *
+ * 키가 하나도 없고 Gemini 구독 로그인을 켰으면 구독(agy)으로 — 4쪽씩 한 묶음, 한 번에 하나씩 차례로 읽는다.
+ *
  * 만든이의 Open WebUI 설정(Gemini 3.8 Flash OCR · Korean High-Res)을 그대로 따른다.
  *  - PDF 에서 글자를 뽑아 보내지 않고 원본 파일을 보낸다(스캔본은 글자가 없고, 뽑은 글은 표 · 취소선을 잃는다).
  *    14MB 까지는 요청에 바로 싣고, 넘으면 Gemini 파일 저장소에 올려 쓰고 끝나면 지운다(이름은 'document' 로만).
@@ -52,6 +54,8 @@ import { geminiModeOf } from '../../shared/gemini'
 import { geminiCredential, geminiFetch, geminiMissingText, vertexErrorText } from './vertex'
 import { readSse } from './sse'
 import { loadLocalSettings } from './secrets'
+import { SUB_FILE_PROVIDER, SUB_FILE_TYPES, filesViaSub, subHalts } from '../../shared/subscription'
+import { runSub, type SubTurn } from './subscription'
 
 const API = 'https://generativelanguage.googleapis.com'
 const OA = 'https://api.openai.com/v1'
@@ -64,6 +68,8 @@ const OA_INLINE_LIMIT = 30 * 1024 * 1024
 const OA_TOTAL_LIMIT = 50 * 1024 * 1024
 /** 한 번 읽는 데 기다리는 최대 시간 */
 const READ_TIMEOUT = 15 * 60 * 1000
+/** 구독은 묶음을 하나씩 차례로 읽어 오래 걸린다 */
+const SUB_READ_TIMEOUT = 90 * 60 * 1000
 /** OpenAI: 이 쪽 수가 넘으면 이만큼씩 나눠 읽는다 · 동시에 읽는 묶음 수 · 묶음이 끊기면 이어 받는 횟수 · 오류 때 다시 해 보는 횟수 */
 const OA_CHUNK_PAGES = 4
 const OA_PARALLEL = 3
@@ -105,6 +111,8 @@ interface Session {
   turns: Turn[]
   /** OpenAI 대화 */
   messages: OaMsg[]
+  /** 구독(agy) 대화 — 있으면 키 대신 구독으로 읽는다 */
+  sub?: SubTurn[]
   /** 파일 저장소에 올린 것(Gemini: files/… · OpenAI: file-…) — 끝나면 지운다 */
   uploaded: string[]
   /** 마지막으로 받은 답 */
@@ -384,7 +392,19 @@ async function generateOpenai(s: Session, onProgress: (p: OcrProgress) => void, 
 
 /** 한 번 묻고 받는 대로 쌓는다 */
 function generate(s: Session, onProgress: (p: OcrProgress) => void, signal: AbortSignal): Promise<OcrAnswer> {
+  if (s.sub) return generateSub(s, onProgress, signal)
   return s.provider === 'openai' ? generateOpenai(s, onProgress, signal) : generateGemini(s, onProgress, signal)
+}
+
+/** 구독(agy)으로 한 번 묻는다 */
+async function generateSub(s: Session, onProgress: (p: OcrProgress) => void, signal: AbortSignal): Promise<OcrAnswer> {
+  const report = reporter(onProgress)
+  const r = await runSub({ provider: SUB_FILE_PROVIDER, model: s.model, system: s.system, turns: s.sub ?? [], json: false, signal, onText: (t) => report(t) })
+  if (r.stopped) throw new Error('멈췄습니다.')
+  // 글자를 빠짐없이 옮기는 일이라, 열지 않은 쪽이 있으면 다시 읽는다
+  if (r.unread) throw new Error(r.unread)
+  report(r.text, true)
+  return { ok: true, text: r.text, finish: 'stop', truncated: stoppedEarly(r.text) }
 }
 
 /** Gemini 로 한 번 묻고 받는 대로 쌓는다 */
@@ -460,16 +480,18 @@ export async function runOcr(req: OcrRequest, onProgress: (p: OcrProgress) => vo
   const geminiKey = geminiCredential(settings)
   const openaiKey = (settings.openai_key ?? '').trim()
   const asked = String(req.model ?? '')
-  const provider: OcrProvider = ocrProviderOf(asked) ?? (geminiKey || !openaiKey ? 'gemini' : 'openai')
+  // 키가 하나도 없을 때만 Gemini 구독으로 — 전에 고른 OpenAI 모델이 남아 있어도 Gemini 로 읽는다
+  const viaSub = filesViaSub(settings, !!(geminiKey || openaiKey))
+  const provider: OcrProvider = viaSub ? 'gemini' : (ocrProviderOf(asked) ?? (geminiKey || !openaiKey ? 'gemini' : 'openai'))
   const key = provider === 'openai' ? openaiKey : geminiKey
-  if (!key) {
+  if (!key && !viaSub) {
     if (provider === 'gemini' && geminiModeOf(settings) !== 'key') return fail(geminiMissingText(settings))
     return fail(
       provider === 'openai'
         ? 'OpenAI API 키가 없습니다. [설정 → AI 연결] 에서 OpenAI 키를 넣거나 Gemini 모델을 골라 주세요.'
         : openaiKey
           ? 'Gemini API 키가 없습니다. OpenAI 모델을 골라 읽거나, [설정 → AI 연결] 에서 Gemini 키를 넣어 주세요.'
-          : 'Gemini 또는 OpenAI API 키가 없습니다. [설정 → AI 연결] 에서 키를 넣어 주세요.'
+          : 'Gemini 또는 OpenAI API 키가 없습니다. [설정 → AI 연결] 에서 키를 넣거나 Gemini 구독 로그인을 켜 주세요.'
     )
   }
   const files = (Array.isArray(req?.ids) ? req.ids : []).map((id) => picked.get(String(id))).filter((f): f is Picked => !!f)
@@ -478,13 +500,14 @@ export async function runOcr(req: OcrRequest, onProgress: (p: OcrProgress) => vo
     const max = f.mime === 'application/pdf' ? OCR_MAX_PDF : OCR_MAX_IMAGE
     if (f.size > max) return fail(`「${f.name}」 이(가) 너무 큽니다(${fmtBytes(f.size)}). ${f.mime === 'application/pdf' ? 'PDF 는 50MB' : '사진은 20MB'} 까지 읽습니다. 나눠서 읽어 주세요.`)
     if (!fs.existsSync(f.path)) return fail(`「${f.name}」 을(를) 찾을 수 없습니다. 다시 골라 주세요.`)
+    if (viaSub && !SUB_FILE_TYPES[f.mime]) return fail(`「${f.name}」: 구독 로그인으로는 HEIC 사진을 보내지 못합니다. JPG · PNG 로 바꿔 주세요.`)
     if (provider === 'openai' && f.mime !== 'application/pdf' && !OCR_OPENAI_IMAGES.has(f.mime)) {
       return fail(`「${f.name}」: OpenAI 는 HEIC 사진을 읽지 못합니다. JPG · PNG 로 바꾸거나 Gemini 모델로 읽어 주세요.`)
     }
   }
   const total = files.reduce((n, f) => n + f.size, 0)
   // Vertex · Express 에는 파일 저장소(Files API)가 없다 — 모두 요청에 싣는데, 요청 하나는 약 18MB 까지
-  const cloud = provider === 'gemini' && geminiModeOf(settings) !== 'key'
+  const cloud = !viaSub && provider === 'gemini' && geminiModeOf(settings) !== 'key'
   if (cloud && total > VERTEX_INLINE_LIMIT) {
     return fail(`파일이 너무 큽니다(${fmtBytes(total)}). Vertex AI 로는 한 번에 약 13MB(요청 18MB)까지 읽을 수 있어요. PDF 를 나눠서 읽어 주세요.`)
   }
@@ -496,11 +519,14 @@ export async function runOcr(req: OcrRequest, onProgress: (p: OcrProgress) => vo
   await clearOcr(tab)
   const ctrl = new AbortController()
   aborts.set(tab, ctrl)
-  const timer = setTimeout(() => ctrl.abort(), READ_TIMEOUT)
+  const timer = setTimeout(() => ctrl.abort(), viaSub ? SUB_READ_TIMEOUT : READ_TIMEOUT)
   // 만든이가 지침 · 기본 모델을 바꿔 두었으면 그것을 (catalog.json 의 "ocr" — 받으러 가지 않고 이 PC 에 둔 것)
   const remote = peekCatalog().ocr
-  const model =
-    provider === 'openai'
+  const model = viaSub
+    ? settings.sub_use_model && isGeminiModel(asked)
+      ? asked
+      : ''
+    : provider === 'openai'
       ? isOpenaiModel(asked)
         ? asked
         : remote?.openaiModel || OCR_OPENAI_MODEL
@@ -508,9 +534,23 @@ export async function runOcr(req: OcrRequest, onProgress: (p: OcrProgress) => vo
         ? asked
         : remote?.model || OCR_DEFAULT_MODEL
   const system = `${OCR_RULES}\n\n${remote?.prompt || OCR_AGENT_PROMPT}${provider === 'openai' ? `\n\n${OCR_OPENAI_RULES}` : ''}`
-  const s: Session = { provider, key, model, system, turns: [], messages: [], uploaded: [], last: '' }
+  const s: Session = { provider, key, model, system, turns: [], messages: [], uploaded: [], last: '', ...(viaSub ? { sub: [] } : {}) }
   sessions.set(tab, s)
   try {
+    if (viaSub) {
+      const chunks = await splitPages(files)
+      if (chunks && chunks.length > 1) {
+        const a = await readChunked(s, chunks, String(req.note ?? ''), onProgress, ctrl.signal)
+        s.last = a.text
+        s.chunked = true
+        return a
+      }
+      onProgress({ phase: 'wait', chars: 0, rows: 0 })
+      s.sub = [{ role: 'user', text: ocrUserText(String(req.note ?? '')), files: files.map((f) => ({ mime: f.mime, data: fs.readFileSync(f.path) })) }]
+      const a = await generate(s, onProgress, ctrl.signal)
+      s.last = a.text
+      return a
+    }
     if (provider === 'openai') {
       // 쪽이 많으면 나눠 읽는다 (PDF 를 읽지 못하면 예전처럼 한 번에)
       const chunks = await splitPages(files)
@@ -634,7 +674,7 @@ async function readChunk(
 ): Promise<{ answers: OcrAnswer[]; usage: { input: number; output: number } }> {
   const content: OaPart[] = []
   const big = c.items.reduce((n, it) => n + it.data.length, 0) > OA_INLINE_LIMIT
-  for (const it of c.items) {
+  for (const it of s.sub ? [] : c.items) {
     if (it.mime !== 'application/pdf') {
       content.push({ type: 'image_url', image_url: { url: `data:${it.mime};base64,${it.data.toString('base64')}`, detail: 'high' } })
     } else if (big) {
@@ -645,16 +685,17 @@ async function readChunk(
       content.push({ type: 'file', file: { filename: 'document.pdf', file_data: `data:application/pdf;base64,${it.data.toString('base64')}` } })
     }
   }
-  const sub: Session = { ...s, messages: [{ role: 'user', content: [...content, { type: 'text', text: ocrChunkText(note, c.from, c.to, total, header) }] }] }
+  const text = ocrChunkText(note, c.from, c.to, total, header)
+  const sub: Session = s.sub ? { ...s, sub: [{ role: 'user', text, files: c.items }] } : { ...s, messages: [{ role: 'user', content: [...content, { type: 'text', text }] }] }
   const answers: OcrAnswer[] = []
   const usage = { input: 0, output: 0 }
   for (let round = 0; ; round++) {
     let a: OcrAnswer | null = null
     for (let attempt = 0; !a; attempt++) {
       try {
-        a = await generateOpenai(sub, onProgress, signal)
+        a = await generate(sub, onProgress, signal)
       } catch (e) {
-        if (signal.aborted || attempt >= OA_CHUNK_RETRY || /API 키|크레딧|모델이 없습니다/.test(e instanceof Error ? e.message : '')) throw e
+        if (signal.aborted || attempt >= OA_CHUNK_RETRY || /API 키|크레딧|모델이 없습니다/.test(e instanceof Error ? e.message : '') || (s.sub && subHalts(e instanceof Error ? e.message : ''))) throw e
         await new Promise((r) => setTimeout(r, 3000 * (attempt + 1)))
       }
     }
@@ -666,7 +707,8 @@ async function readChunk(
     const t = extractTables(kept)
     const last = t[t.length - 1]
     const lastRow = last?.rows.length ? `| ${last.rows[last.rows.length - 1].map((x) => x.replace(/\|/g, '\\|')).join(' | ')} |` : ''
-    sub.messages.push({ role: 'assistant', content: kept }, { role: 'user', content: ocrContinueText(lastRow) })
+    if (sub.sub) sub.sub.push({ role: 'assistant', text: kept }, { role: 'user', text: ocrContinueText(lastRow) })
+    else sub.messages.push({ role: 'assistant', content: kept }, { role: 'user', content: ocrContinueText(lastRow) })
   }
 }
 
@@ -699,20 +741,26 @@ async function readChunked(s: Session, chunks: PageChunk[], note: string, onProg
   const header = main ? tableToMd({ title: '', header: main.header, rows: [] }) : ''
 
   let next = 1
+  let halted = false
   const worker = async (): Promise<void> => {
-    while (next < chunks.length) {
+    while (next < chunks.length && !halted) {
       const i = next++
       try {
         results[i] = await readChunk(s, chunks[i], total, note, header, report(i), signal)
       } catch (e) {
         if (signal.aborted) throw e
         failed.push(`${chunks[i].from}~${chunks[i].to}쪽 (${e instanceof Error ? e.message : String(e)})`)
+        // 구독 한도에 걸렸으면 읽은 데까지 두고 멈춘다
+        if (s.sub && subHalts(e instanceof Error ? e.message : '')) {
+          halted = true
+          if (next < chunks.length) failed.push(`${chunks[next].from}~${total}쪽 (아직 읽지 않음)`)
+        }
       }
       done++
       report(i)(live.get(i) ?? { phase: 'read', chars: 0, rows: 0 })
     }
   }
-  await Promise.all(Array.from({ length: Math.min(OA_PARALLEL, chunks.length - 1) }, worker))
+  await Promise.all(Array.from({ length: Math.min(s.sub ? 1 : OA_PARALLEL, chunks.length - 1) }, worker))
 
   const tables = mergeChunkTables(
     results.map((r) => (r ? answersToTables(r.answers) : [])),
@@ -734,13 +782,14 @@ export async function continueOcr(tab: string, onProgress: (p: OcrProgress) => v
   if (aborts.has(tab)) return fail('이 탭은 아직 읽는 중입니다.')
   const ctrl = new AbortController()
   aborts.set(tab, ctrl)
-  const timer = setTimeout(() => ctrl.abort(), READ_TIMEOUT)
+  const timer = setTimeout(() => ctrl.abort(), s.sub ? SUB_READ_TIMEOUT : READ_TIMEOUT)
   try {
     const kept = dropPartialTail(s.last)
     const t = extractTables(kept)
     const lastTable = t[t.length - 1]
     const lastRow = lastTable?.rows.length ? `| ${lastTable.rows[lastTable.rows.length - 1].map((c) => c.replace(/\|/g, '\\|')).join(' | ')} |` : ''
-    if (s.provider === 'openai') s.messages.push({ role: 'assistant', content: kept }, { role: 'user', content: ocrContinueText(lastRow) })
+    if (s.sub) s.sub.push({ role: 'assistant', text: kept }, { role: 'user', text: ocrContinueText(lastRow) })
+    else if (s.provider === 'openai') s.messages.push({ role: 'assistant', content: kept }, { role: 'user', content: ocrContinueText(lastRow) })
     else s.turns.push({ role: 'model', parts: [{ text: kept }] }, { role: 'user', parts: [{ text: ocrContinueText(lastRow) }] })
     onProgress({ phase: 'wait', chars: 0, rows: 0 })
     const a = await generate(s, onProgress, ctrl.signal)

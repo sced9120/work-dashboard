@@ -7,7 +7,7 @@ import type {
 } from '../../shared/types'
 import { AUTO_MODELS, addModel, isAutoModel, modelsFor } from '../../shared/types'
 import { geminiApiReady, geminiReady } from '../../shared/gemini'
-import { defaultModelOf, keyReady, savedChoice, subOn, withChoice } from '../../shared/subscription'
+import { SUB_FILE_PROVIDER, defaultModelOf, filesViaSub, keyReady, savedChoice, subOn, withChoice } from '../../shared/subscription'
 import { LOCAL_SAVED, useGeminiSubModels, subListOf } from '../lib/subModels'
 
 interface Props {
@@ -27,12 +27,14 @@ const PROVIDER_LABEL: Record<Provider, string> = {
   exaone: 'K-EXAONE (LG)'
 }
 
-/** 사진 · PDF 를 읽는 기능은 구독 로그인으로 못 한다 — 구독을 켰어도 API 키와 API 모델만 본다 */
-const apiOnly = (feature: AiFeature): boolean => feature === 'batch'
+const anyApiKey = (s: LocalSettings): boolean => geminiApiReady(s) || !!s.openai_key?.trim() || !!s.claude_key?.trim()
+/** 폴더째 정리는 키가 하나라도 있으면 구독을 켰어도 API 키와 API 모델만 본다. 키가 없을 때만 Gemini 구독으로 */
+const apiOnly = (s: LocalSettings | null, feature: AiFeature): boolean => feature === 'batch' && !(s && filesViaSub(s, anyApiKey(s)))
 
 /** 서비스에 키가 있는지 */
 function hasKey(s: LocalSettings, p: Provider, feature: AiFeature): boolean {
-  if (apiOnly(feature)) return p === 'openai' ? !!s.openai_key?.trim() : p === 'claude' ? !!s.claude_key?.trim() : p === 'gemini' && geminiApiReady(s)
+  if (feature === 'batch' && !apiOnly(s, feature)) return p === SUB_FILE_PROVIDER
+  if (apiOnly(s, feature)) return p === 'openai' ? !!s.openai_key?.trim() : p === 'claude' ? !!s.claude_key?.trim() : p === 'gemini' && geminiApiReady(s)
   if (p === 'openai') return keyReady(s, 'openai')
   if (p === 'claude') return keyReady(s, 'claude')
   if (p === 'exaone') return !!s.exaone_key
@@ -54,7 +56,7 @@ const TEXT_ONLY: Provider[] = ['exaone']
 const canUse = (feature: AiFeature, p: Provider): boolean => feature !== 'batch' || !TEXT_ONLY.includes(p)
 
 function initialChoice(s: LocalSettings, feature: AiFeature): ModelChoice {
-  const api = apiOnly(feature)
+  const api = apiOnly(s, feature)
   const has = (p: Provider): boolean => hasKey(s, p, feature)
   const saved = savedChoice(s, feature, api)
   if (saved && has(saved.provider)) return saved
@@ -82,7 +84,7 @@ export default function ModelPicker({
   const [custom, setCustom] = useState('')
 
   /** 이 서비스를 구독으로 쓰는가 — 그러면 구독에서 쓸 수 있는 모델만 보인다 */
-  const viaSub = (p: Provider): boolean => !apiOnly(feature) && subOn(settings, p)
+  const viaSub = (p: Provider): boolean => !apiOnly(settings, feature) && subOn(settings, p)
   const geminiSub = useGeminiSubModels(viaSub('gemini'))
 
   useEffect(() => {

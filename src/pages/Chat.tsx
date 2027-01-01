@@ -2,7 +2,7 @@ import Icon from '../components/Icon'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { ChatAttachment, ChatMeta, ChatMode } from '../../shared/chat'
 import { geminiReady } from '../../shared/gemini'
-import { keyReady } from '../../shared/subscription'
+import { SUB_FILE_NOTE, SUB_FILE_PROVIDER, filesGoSub, keyReady, subOn } from '../../shared/subscription'
 import { CHAT_MODES, chatGroup } from '../../shared/chat'
 import type { HwpForm } from '../../shared/hwpform'
 import { extractTables } from '../../shared/mdtable'
@@ -561,6 +561,9 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
   const asked = rec?.messages.filter((m) => m.role === 'user').length ?? 0
   const scroll = useStickScroll(`${id}:${asked}`, [rec?.messages.length, live?.text, live?.steps.length])
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  // 구독으로 갈 사진 · PDF 가 있으면 보내기 전에 알린다 (앞에서 올린 것도 이어 묻는 질문에 다시 실린다)
+  const isBin = (f: ChatAttachment): boolean => f.kind !== 'text'
+  const subNote = filesGoSub(model) && (files.some(isBin) || !!rec?.messages.some((m) => m.attachments?.some(isBin)))
 
   // 입력칸은 적는 만큼 늘어난다 (화면 높이의 40% 까지)
   useEffect(() => {
@@ -586,7 +589,9 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
       const made = newChat('work')
       if (now) {
         const s = await window.api.local.load()
-        if (keyReady(s, 'openai') || geminiReady(s) || keyReady(s, 'claude') || s.exaone_key) {
+        // 사진 · PDF 가 구독으로 갈 수 있으면 바로 보내지 않는다 — 입력 칸의 안내를 먼저 보게
+        const look = subOn(s, SUB_FILE_PROVIDER) && with_.some((f) => f.kind !== 'text')
+        if (!look && (keyReady(s, 'openai') || geminiReady(s) || keyReady(s, 'claude') || s.exaone_key)) {
           void sendChat(made, draft, with_, { jobTitle, model: null })
           return
         }
@@ -1163,6 +1168,11 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
               <button className="chat-down" onClick={scroll.toBottom}>
                 ↓ 맨 아래로
               </button>
+            )}
+            {subNote && (
+              <div className="note note-warn small" role="note" style={{ marginBottom: 8 }}>
+                사진 · PDF 는 Gemini 구독 로그인으로 보냅니다. {SUB_FILE_NOTE}
+              </div>
             )}
             <div className="chat-composer">
               {files.length > 0 && (

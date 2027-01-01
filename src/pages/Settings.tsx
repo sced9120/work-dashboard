@@ -516,7 +516,7 @@ export default function Settings({ onProfileChanged }: Props): JSX.Element {
                   </div>
                   {local.provider === 'gemini' && geminiSubOn && (
                     <div className="hint">
-                      구독 로그인으로 쓰는 동안에는 API 키 · Vertex AI 칸을 숨깁니다. 넣어 둔 값은 지워지지 않고, 사진 · 스캔 PDF 를 읽는 기능은 그 값을 그대로 씁니다. 고치려면 위의 구독 확인란을 잠시 꺼 주세요.
+                      구독 로그인으로 쓰는 동안에는 API 키 · Vertex AI 칸을 숨깁니다. 넣어 둔 값은 지워지지 않고, 문서 스캔 · 폴더째 정리는 그 값이 있으면 구독 대신 그것을 씁니다. 고치려면 위의 구독 확인란을 잠시 꺼 주세요.
                     </div>
                   )}
                   {!cloudGemini && !(local.provider === 'gemini' && geminiSubOn) && (

@@ -16,6 +16,7 @@ import { useConfirm } from '../../lib/confirm'
 import { drawPdfPage, openPdf } from '../../lib/pdfRender'
 import { requestSettingsSection } from '../../lib/settingsNav'
 import { todayStr } from '../../lib/util'
+import { SUB_FILE_NOTE, filesGoSub } from '../../../shared/subscription'
 import ModelPicker from '../../components/ModelPicker'
 import StandardPicker, { appendStandards } from '../../components/StandardPicker'
 import { PersonalNote } from '../../components/HwpForms'
@@ -534,6 +535,11 @@ export default function CommitteeWorkspace({ c }: { c: CommitteeState }): JSX.El
               사진 · 스캔 PDF 도 AI에 보내기 (그림 속 글은 가릴 수 없으니 개인정보가 없는지 먼저 확인하세요)
             </label>
           )}
+          {!form && st.sendImages && filesGoSub(model) && sources.some((s) => s.kind === 'image' || s.kind === 'scan') && (
+            <div className="note note-warn small" style={{ marginTop: 8 }}>
+              Gemini 구독 로그인으로 보냅니다. {SUB_FILE_NOTE}
+            </div>
+          )}
           {!form && examples.length > 0 && (
             <label className="row" style={{ gap: 6, cursor: 'pointer', marginTop: 8 }}>
               <input type="checkbox" checked={st.useExamples} onChange={(e) => set('useExamples', e.target.checked)} />
@@ -679,6 +685,11 @@ export default function CommitteeWorkspace({ c }: { c: CommitteeState }): JSX.El
               </button>
             )}
           </div>
+          {st.planKind === 'studio' && filesGoSub(model) && (
+            <div className="note note-warn small" style={{ marginTop: 8 }}>
+              [AI가 눈으로 보고 고치기]는 쪽 그림을 Gemini 구독 로그인으로 보냅니다. {SUB_FILE_NOTE}
+            </div>
+          )}
           <section className="studio-preview ws-preview" aria-label="쪽 미리보기">
             {st.pages.length ? (
               <>

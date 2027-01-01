@@ -42,6 +42,14 @@ export const SUB_INFO: Record<SubProvider, { plan: string; cli: string; bin: str
   }
 }
 
+/** 구독으로 사진 · PDF 까지 보낼 수 있는 서비스 — 실제로 전달되는 것을 확인한 프로그램만 (agy) */
+export const SUB_FILE_PROVIDER: SubProvider = 'gemini'
+/** 구독으로 보낼 수 있는 파일 형식 → 임시 복사본의 확장자 */
+export const SUB_FILE_TYPES: Record<string, string> = { 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }
+/** 사진 · 스캔을 읽는 화면의 안내 — 공식 프로그램이 이 PC 에 남기는 것 */
+export const SUB_FILE_NOTE =
+  'Antigravity 프로그램은 주고받은 대화와 보낸 사진 · PDF 의 사본을 이 PC 의 사용자 폴더 안 .gemini/antigravity-cli 에 따로 남깁니다. 오르빗이 만든 임시 복사본은 바로 지우지만, 그쪽에 남은 것은 오르빗이 지우지 못합니다.'
+
 /** 구독 로그인으로 쓰기로 한 서비스 (이 PC 의 설정) */
 export type SubLogin = Partial<Record<SubProvider, boolean>>
 
@@ -57,6 +65,27 @@ export function isSubProvider(p: string): p is SubProvider {
 export function subOn(l: SubSettings | null | undefined, p: string): boolean {
   return isSubProvider(p) && l?.sub_login?.[p] === true
 }
+
+/** 사진 · 스캔을 읽는 기능(문서 스캔 · 폴더째 정리)을 구독으로 할 것인가 — 쓸 수 있는 API 키가 하나도 없을 때만. 키가 있으면 지금처럼 키를 쓴다 */
+export function filesViaSub(l: SubSettings | null | undefined, anyKey: boolean): boolean {
+  return !anyKey && subOn(l, SUB_FILE_PROVIDER)
+}
+
+/** 이 모델로 보내면 사진 · PDF 가 구독 프로그램에 남는가 — 보내기 전에 SUB_FILE_NOTE 를 보일 때 */
+export const filesGoSub = (c: ModelChoice | null | undefined): boolean => c?.sub === true && c.provider === SUB_FILE_PROVIDER
+
+/**
+ * agy 의 read_file 한 번에 실제로 열리는 PDF 쪽 [처음, 끝] (1.6.7 에서 재어 봄).
+ * 처음 · 끝을 다 적으면 100쪽까지. 하나만 적으면 그쪽에서 10쪽(끝만 적으면 그 끝까지의 10쪽), 안 적으면 앞 10쪽.
+ */
+export function agyPagesOpened(pages: number, start?: number, end?: number): [number, number] {
+  const from = Math.max(1, start ?? (end ? end - 9 : 1))
+  const to = Math.min(pages, end ?? from + 9, from + 99)
+  return [from, to]
+}
+
+/** 나머지도 똑같이 실패할 구독 오류인가 — 한도 · 로그인 · 설치 (여러 건을 차례로 읽을 때 여기서 멈춘다) */
+export const subHalts = (message: string): boolean => /구독 사용량 한도|로그인되어 있지 않습니다|이 PC 에 없습니다|안전하게 묶는 설정/.test(message)
 
 /**
  * 모델 이름을 공식 프로그램에 넘겨도 되는 모양인가 — 명령줄에 들어가므로 낱말 · 숫자 · . _ : - / 만.

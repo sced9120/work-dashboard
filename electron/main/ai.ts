@@ -35,7 +35,7 @@ import { EXAONE_NO_LIST, VERTEX_NO_LIST, listRequestFor, parseModelList } from '
 import { geminiCredential, geminiFetch, geminiMissingText, vertexErrorText } from './vertex'
 import { runSub } from './subscription'
 import type { SubTurn } from './subscription'
-import { defaultModelOf, fitChoice, isSubProvider, savedChoice, subOn } from '../../shared/subscription'
+import { SUB_FILE_PROVIDER, SUB_FILE_TYPES, defaultModelOf, fitChoice, isSubProvider, savedChoice, subOn } from '../../shared/subscription'
 import { SETEUK_CHAT_KNOWLEDGE, wantsSeteukKnowledge } from '../../shared/seteukKnowledge'
 import { readSse } from './sse'
 import type { ChatSendTurn, ChatStreamReply, ChatStreamRequest } from '../../shared/chat'
@@ -1520,6 +1520,8 @@ export const CHAT_TIMEOUT = 10 * 60 * 1000
 export interface BinPart {
   mime: string
   data: string
+  /** 이번 질문이 아니라 앞 마디에서 올린 것 */
+  old?: boolean
 }
 
 export interface RichTurn {
@@ -1541,11 +1543,14 @@ export const droppedTurns = (history: ChatSendTurn[]): number => {
 /**
  * 화면이 보낸 대화를 모델에 보낼 모양으로. 올린 파일은 그 마디에 함께 싣는다 — 다음 질문에서도 AI 가 파일을 볼 수 있게.
  * 글로 뽑은 파일은 글로, 사진 · 스캔 PDF 는 이 PC 의 파일을 다시 읽어 그대로. 파일 그대로 보내는 것은 최근 것부터 한도까지.
+ * 구독 로그인(viaSub)이면 사진 · PDF 의 원래 이름은 적지 않고(학생 이름이 있을 수 있다), 구독으로 보낼 수 있는 형식만 싣는다.
  */
-export function richTurns(history: ChatSendTurn[], provider: Provider, query = '', onLong?: (name: string, how: 'match' | 'spread', used: number, total: number) => void): RichTurn[] {
+export function richTurns(history: ChatSendTurn[], provider: Provider, query = '', onLong?: (name: string, how: 'match' | 'spread', used: number, total: number) => void, viaSub = false): RichTurn[] {
   const all = (Array.isArray(history) ? history : []).filter((t) => t && (t.role === 'user' || t.role === 'assistant'))
   const list = all.slice(-CHAT_HISTORY)
   const asked = askedOf(all, query)
+  // 이번 질문에 새로 올린 것 — 앞 마디에서 이어 싣는 것과 가른다
+  const fresh = new Set(list[list.length - 1]?.attachments ?? [])
   // Claude · Gemini 는 첫 마디가 반드시 user 여야 한다. 잘려서 assistant 로 시작하면 앞을 버린다.
   while (list.length && list[0].role !== 'user') list.shift()
   // 오래된 마디는 잘라도, 그때 올린 파일(양식 · 자료)은 잊지 않게 남는 첫 질문에 함께 싣는다
@@ -1576,6 +1581,7 @@ export function richTurns(history: ChatSendTurn[], provider: Provider, query = '
       }
       const mime = String(a.mime ?? '')
       const p = String(a.path ?? '')
+      const named = viaSub ? '' : `: ${a.name}`
       let size = 0
       try {
         size = p && fs.statSync(p).isFile() ? fs.statSync(p).size : 0
@@ -1583,15 +1589,17 @@ export function richTurns(history: ChatSendTurn[], provider: Provider, query = '
         size = 0
       }
       if (!BIN_MIME.has(mime) || !size) {
-        notes.push(`[올린 파일: ${a.name} — 이 PC 에서 파일을 찾을 수 없어 빼고 보냅니다]`)
+        notes.push(`[올린 파일${named} — 이 PC 에서 파일을 찾을 수 없어 빼고 보냅니다]`)
+      } else if (viaSub && !SUB_FILE_TYPES[mime]) {
+        notes.push('[올린 사진 — 구독 로그인으로는 이 형식의 사진을 보내지 못해 빼고 보냅니다. 볼 수 없다고 먼저 알리고, JPG · PNG 로 바꿔 올려 달라고 하세요]')
       } else if (/heic|heif/.test(mime) && provider !== 'gemini') {
         notes.push(`[올린 사진: ${a.name} — 이 AI 는 HEIC 사진을 읽지 못해 빼고 보냅니다. JPG · PNG 로 바꿔 올려 주세요]`)
       } else if (size > CHAT_MAX_FILE || size > room) {
-        notes.push(`[올린 파일: ${a.name} — 한 번에 보내는 크기 한도를 넘어 이번에는 빼고 보냅니다]`)
+        notes.push(`[올린 파일${named} — 한 번에 보내는 크기 한도를 넘어 이번에는 빼고 보냅니다]`)
       } else {
         room -= size
-        files.push({ mime, data: fs.readFileSync(p).toString('base64') })
-        notes.push(`[올린 ${mime === 'application/pdf' ? 'PDF' : '사진'}: ${a.name} — 파일을 함께 보냅니다]`)
+        files.push({ mime, data: fs.readFileSync(p).toString('base64'), ...(fresh.has(a) ? {} : { old: true }) })
+        notes.push(`[올린 ${mime === 'application/pdf' ? 'PDF' : '사진'}${named} — ${viaSub && provider !== SUB_FILE_PROVIDER ? '구독 로그인으로는 보내지 못함' : '파일을 함께 보냅니다'}]`)
       }
     }
     const content = String(t.content ?? '')
@@ -2086,8 +2094,15 @@ export async function streamChat(
   }
   try {
     if (key === SUB_KEY && isSubProvider(choice.provider)) {
-      const sub: SubTurn[] = turns.map((t) => ({ role: t.role, text: t.text, ...(t.files.length ? { dropped: t.files.length } : {}) }))
+      const reads = choice.provider === SUB_FILE_PROVIDER
+      const sub: SubTurn[] = turns.map((t) => ({
+        role: t.role,
+        text: t.text,
+        ...(t.files.length ? (reads ? { files: t.files.map((f) => ({ mime: f.mime, data: Buffer.from(f.data, 'base64'), ...(f.old ? { old: true } : {}) })) } : { dropped: t.files.length }) : {})
+      }))
+      if (reads && turns.some((t) => t.files.length)) step({ id: 'subfiles', label: '사진 · PDF 는 이번 답에만 쓰는 임시 복사본으로 Antigravity 에 보냄', state: 'done', detail: '임시 복사본은 답을 받으면 지움 · Antigravity 프로그램은 자기 기록(.gemini 폴더)에 사본을 남김' })
       const r = await runSub({ provider: choice.provider, model: subModel(settings, choice.model), system: sysFor(!!web), turns: sub, json: false, signal, onText: seen, ...(web ? { web: (q: string, done: boolean) => (addQuery(got, q), web.onSearch(done)) } : {}) })
+      if (r.unread) step({ id: 'unread', label: '올린 파일을 다 열어 보지 않고 답함', state: 'warn', detail: r.unread })
       return { ...wrap(r.text), finish: r.stopped ? 'stopped' : 'stop', stopped: r.stopped }
     }
     const run = (w?: WebRun): Promise<string> => {
@@ -2172,12 +2187,13 @@ export async function chatStream(
   const atts = Array.isArray(lastTurn?.attachments) ? lastTurn!.attachments! : []
   if (atts.length) step({ id: 'files', label: `올린 파일 ${atts.length}개를 싣는 중`, state: 'run' })
   const longs = new Map<string, string>()
-  const turns = richTurns(req.history, choice.provider, req.query, (name, how, used, total) => longs.set(name, `${name}: ${total.toLocaleString()}자 중 ${used.toLocaleString()}자(${how === 'match' ? '질문과 맞는 대목' : '고르게 뽑음'})`))
+  const bySub = subOn(settings, choice.provider)
+  const turns = richTurns(req.history, choice.provider, req.query, (name, how, used, total) => longs.set(name, `${name}: ${total.toLocaleString()}자 중 ${used.toLocaleString()}자(${how === 'match' ? '질문과 맞는 대목' : '고르게 뽑음'})`), bySub)
   const dropped = droppedTurns(req.history)
   if (dropped) step({ id: 'history', label: `대화가 길어 앞의 ${dropped}마디는 빼고 보냄`, state: 'warn', detail: '올린 파일은 그대로 실음' })
   if (atts.length) {
     const bin = atts.filter((a) => a.kind !== 'text').length
-    step({ id: 'files', label: `올린 파일 ${atts.length}개를 실음`, state: 'done', detail: [atts.length - bin ? `글 ${atts.length - bin}개` : '', bin ? `사진 · PDF ${bin}개는 파일 그대로` : ''].filter(Boolean).join(' · ') })
+    step({ id: 'files', label: `올린 파일 ${atts.length}개를 실음`, state: 'done', detail: [atts.length - bin ? `글 ${atts.length - bin}개` : '', bin ? (bySub && choice.provider !== SUB_FILE_PROVIDER ? `사진 · PDF ${bin}개는 구독 로그인으로 보내지 못해 뺌` : `사진 · PDF ${bin}개는 파일 그대로`) : ''].filter(Boolean).join(' · ') })
   }
   if (longs.size) step({ id: 'long', label: '긴 파일은 필요한 대목만 골라 실음', state: 'warn', detail: [...longs.values()].join(' · ') })
   if (!turns.length || turns[turns.length - 1].role !== 'user') return { ok: false, answer: '', sources: [], error: '보낼 질문이 없습니다.' }
@@ -2278,7 +2294,12 @@ export async function askStudio(
   const key = keyFor(settings, choice.provider)
   if (!key) throw new Error(choice.provider === 'gemini' ? geminiMissingText(settings) : `${PROVIDER_LABEL[choice.provider]} API 키가 설정되지 않았습니다.`)
   if (key === SUB_KEY) {
-    if (images.length) throw new Error('구독 로그인으로는 그림을 함께 보내는 기능을 아직 쓸 수 없습니다. 설정 → AI 연결에서 API 키를 넣거나 다른 서비스를 골라 주세요.')
+    if (images.length) {
+      if (choice.provider !== SUB_FILE_PROVIDER) throw new Error(`${PROVIDER_LABEL[choice.provider]} 구독 로그인으로는 그림을 함께 보낼 수 없습니다. Gemini 구독을 고르거나, 설정 → AI 연결에서 API 키를 넣어 주세요.`)
+      const files = images.map((im) => ({ mime: im.mime, data: Buffer.from(im.data, 'base64') }))
+      const r = await runSub({ provider: SUB_FILE_PROVIDER, model: subModel(settings, choice.model), system, turns: [{ role: 'user', text: user, files }], json: false, ...(signal ? { signal } : {}) })
+      return r.text
+    }
     return chatModel(settings, 'scenario', override, system, [{ role: 'user', content: user }], false, signal)
   }
   if (choice.provider === 'exaone' || !images.length) {

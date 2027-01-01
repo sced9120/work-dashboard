@@ -6,6 +6,7 @@
  *    PDF 는 원본 그대로(그림 · 표 · 손글씨까지 본다), 사진은 그림으로,
  *    한글 · 워드 · 엑셀 · 글 파일은 글자를 뽑아 보내고, 안에 붙은 그림(그래프 · 손글씨 사진)도 몇 장 함께 보낸다.
  *  - 사용자가 고른 서비스(Gemini · OpenAI · Claude)와 모델로, 동시에 3명씩. 답은 JSON 으로 받는다.
+ *  - 쓸 수 있는 키가 하나도 없고 Gemini 구독 로그인을 켰으면 구독(agy)으로 한 명씩 차례로. 한도에 걸리면 읽은 데까지 남기고 멈춘다.
  *  - 세특 글자 수가 목표에서 많이 벗어나면 글만 보내 한 번 고쳐 받는다.
  *  - 파일 이름(학생 이름이 들어 있다)은 보내지 않는다. 결과는 저장하지 않는다(엑셀 · CSV 로 저장하지 않으면 사라진다).
  */
@@ -19,13 +20,14 @@ import { inflateSync, unzipSync } from 'fflate'
 import type { BatchFolder, BatchOptions, BatchProgress, BatchRequest, BatchResult, BatchRow, RawEntry } from '../../shared/batch'
 import { BATCH_MAX_DEPTH, BATCH_MAX_FILES, batchKindOf, batchSystem, batchTable, groupStudents, lengthOk, parseBatchAnswer, seteukFixText, seteukLength, toCsv } from '../../shared/batch'
 import { geminiModeOf, isModernGemini } from '../../shared/gemini'
-import { defaultModelOf, fitChoice, savedChoice } from '../../shared/subscription'
+import { SUB_FILE_PROVIDER, SUB_FILE_TYPES, defaultModelOf, filesViaSub, fitChoice, savedChoice, subHalts } from '../../shared/subscription'
 import type { LocalSettings, ModelChoice, Provider } from '../../shared/types'
 import { DEFAULT_MODELS, isAutoModel } from '../../shared/types'
 import { extractFile } from './extract'
 import { httpFetch } from './http'
 import { tablesToXlsx } from './ocr'
 import { loadLocalSettings } from './secrets'
+import { runSub, type SubFile } from './subscription'
 import { geminiCredential, geminiFetch, vertexErrorText } from './vertex'
 
 /** 동시에 읽는 학생 수 · 한 학생에 실어 보내는 파일 합 · 한글 · 워드 안의 그림 수 · 한 학생 기다리는 시간 */
@@ -34,6 +36,8 @@ const INLINE_LIMIT = 14 * 1024 * 1024
 const EMBED_MAX = 6
 const EMBED_MIN = 8 * 1024
 const TIMEOUT = 5 * 60 * 1000
+/** 구독(agy)은 켜는 데도 시간이 걸리고 앞사람 차례를 기다릴 수 있다 */
+const SUB_TIMEOUT = 12 * 60 * 1000
 /** 한 학생의 글이 이보다 길면 자른다 (보고서 몇 쪽이면 충분) */
 const TEXT_MAX = 60000
 
@@ -163,12 +167,12 @@ function looksLike(mime: string, d: Buffer): boolean {
 }
 
 /** 학생 한 명의 파일 → 보낼 조각들 · 알릴 말 */
-async function piecesOf(files: Picked[], provider: Provider): Promise<{ pieces: Piece[]; notes: string[] }> {
+async function piecesOf(files: Picked[], provider: Provider, viaSub: boolean): Promise<{ pieces: Piece[]; notes: string[] }> {
   const pieces: Piece[] = []
   const notes: string[] = []
   let budget = INLINE_LIMIT
   let n = 0
-  const okImage = (mime: string): boolean => provider === 'gemini' || COMMON_IMAGES.has(mime)
+  const okImage = (mime: string): boolean => viaSub ? !!SUB_FILE_TYPES[mime] : provider === 'gemini' || COMMON_IMAGES.has(mime)
   for (const f of files) {
     n++
     const kind = batchKindOf(f.name)
@@ -184,7 +188,7 @@ async function piecesOf(files: Picked[], provider: Provider): Promise<{ pieces: 
       const ext = f.name.split('.').pop()!.toLowerCase()
       const mime = IMAGE_MIME[ext]
       if (!okImage(mime)) {
-        notes.push(`${f.name}: 이 서비스는 ${ext.toUpperCase()} 사진을 읽지 못함(Gemini 로 읽거나 JPG 로 바꿔 주세요)`)
+        notes.push(`${f.name}: 이 서비스는 ${ext.toUpperCase()} 사진을 읽지 못함(${viaSub ? 'JPG 로 바꿔' : 'Gemini 로 읽거나 JPG 로 바꿔'} 주세요)`)
         continue
       }
       if (buf.length > budget) {
@@ -225,6 +229,8 @@ async function piecesOf(files: Picked[], provider: Provider): Promise<{ pieces: 
 
 interface Answer {
   text: string
+  /** 구독으로 읽을 때 AI 가 열지 않은 쪽 */
+  unread?: string
   usage: { input: number; output: number }
 }
 
@@ -336,7 +342,23 @@ async function askClaude(key: string, model: string, system: string, pieces: Pie
   return { text, usage: { input: d.usage?.input_tokens ?? 0, output: d.usage?.output_tokens ?? 0 } }
 }
 
+/** 구독(agy)으로 — 사진 · PDF 는 첨부 번호로 가리킨다 */
+async function askSub(model: string, system: string, pieces: Piece[], json: boolean, signal: AbortSignal): Promise<Answer> {
+  const files: SubFile[] = []
+  const text = pieces
+    .map((p) => {
+      if (p.type === 'text') return p.text
+      files.push({ mime: p.type === 'pdf' ? 'application/pdf' : p.mime, data: p.data })
+      return `→ 첨부 ${files.length}`
+    })
+    .join('\n')
+  const r = await runSub({ provider: SUB_FILE_PROVIDER, model, system, turns: [{ role: 'user', text, files }], json, signal, timeoutMs: SUB_TIMEOUT })
+  if (r.stopped) throw new Error('멈췄습니다.')
+  return { text: r.text, usage: { input: 0, output: 0 }, ...(r.unread ? { unread: r.unread } : {}) }
+}
+
 function ask(c: ModelChoice, key: string, system: string, pieces: Piece[], json: boolean, signal: AbortSignal): Promise<Answer> {
+  if (key === SUB_KEY) return askSub(c.model, system, pieces, json, signal)
   if (c.provider === 'openai') return askOpenai(key, c.model, system, pieces, json, signal)
   if (c.provider === 'claude') return askClaude(key, c.model, system, pieces, signal)
   return askGemini(c.model, system, pieces, json, signal)
@@ -344,7 +366,9 @@ function ask(c: ModelChoice, key: string, system: string, pieces: Piece[], json:
 
 // K-EXAONE 은 글만 읽어 학생 결과물(사진 · PDF)을 못 본다 — 폴더째 정리에서는 쓰지 않는다
 const keyOf = (s: LocalSettings, p: Provider): string => (p === 'exaone' ? '' : (p === 'openai' ? s.openai_key : p === 'claude' ? s.claude_key : geminiCredential(s)) ?? '').trim()
-// 사진 · PDF 를 읽는 일이라 구독을 켰어도 늘 API 로 간다 — 구독용 모델 이름이 섞이지 않게 API 쪽으로 맞춘다
+/** 키 대신 구독으로 읽는다는 표시 */
+const SUB_KEY = 'cli'
+// 키가 있으면 구독을 켰어도 API 로 간다 — 구독용 모델 이름이 섞이지 않게 API 쪽으로 맞춘다
 const defaultOf = (s: LocalSettings, p: Provider): string => defaultModelOf(s, p, true)
 
 /** 고른 모델 → 없으면 이 기능에 저장한 것 → 기본 서비스 → 키가 있는 서비스 */
@@ -360,12 +384,18 @@ function resolve(s: LocalSettings, want: ModelChoice | null): { choice: ModelCho
     const key = keyOf(s, c.provider)
     if (key && c.model) return { choice: c, key }
   }
+  // 쓸 키가 하나도 없을 때만 구독으로. 모델은 [그대로 넘기기] 를 켰을 때만 넘긴다
+  if (filesViaSub(s, false)) {
+    const c = want?.provider === SUB_FILE_PROVIDER && want.model ? fitChoice(s, want) : savedChoice(s, 'batch')
+    const model = c?.provider === SUB_FILE_PROVIDER ? c.model : defaultModelOf(s, SUB_FILE_PROVIDER)
+    return { choice: { provider: SUB_FILE_PROVIDER, model: s.sub_use_model ? model : '', sub: true }, key: SUB_KEY }
+  }
   return null
 }
 
 /** 학생 한 명 */
 async function readStudent(c: ModelChoice, key: string, o: BatchOptions, files: Picked[], signal: AbortSignal): Promise<BatchResult> {
-  const { pieces, notes } = await piecesOf(files, c.provider)
+  const { pieces, notes } = await piecesOf(files, c.provider, key === SUB_KEY)
   if (!pieces.length) throw new Error(notes.join(' · ') || '읽을 수 있는 파일이 없습니다.')
   const system = batchSystem(o)
   const items = o.items.map((x) => x.trim()).filter(Boolean)
@@ -394,6 +424,7 @@ async function readStudent(c: ModelChoice, key: string, o: BatchOptions, files: 
       // 고치지 못하면 처음 것을 둔다
     }
   }
+  if (a!.unread) notes.push(a!.unread)
   if (notes.length) r.note = [r.note, ...notes].filter(Boolean).join(' · ')
   return { ...r, usage }
 }
@@ -407,13 +438,16 @@ export async function runBatch(req: BatchRequest, send: (p: BatchProgress) => vo
   if (!o || !Array.isArray(o.items)) return { ok: false, error: '정리할 항목을 정해 주세요.' }
   if (!o.items.some((x) => x.trim()) && !o.seteuk && !o.grade) return { ok: false, error: '정리할 항목을 하나 이상 적거나 세특 · 채점을 켜 주세요.' }
   const r = resolve(loadLocalSettings(), req.model)
-  if (!r) return { ok: false, error: 'AI API 키가 없습니다. [설정 → AI 연결] 에서 Gemini · OpenAI · Claude 가운데 하나의 키를 넣어 주세요.' }
+  if (!r) return { ok: false, error: 'AI API 키가 없습니다. [설정 → AI 연결] 에서 Gemini · OpenAI · Claude 가운데 하나의 키를 넣거나 Gemini 구독 로그인을 켜 주세요.' }
   const list = (Array.isArray(req.students) ? req.students : []).map((s) => ({ key: String(s.key), files: (s.ids ?? []).map((id) => picked.get(String(id))).filter((f): f is Picked => !!f) }))
   if (!list.length) return { ok: false, error: '읽을 학생이 없습니다.' }
   const options: BatchOptions = { ...o, seteukLength: Math.max(50, Math.min(1500, Math.round(Number(o.seteukLength) || 200))) }
 
   const ctrl = new AbortController()
   jobs.set(job, ctrl)
+  const viaSub = r.key === SUB_KEY
+  let halted = ''
+  let doneCount = 0
   let next = 0
   const worker = async (): Promise<void> => {
     while (next < list.length && !ctrl.signal.aborted) {
@@ -422,16 +456,21 @@ export async function runBatch(req: BatchRequest, send: (p: BatchProgress) => vo
       const one = new AbortController()
       const stop = (): void => one.abort()
       ctrl.signal.addEventListener('abort', stop)
-      const timer = setTimeout(stop, TIMEOUT)
+      const timer = setTimeout(stop, viaSub ? SUB_TIMEOUT : TIMEOUT)
       try {
         if (!s.files.length) throw new Error('파일을 찾지 못했습니다. 폴더를 다시 골라 주세요.')
         const result = await readStudent(r.choice, r.key, options, s.files, one.signal)
+        doneCount++
         send({ job, key: s.key, status: 'done', result })
       } catch (e) {
         const msg = ctrl.signal.aborted ? '멈췄습니다.' : one.signal.aborted ? '너무 오래 걸려 멈췄습니다.' : e instanceof Error ? e.message : String(e)
         send({ job, key: s.key, status: 'error', error: msg })
         // 키 · 크레딧 문제면 나머지도 똑같이 실패하므로 멈춘다
         if (/API 키|크레딧|모델이 없습니다|Vertex AI/.test(msg)) ctrl.abort()
+        else if (viaSub && !ctrl.signal.aborted && subHalts(msg)) {
+          halted = msg
+          ctrl.abort()
+        }
       } finally {
         clearTimeout(timer)
         ctrl.signal.removeEventListener('abort', stop)
@@ -439,9 +478,14 @@ export async function runBatch(req: BatchRequest, send: (p: BatchProgress) => vo
     }
   }
   try {
-    await Promise.all(Array.from({ length: Math.min(PARALLEL, list.length) }, worker))
+    await Promise.all(Array.from({ length: viaSub ? 1 : Math.min(PARALLEL, list.length) }, worker))
   } finally {
     jobs.delete(job)
+  }
+  if (halted) {
+    // 시작하지 못한 학생도 [실패한 학생 다시] 로 이어 할 수 있게
+    for (const s of list.slice(next)) send({ job, key: s.key, status: 'error', error: '앞에서 멈춰 아직 읽지 않았습니다.' })
+    return { ok: false, error: `${halted} 읽은 ${doneCount}명은 그대로 남겼습니다. 나머지는 해결한 뒤 [실패한 학생 다시] 로 이어 하세요.` }
   }
   return { ok: true }
 }

@@ -2,6 +2,7 @@ import Icon from './Icon'
 import { useEffect, useMemo, useState } from 'react'
 import type { BatchStudent } from '../../shared/batch'
 import { geminiApiReady as geminiReady } from '../../shared/gemini'
+import { SUB_FILE_NOTE, filesViaSub } from '../../shared/subscription'
 import { BATCH_DEFAULT_ITEMS, batchTable, lengthOk, seteukLength } from '../../shared/batch'
 import type { BatchOptions, BatchRow } from '../../shared/batch'
 import { planBatchSend, planNewActFromBatch } from '../../shared/batchSend'
@@ -334,6 +335,8 @@ export default function FolderBatch({ onSettings, onGo }: { onSettings: () => vo
   const b = useBatch()
   const [model, setModel] = useState<ModelChoice | null>(null)
   const [hasKey, setHasKey] = useState<boolean | null>(null)
+  /** 키가 없어 Gemini 구독 로그인으로 읽는가 */
+  const [bySub, setBySub] = useState(false)
   const [drag, setDrag] = useState(0)
   const [seconds, setSeconds] = useState(0)
   const [itemsText, setItemsText] = useState(b.options.items.join(', '))
@@ -341,7 +344,11 @@ export default function FolderBatch({ onSettings, onGo }: { onSettings: () => vo
 
   useEffect(() => {
     setBatchMounted(true)
-    void window.api.local.load().then((s) => setHasKey(!!(geminiReady(s) || s.openai_key?.trim() || s.claude_key?.trim())))
+    void window.api.local.load().then((s) => {
+      const api = !!(geminiReady(s) || s.openai_key?.trim() || s.claude_key?.trim())
+      setBySub(filesViaSub(s, api))
+      setHasKey(api || filesViaSub(s, api))
+    })
     return () => setBatchMounted(false)
   }, [])
 
@@ -431,7 +438,7 @@ export default function FolderBatch({ onSettings, onGo }: { onSettings: () => vo
     >
       {hasKey === false && (
         <div className="note note-warn" style={{ marginBottom: 12 }}>
-          AI API 키가 없습니다. [설정 → AI 연결] 에서 Gemini · OpenAI · Claude 가운데 하나의 키를 넣어 주세요.{' '}
+          AI API 키가 없습니다. [설정 → AI 연결] 에서 Gemini · OpenAI · Claude 가운데 하나의 키를 넣거나 Gemini 구독 로그인을 켜 주세요.{' '}
           <button className="btn btn-sm" onClick={onSettings}>
             설정으로
           </button>
@@ -594,13 +601,14 @@ export default function FolderBatch({ onSettings, onGo }: { onSettings: () => vo
             <input type="text" value={o.note} onChange={(e) => setOptions({ note: e.target.value })} disabled={b.busy} placeholder="예: 수식은 글로 풀어서 / 탐구 유형(심화 · 진로 · 주변)도 적어 주세요" />
           </div>
           {hasKey && <ModelPicker feature="batch" label="쓸 모델" onReady={setModel} onChange={setModel} />}
+          {bySub && <p className="hint">API 키가 없어 <b>Gemini 구독 로그인</b>으로 읽습니다. 한 명씩 차례로 읽어 키로 읽을 때보다 느리고, 구독 한도에 걸리면 읽은 데까지 남기고 멈춥니다. 키를 넣으면 키로 읽습니다.</p>}
         </div>
       </div>
 
       <div className="card ocr-send">
         <div className="note note-danger small" style={{ marginBottom: 10 }}>
-          <b>보내는 것:</b> 고른 학생들의 파일 <b>내용</b>(글 · PDF · 사진)을 학생마다 한 번씩 내 API 키로 고른 AI 서비스에 보냅니다. 파일 이름(학생 이름)은 보내지 않지만
-          결과물 안에 쓴 이름은 그대로 갑니다. 학교 · 교육청의 생성형 AI 지침을 먼저 확인하세요. 결과는 이 프로그램에 저장하지 않습니다.
+          <b>보내는 것:</b> 고른 학생들의 파일 <b>내용</b>(글 · PDF · 사진)을 학생마다 한 번씩 {bySub ? '내 Gemini 구독 로그인(Antigravity)으로 Google 에' : '내 API 키로 고른 AI 서비스에'} 보냅니다. 파일 이름(학생 이름)은 보내지 않지만
+          결과물 안에 쓴 이름은 그대로 갑니다. 학교 · 교육청의 생성형 AI 지침을 먼저 확인하세요. 결과는 이 프로그램에 저장하지 않습니다.{bySub && ` ${SUB_FILE_NOTE}`}
         </div>
         <label className="ocr-agree">
           <input type="checkbox" checked={b.agree} onChange={(e) => setAgree(e.target.checked)} disabled={b.busy} />위 내용을 확인했고, 이 결과물들을 AI 로 보내도 됩니다
@@ -630,7 +638,7 @@ export default function FolderBatch({ onSettings, onGo }: { onSettings: () => vo
             <i style={{ width: `${Math.round(((done + failed.length) / queued) * 100)}%` }} />
           </div>
         )}
-        {b.busy && <p className="hint">한 학생에 10~40초쯤 걸리고, 3명씩 함께 읽습니다. 다른 화면으로 가도 계속 읽습니다.</p>}
+        {b.busy && <p className="hint">{bySub ? '한 학생에 30초~1분쯤 걸리고, 한 명씩 차례로 읽습니다.' : '한 학생에 10~40초쯤 걸리고, 3명씩 함께 읽습니다.'} 다른 화면으로 가도 계속 읽습니다.</p>}
         {b.error && (
           <div className="note note-warn" style={{ marginTop: 10 }}>
             {b.error}

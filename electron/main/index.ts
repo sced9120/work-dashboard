@@ -37,7 +37,7 @@ import {
   listModels,
   type SlideDraftInput
 } from './ai'
-import { subLogin, subModels, subStatus } from './subscription'
+import { stopSubs, subLogin, subModels, subStatus, sweepSubFiles } from './subscription'
 import { isSubProvider } from '../../shared/subscription'
 import { buildGianmun } from './hwpxbuild'
 import { answerToHwpx, fillSlots, kindOf, readLayout, textToHwpx } from './hwpdoc'
@@ -1803,6 +1803,8 @@ if (!app.requestSingleInstanceLock()) {
 installCrashHandlers(() => mainWindow)
 
 app.whenReady().then(async () => {
+  // 지난번에 갑자기 꺼져 남은 사진 · PDF 임시 복사본
+  sweepSubFiles()
   Menu.setApplicationMenu(null)
 
   // 자료 폴더 (3.7.1~) — 정해 둔 폴더가 없으면 묻고, 다른 PC 가 쓰는 중이면 알린다
@@ -1876,6 +1878,8 @@ app.on('before-quit', () => {
   stopRelayWatch()
   // OCR 로 Gemini 에 올려 둔 큰 파일이 있으면 지운다 (기다리지는 않는다 — 남아도 이틀 뒤 저절로 지워진다)
   void clearOcr()
+  // 구독 프로그램을 멈추고, 보내려고 만든 사진 · PDF 임시 복사본을 지운다
+  stopSubs()
   // 바꾸던 문서가 있으면 멈추고, 몰래 켠 한글 · 오피스를 끈다
   cancelConvert()
   clearPdfEdit()

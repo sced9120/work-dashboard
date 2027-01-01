@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import BusyButton from './BusyButton'
 import { answersToTables } from '../../shared/mdtable'
 import { geminiApiReady as geminiReady } from '../../shared/gemini'
+import { SUB_FILE_NOTE, filesViaSub } from '../../shared/subscription'
 import { fmtBytes } from '../../shared/ocr'
 import type { OcrAnswer, OcrFile } from '../../shared/ocr'
 import { SETEUK_OCR_NOTE, formToSheet, matchNoteFields, matchNotes, sheetFromPaste, studentLabel } from '../../shared/seteuk'
@@ -14,7 +15,7 @@ import type { SeteukFormMeta } from '../../shared/batchSend'
 
 /**
  * 세특 작성실 — 관찰 기록 가져오기.
- * 스캔한 활동지 · 사진은 [문서 스캔 · 정리] 와 같은 길(내 Gemini · OpenAI 키)로 읽어 학생마다 한 행인 표로 받고,
+ * 스캔한 활동지 · 사진은 [문서 스캔 · 정리] 와 같은 길(내 Gemini · OpenAI 키, 없으면 Gemini 구독 로그인)로 읽어 학생마다 한 행인 표로 받고,
  * 엑셀에서 복사한 표는 AI 없이 바로 읽는다. 어느 쪽이든 명단과 맞춘 것을 먼저 보여 주고, 눌러야 관찰 기록에 넣는다.
  */
 
@@ -60,6 +61,7 @@ export default function SeteukImport({ students, actId = '', columns = [], onApp
   const [rows, setRows] = useState(0)
   const [error, setError] = useState('')
   const [hasKey, setHasKey] = useState<boolean | null>(null)
+  const [bySub, setBySub] = useState(false)
   const [sheets, setSheets] = useState<SeteukSheet[] | null>(null)
   const [paste, setPaste] = useState('')
   const [points, setPoints] = useState(false)
@@ -69,7 +71,9 @@ export default function SeteukImport({ students, actId = '', columns = [], onApp
   useEffect(() => {
     void (async () => {
       const s = await window.api.local.load()
-      setHasKey(geminiReady(s) || !!s.openai_key?.trim())
+      const api = geminiReady(s) || !!s.openai_key?.trim()
+      setBySub(filesViaSub(s, api))
+      setHasKey(api || filesViaSub(s, api))
     })()
     const off = window.api.ocr.onProgress((p) => {
       if (p.tab === TAB) setRows(p.rows)
@@ -315,13 +319,14 @@ export default function SeteukImport({ students, actId = '', columns = [], onApp
           )}
           {hasKey === false ? (
             <p className="note note-warn small">
-              스캔 · 사진은 Gemini 나 OpenAI 키가 있어야 읽습니다(K-EXAONE 은 글만 읽습니다). [설정 → AI 연결] 에서 키를 넣어 주세요.
+              스캔 · 사진은 Gemini 나 OpenAI 키, 또는 Gemini 구독 로그인이 있어야 읽습니다(K-EXAONE 은 글만 읽습니다). [설정 → AI 연결] 에서 연결해 주세요.
             </p>
           ) : (
             <>
               <div className="note note-danger small">
-                <b>보내는 것:</b> 고른 파일 <b>원본 그대로</b>(학생 이름 · 학번 · 글씨 모두)를 내 Gemini(없으면 OpenAI) 키로 보냅니다. 사진 속
-                글자라 미리 가릴 수 없습니다. 학교 · 교육청의 생성형 AI 지침을 먼저 확인하고, 학생 자료는 결제를 켠 키를 쓰세요.
+                <b>보내는 것:</b> 고른 파일 <b>원본 그대로</b>(학생 이름 · 학번 · 글씨 모두)를 내 {bySub ? 'Gemini 구독 로그인(Antigravity)으' : 'Gemini(없으면 OpenAI) 키'}로 보냅니다. 사진 속
+                글자라 미리 가릴 수 없습니다. 학교 · 교육청의 생성형 AI 지침을 먼저 확인하{bySub ? '세요. ' : '고, 학생 자료는 결제를 켠 키를 쓰세요. '}
+                {bySub && `${SUB_FILE_NOTE} `}
                 초안을 받을 때와 달리 이름이 그대로 갑니다.
               </div>
               <label className="stk-agree small">
