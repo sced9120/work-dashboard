@@ -71,6 +71,7 @@ export interface PhoneRouted {
 }
 import type { CatalogResult } from '../../shared/catalog'
 import type { CounselMeta, CounselPlan, CounselRecord, PlanInput as CounselPlanInput, RecordInput as CounselRecordInput } from '../../shared/counsel'
+import type { VeilPeek, VeilWords } from '../../shared/privacy'
 import type { ChatAttachment, ChatDelta, ChatMeta, ChatPreset, ChatRecord, ChatStreamReply, ChatStreamRequest } from '../../shared/chat'
 import type { StepEvent } from '../../shared/steps'
 import type { OcrAnswer, OcrFile, OcrProgress, OcrRequest } from '../../shared/ocr'
@@ -395,7 +396,11 @@ const api = {
       ipcRenderer.invoke('privacy:aliases', entries),
     mask: (text: string, pairs: AliasPair[]): Promise<string> =>
       ipcRenderer.invoke('privacy:mask', text, pairs),
-    scrub: (text: string): Promise<ScrubResult> => ipcRenderer.invoke('privacy:scrub', text)
+    scrub: (text: string): Promise<ScrubResult> => ipcRenderer.invoke('privacy:scrub', text),
+    /** 보내기 전 확인 — 무엇이 어떤 가명으로 나가는지 */
+    peek: (texts: string[], chatId?: string): Promise<VeilPeek> => ipcRenderer.invoke('privacy:peek', texts, chatId),
+    words: (): Promise<VeilWords> => ipcRenderer.invoke('privacy:words'),
+    setWords: (w: VeilWords): Promise<VeilWords> => ipcRenderer.invoke('privacy:setWords', w)
   },
   docdraft: {
     generate: (
@@ -481,6 +486,8 @@ const api = {
       kind: DocKind
       jobTitle: string
       model?: ModelChoice
+      /** false 면 이름 · 연락처를 가리지 않는다 */
+      hide?: boolean
     }): Promise<AnalyzeResult> => ipcRenderer.invoke('ai:analyze', args),
     answer: (args: {
       jobTitle: string
@@ -742,7 +749,8 @@ const api = {
     draft: (args: {
       input: { topic: string; audience: string; count: number; minutes: number; material: string; notes: boolean }
       model?: ModelChoice
-    }): Promise<{ ok: boolean; deck?: Deck; error?: string }> => ipcRenderer.invoke('slides:draft', args),
+      hide?: boolean
+    }): Promise<{ ok: boolean; deck?: Deck; error?: string; hidden?: string }> => ipcRenderer.invoke('slides:draft', args),
     save: (args: { deck: Deck; design: DesignSource }): Promise<ActionResult & { notes: string[] }> =>
       ipcRenderer.invoke('slides:save', args)
   },

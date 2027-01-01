@@ -140,6 +140,10 @@ const SURNAMES = new Set(
 
 /** 사람 이름처럼 생겼지만 이름이 아닌 말 */
 const NOT_NAMES = new Set([
+  // 사람 정보의 칸 이름 (3.9.15~) — '보호자 연락처' 의 '연락처' 는 연 씨가 아니다
+  ...'연락 연락처 연락망 주소 주소지 전화 전화번 성명 성별 이메일 계좌 계좌번 인적 현주소 주민 소속 직위 직책 나이 연령 국적 반번호'.split(' '),
+  // '인원 학생', '신청서 학생' 처럼 학생 · 교사 앞에 오는 말
+  ...'인원 도장 민원 안내문 이동 임명 여부 신청서 설문 전입 전출 정보 상태 주장 반응 사진 하교 등교 강사 한명 전원 공지 원서 우대 선발 배정 배치 장학금 수상 이력 경력 남학생 고충 제보 문의 표창 석식 변경 명의 유무 정원 경비 방과후 위치 요구 번호 전화번호 생년월일 계좌번호 동의서'.split(' '),
   // 성으로 시작해 이름처럼 보이는 흔한 낱말
   '방지',
   '정리',
@@ -307,7 +311,10 @@ const NOT_NAMES = new Set([
   '목격',
   '최후',
   '경위',
-  '조사서'
+  '조사서',
+  '현황',
+  '추천',
+  '방문'
 ])
 
 /** 이름이라면 이렇게 끝나지 않는다. 부서·기구 이름을 걸러 낸다. */
@@ -355,7 +362,7 @@ const VERB_FORMS = [
 ]
 
 /** 이음말로만 쓰이는 낱말 — 성으로 시작해 이름처럼 보인다('함께', '위한', '인해') */
-const LINK_WORDS = new Set(['함께', '위한', '위해', '위하여', '인한', '인해', '인하여', '대한', '대해', '관한', '관해', '의한', '의해', '통한', '통해', '하지만', '하므로', '그러므로', '따라서', '그리고', '그러나', '그래서', '또한', '모두', '모든'])
+const LINK_WORDS = new Set(['하시고', '하시어', '하시면', '함께', '위한', '위해', '위하여', '인한', '인해', '인하여', '대한', '대해', '관한', '관해', '의한', '의해', '통한', '통해', '하지만', '하므로', '그러므로', '따라서', '그리고', '그러나', '그래서', '또한', '모두', '모든'])
 
 /** 사람 이름에는 쓰이지 않는 글자 — 때매김 씨끝('했', '됐', '겠', '였')이나 '-므로' · '-습니다' 의 한 토막 */
 const NEVER_IN_NAME = /[했됐겠였므습셨렸]/
@@ -543,7 +550,10 @@ export function scrubPersonal(text: string): ScrubResult {
   return { text: out, hits }
 }
 
-/** 이름 목록에 역할별 가명을 붙인다. 같은 역할끼리 A, B, C… */
+/** 1 → A, 26 → Z, 27 → AA … (예전에는 27명째부터 글자가 깨졌다) */
+const letters = (n: number): string => (n > 26 ? letters(Math.floor((n - 1) / 26)) : '') + String.fromCharCode(65 + ((n - 1) % 26))
+
+/** 이름 목록에 역할별 가명을 붙인다. 같은 역할끼리 A, B, C… Z, AA … */
 export function buildAliases(entries: { name: string; role: string }[]): AliasPair[] {
   const seq = new Map<string, number>()
   const out: AliasPair[] = []
@@ -556,7 +566,7 @@ export function buildAliases(entries: { name: string; role: string }[]): AliasPa
     const role = e.role.trim() || '관계자'
     const n = (seq.get(role) ?? 0) + 1
     seq.set(role, n)
-    out.push({ real: name, alias: `${role}${String.fromCharCode(64 + n)}` })
+    out.push({ real: name, alias: `${role}${letters(n)}` })
   }
   return out
 }
@@ -597,13 +607,9 @@ export function maskText(text: string, pairs: AliasPair[]): string {
 
 /** 가명 → 실명. 화면에 보여 줄 때만 되돌린다. */
 export function unmaskText(text: string, pairs: AliasPair[]): string {
-  let out = text
-  const ordered = [...pairs].sort((a, b) => b.alias.length - a.alias.length)
-  for (const p of ordered) {
-    if (!p.alias) continue
-    out = out.replace(new RegExp(escapeRe(p.alias), 'g'), p.real)
-  }
-  return out
+  const back = new Map<string, string>()
+  for (const p of pairs) if (p.alias && !back.has(p.alias)) back.set(p.alias, p.real)
+  return restore(text, back)
 }
 
 /**
@@ -641,3 +647,544 @@ export function maskStrict(text: string, pairs: AliasPair[], forced?: Set<string
   if (forced) r.forced.forEach((n) => forced.add(n))
   return r.text
 }
+
+/* ---------- 공통 가명처리 (3.9.15~) ---------- */
+
+/**
+ * 모든 글 경로가 함께 쓰는 되돌릴 수 있는 가명처리.
+ *
+ *  - 찾는 차례: 앱의 명단(roster) · 사용자가 더한 말(more) → 번호 · 주소 규칙 → 이름 규칙 → 보조 탐지(addFound)
+ *  - 같은 값은 늘 같은 가명('학생1', '연락처1'). 대응표는 이 객체 안(메모리)에만 있다
+ *  - 글에 본디 '학생1' 이 있으면 그 번호는 쓰지 않는다. 이미 쓴 번호면 그 말도 다른 가명으로 바꿔 되돌릴 때 섞이지 않게 한다
+ *  - 주민등록번호는 지운다(되돌리지 않는다)
+ */
+
+export type VeilKind = '이름' | '학번' | '연락처' | '이메일' | '주소' | '계좌' | '생일' | '더한 말' | '그대로'
+
+export interface VeilEntry extends AliasPair {
+  kind: VeilKind
+  /** 명단 · 더한 말 · 미리 정한 가명 — 낱말 속에 들어 있어도 가린다 */
+  force: boolean
+  /** 성을 뺀 이름('지우') — 사람을 부르는 말이 뒤에 올 때만 */
+  given?: 'strong' | 'weak'
+}
+
+export interface VeilOptions {
+  /** 앱의 명단 — 이름과 가명의 머리말 */
+  roster?: { name: string; role: string }[]
+  /** 더 가릴 말 */
+  more?: string[]
+  /** 가리지 않을 말 */
+  keep?: string[]
+  /** 미리 정한 가명 (문서 만들기의 '학생A' · 메신저의 '학생7') */
+  base?: AliasPair[]
+  /** 이름을 규칙으로 찾을지 (기본 찾는다). 끄면 명단 · 더한 말 · 번호만 */
+  names?: boolean
+  /** 낱말 속에 든 명단 이름까지 바꿀지 (기본 바꾼다). 끄면 남은 이름은 leaks 로 알린다 */
+  force?: boolean
+}
+
+const RRN = /(?<!\d)\d{6}\s*[-–—]\s*[1-8]\d{6}(?!\d)/g
+const RRN_GONE = '(주민등록번호 삭제)'
+
+/** 이름으로 흔한 두 글자 — 표지가 없어도 '성 + 이것' 이면 이름으로 본다 */
+const GIVEN_NAMES = new Set(
+  (
+    '민준 서준 예준 도윤 시우 주원 하준 지호 지후 준서 준우 현우 도현 지훈 건우 우진 선우 서진 민재 현준 연우 유준 정우 승우 승현 시윤 준혁 은우 지환 승민 지우 유찬 윤우 민성 준영 시후 진우 지원 수현 재윤 시현 동현 수호 태윤 민규 재원 한결 민우 재민 은찬 윤호 시원 민찬 지안 시온 성민 준호 승준 성현 이안 현서 재현 하율 지한 우빈 태민 지성 예성 민호 태현 지율 민혁 서우 성준 은호 규민 정민 준수 지민 윤재 도훈 민기 태훈 재훈 동혁 상현 영호 영수 영철 정훈 성훈 상훈 종수 태호 기현 병철 동욱 재욱 경수 현수 성호 진호 창민 광수 영민 상우 상민 용준 종현 기훈 대현 ' +
+    '서연 서윤 민서 서현 하은 하윤 윤서 지유 채원 지윤 은서 수아 다은 예은 수빈 소율 예린 지아 소윤 예원 지현 채은 유진 시은 채윤 윤아 유나 가은 서영 민지 예진 수민 수연 연서 예나 예서 주아 하린 나은 시아 아린 다인 연우 서아 아윤 다연 하연 서은 유빈 수진 지수 은지 혜원 혜진 은영 은주 미경 미영 미숙 영희 영숙 정희 경희 명희 순희 정숙 은정 은경 현주 현정 현숙 민정 민경 민영 윤정 윤경 선영 선미 선희 지영 지혜 지은 지선 지연 소영 소연 소희 수정 수경 희정 희진 혜영 혜정 혜경 보라 보람 아름 다영 다혜 가영 가연 나영 나연 나래 유정 유미 주희 주연 주영 경미 경아 정아 정은 정연 정현 정인 세영 세진 세라 재은 재희 승희 승연 승아 태희 효진 효정 효주 진희 진아 진주 인영 인혜 미진 미선 미정 미란 영미 영주 영란 은혜 은희 성희 성은 상희 상미 채연 채린 태연 아영 아현 도연 도희 규리 가람 하늘 한별 슬기 은비 예지 예슬 윤지 윤희 소정 소현 해인 해진 라희 리나 유리 연주 연희 세은 세희 시연 시영 하영 하진 하나 태양 지형 준형 진영 진욱 진혁 민석 민수 민철 철수 길동 기영 기철 동민 동훈 동건 동우 정호 정수 정식 종민 종훈 창훈 창현 용수 용호 원준 원석 원영 인호 인수 재석 재영 재호 재우 태영 태준 태우 한솔 형준 형석 호준 호진 홍기 희수 희재 찬우 찬호 찬영 승호 승훈 승환 시헌 시훈 윤성 윤석 은성 은준 이준 이현 도영 도경 도훈 대호 대성 대훈 덕수 만수 명수 명호 문수 병수 병호 봉수 상철 상호 상진 석진 석현 성수 성진 성우 세훈 세현 수영 순자 영자 정자 미자 춘자 옥순 말순 광호 광현 국현 권우 근우 근영 남희'
+  ).split(' ')
+)
+
+/** 이름 꼴이지만 글에 흔한 말 — 성을 뺀 이름으로는 아주 뚜렷할 때만 본다 */
+const WORDY_GIVEN = new Set(
+  '수정 지원 유지 정보 시기 사실 예정 진행 하나 현재 주의 기대 은혜 지혜 보람 사랑 미래 가을 나라 우리 소리 정원 주연 민주 자유 인성 예지 성실 선정 조정 수상 이상 지수 유정 진주 경주 상호 기간 지우 하늘 주원 지도 정리 고민 이유 정도 대상 연수 공지 주제 시원 아름 한결 보라 연주 주관 진로 안전 태양 나래 유리 이안 지안 시각 사이 가나 아영 이현 장수 경기 전수 가영 재원 민원 세라 수영 도영 원영'.split(
+    ' '
+  )
+)
+
+/** 이름 자리에 쓰이는 글자 — '성 + 두 글자' 를 이름 꼴로 볼지 */
+const NAME_SYL = new Set(
+  '가강건경계고관광교구국권규근기길나남노누다단담대덕도동두라란람래련령로록루류륜률름리린림마만맑명모무문미민바반별병보복본봉빈빛사산상서석선설섭성세소솔송수숙순슬승시식신아안애양언여연열영예오옥온완용우욱운웅원월유윤율은을음의이익인일임자재전정제조종주준중지진차찬창채천철초춘충치태택평표필하학한해향헌혁현형혜호홍화환효후훈휘흠희흥늘솜결별봄샘'.split(
+    ''
+  )
+)
+
+/** 이름 뒤에 오면 사람이 거의 틀림없는 말 */
+const PERSON_TAIL = '(?=에게|한테|께서|이랑(?![가-힣])|님(?![가-힣])|[ \\t]*(?:엄마|아빠|어머니|아버지|할머니|할아버지|어머님|아버님|학부모|보호자|쌤|샘(?![가-힣])))'
+const JOSA_END = '(?=(?:은|는|이|가|을|를|과|와|의|도|만|랑)?(?:[^가-힣]|$))'
+
+const surnameOf = (n: string): number => (DOUBLE_SURNAMES.some((s) => n.startsWith(s)) ? 2 : SURNAMES.has(n[0]) ? 1 : 0)
+
+/** 이름 자리에 올 수 있는 세 글자(두 글자 성이면 네 글자)인가 */
+function nameShaped(n: string): boolean {
+  const k = surnameOf(n)
+  const given = n.slice(k)
+  return k > 0 && given.length === 2 && [...given].every((c) => NAME_SYL.has(c)) && !NOT_NAMES.has(n) && !NOT_NAMES.has(n.slice(0, 2)) && !NOT_NAMES.has(n.slice(1)) && !NOT_NAME_TAIL.test(n) && !ROLE_TAIL.test(n) && !looksLikeVerb(n)
+}
+
+/** 칸 이름 — 아래 · 옆 칸이 사람 이름 */
+const NAME_HEAD = /^(?:성명|이름|학생명|학생이름|학생성명|보호자명|보호자성명|담당자|담당교사|교사명|지도교사|예금주|신청인|강사명|성함)$/
+const ID_HEAD = /^(?:학번|학생번호)$/
+const PHONE_LIKE = /^[\d\s().+-]{8,}$/
+
+/** 표에서 '성명' · '학번' 칸 아래에 적힌 값 (탭 · | · 쉼표, 또는 칸 이름만 늘어놓은 줄) */
+function tableCells(text: string): { names: string[]; ids: string[] } {
+  const names: string[] = []
+  const ids: string[] = []
+  const cellsOf = (line: string, sep: string): string[] => {
+    const t = sep === '|' ? line.trim().replace(/^\||\|$/g, '') : line
+    return t.split(sep === ' ' ? /\s+/ : sep).map((c) => c.replace(/\*\*/g, '').trim())
+  }
+  let sep = ''
+  let nameAt: number[] = []
+  let idAt: number[] = []
+  let width = 0
+  for (const line of text.split('\n')) {
+    if (!line.trim()) {
+      sep = ''
+      continue
+    }
+    const s = line.includes('\t') ? '\t' : line.includes('|') ? '|' : line.includes(',') ? ',' : ' '
+    const head = cellsOf(line, s).map((c) => c.replace(/\s/g, ''))
+    const n = head.flatMap((c, i) => (NAME_HEAD.test(c) ? [i] : []))
+    const d = head.flatMap((c, i) => (ID_HEAD.test(c) ? [i] : []))
+    // 칸 이름이 둘 이상 늘어선 줄만 머리줄로 본다 ("성명 홍길동" 한 줄은 아니다)
+    if ((n.length || d.length) && head.length >= 2 && head.every((c) => c.length <= 8 && !/\d{3}/.test(c)) && (s !== ' ' || n.length + d.length >= 2)) {
+      sep = s
+      nameAt = n
+      idAt = d
+      width = head.length
+      continue
+    }
+    if (!sep || (sep !== ' ' && s !== sep)) {
+      sep = ''
+      continue
+    }
+    const row = cellsOf(line, sep)
+    if (sep !== ' ' && row.length < Math.min(width, 2)) continue
+    for (const i of nameAt) {
+      const v = row[i] ?? ''
+      if (/^[가-힣]{2,10}$/.test(v) || /^[A-Z][a-zA-Z'’-]+(?: [A-Z][a-zA-Z'’-]+){0,3}$/.test(v)) names.push(v)
+    }
+    for (const i of idAt) if (/^\d{4,10}$/.test(row[i] ?? '')) ids.push(row[i])
+  }
+  return { names, ids }
+}
+
+/** 시간표의 교사 칸처럼 이름이 아닌 말도 섞이는 곳에서 이름 꼴인 것만 고른다 */
+export const isNameLike = (n: string): boolean => /^[가-힣]{2,4}$/.test(n) && surnameOf(n) > 0 && !notName(n) && !/^(?:강사|미정|공강|시간강사|원어민|전담|전체|기간제|순회|보결|지원)$/.test(n)
+
+const notName = (n: string): boolean => NOT_NAMES.has(n) || NOT_NAME_TAIL.test(n) || ROLE_TAIL.test(n) || looksLikeVerb(n) || /[○*]/.test(n)
+
+/** findNameCandidates 가 놓치는 꼴 — 표지 없는 이름, 표의 이름 칸, 외국 이름, 말머리 */
+export function findMoreNames(text: string): string[] {
+  const out = new Set<string>()
+  const full = `(?:(?:${DOUBLE_SURNAMES.join('|')})[가-힣]{2}|[가-힣]{3})`
+  // 흔한 이름이 조사 · 문장 부호 앞에 홀로
+  for (const m of text.matchAll(new RegExp(`(?<![가-힣])(${full})${JOSA_END}`, 'g'))) {
+    const k = surnameOf(m[1])
+    if (k && GIVEN_NAMES.has(m[1].slice(k)) && !NOT_NAMES.has(m[1]) && !NOT_NAMES.has(m[1].slice(0, 2))) out.add(m[1])
+  }
+  // '도경민에게', '차윤서 아버지'
+  for (const m of text.matchAll(new RegExp(`(?<![가-힣])(${full})${PERSON_TAIL}`, 'g'))) if (nameShaped(m[1])) out.add(m[1])
+  // 줄 머리의 '이름:' · 줄 끝의 '이름 드림'
+  for (const m of text.matchAll(new RegExp(`^[ \\t\\-·•*]*(${full})[ \\t]*[:：]`, 'gm'))) if (nameShaped(m[1])) out.add(m[1])
+  for (const m of text.matchAll(new RegExp(`(?<![가-힣])(${full})[ \\t]+(?:드림|올림|배상)(?![가-힣])`, 'g'))) if (nameShaped(m[1])) out.add(m[1])
+  // 이름을 적는 칸 — 우리 성이 아니어도(외국 이름), 세 글자가 넘어도
+  for (const m of text.matchAll(/(?:성\s?명|이\s?름|학생명|성함|예금주|보호자)[ \t]*[:：][ \t]*([가-힣]{2,10}|[A-Z][a-zA-Z'’-]+(?: [A-Z][a-zA-Z'’-]+){0,3})(?=[ \t]*(?:$|[,，、·/|()\t]|\d{2,4}-?\d))/gm)) if (!notName(m[1])) out.add(m[1])
+  // '홍 길 동' 처럼 띄워 적은 칸
+  for (const m of text.matchAll(/(?:성\s?명|이\s?름|학생명|성함)[ \t]*[:：]?[ \t]*([가-힣] [가-힣] [가-힣])(?![가-힣])/g)) if (surnameOf(m[1].replace(/ /g, ''))) out.add(m[1])
+  // 로마자 이름 + 학생
+  for (const m of text.matchAll(/(?<![A-Za-z])([A-Z][a-z'’-]+(?: [A-Z][a-z'’-]+){1,3})(?=\s*(?:학생|님|군|양)(?![가-힣]{2}))/g)) out.add(m[1])
+  for (const n of tableCells(text).names) if (!notName(n)) out.add(n)
+  return [...out]
+}
+
+/** 되돌릴 수 있는 번호 · 주소 — label 은 가명의 머리말 */
+const VALUE_RULES: { kind: VeilKind; role: string; re: RegExp; group?: number }[] = [
+  { kind: '이메일', role: '이메일', re: /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g },
+  { kind: '계좌', role: '계좌', re: /(?:계좌(?:\s*번호)?|입금처?|[가-힣]{0,4}은행|농협|수협|신협|새마을금고|우체국|카카오뱅크|토스뱅크|케이뱅크)[ \t]*[:：]?[ \t]*(?:[가-힣]{2,6}(?:은행|뱅크|협|금고|국)?[ \t]*)?(\d{2,6}(?:[- ]\d{2,7}){1,3}|\d{10,14})(?![\d-])/g, group: 1 },
+  { kind: '연락처', role: '연락처', re: /(?<![\d-])(?:\+82[-.\s]?1[016-9]|01[016-9])[-.\s)]?\s?\d{3,4}[-.\s]?\d{4}(?![\d-])/g },
+  { kind: '연락처', role: '연락처', re: /(?<![\d-])\(?0(?:2|[3-7]\d)\)?[-.\s]\s?\d{3,4}[-.\s]\d{4}(?![\d-])/g },
+  { kind: '생일', role: '생일', re: /(?:생년월일|생일)[ \t]*[:：]?[ \t]*(?:은|이)?[ \t]*((?:19|20)?\d{2}[ \t]*[.\-/년][ \t]*\d{1,2}[ \t]*[.\-/월][ \t]*\d{1,2}(?:[ \t]*일|\.)?)/g, group: 1 },
+  { kind: '생일', role: '생일', re: /(?<!\d)((?:19|20)?\d{2}[ \t]*[.년][ \t]*\d{1,2}[ \t]*[.월][ \t]*\d{1,2}(?:[ \t]*일|\.)?)(?=[ \t]*생(?![가-힣]))/g, group: 1 },
+  { kind: '주소', role: '주소', re: /(?:주소|거주지|사는 곳)(?:지)?[ \t]*(?:[:：]|는|은)?[ \t]*((?:[가-힣]+(?:특별시|광역시|특별자치시|특별자치도|도|시)[ \t]+)?[가-힣]+(?:시|군|구)[ \t]+[가-힣0-9][가-힣0-9 \t,()·-]{2,60}?\d+(?:-\d+)?(?:[ \t,]*(?:[가-힣0-9]+동|[가-힣0-9]+층|\d+호|\([가-힣0-9, ]+\)))*)/g, group: 1 },
+  { kind: '주소', role: '주소', re: /(?:[가-힣]+(?:시|도)[ \t]+)?(?:[가-힣]+(?:시|군|구)[ \t]+)?(?:[가-힣0-9]+(?:읍|면|동|로|길)[ \t]*(?:\d+(?:-\d+)?(?:번길)?[ \t]*(?:\d+(?:-\d+)?)?[ \t,]*)?)?(?:[가-힣]{2,12}(?:아파트|빌라|맨션|오피스텔)[ \t,]*)?(?:\d+|[가-힣])동[ \t]*\d+호/g },
+  { kind: '학번', role: '학번', re: /학번[ \t]*[:：]?[ \t]*(\d{4,10})(?!\d)/g, group: 1 },
+  { kind: '학번', role: '학번', re: /(?:\d[ \t]*학년[ \t]*)?(\d{1,2}[ \t]*반[ \t]*\d{1,2}[ \t]*번)(?![가-힣]*길)/g, group: 1 }
+]
+/** 공개된 기관 번호 — 이 말 바로 뒤의 일반 전화는 그대로 둔다 */
+const PUBLIC_PHONE = /(?:대표\s?(?:전화|번호)?|교무실|행정실|교장실|보건실|도서관|교환|팩스|전송|FAX|Fax|fax|고객센터|콜센터|민원실|교육청|교육지원청|(?:정책|교육|지원|생활|안전|행정|총무|재정|시설|인사|복지|문화|체육)[가-힣]*[과팀])[^\n\d]{0,12}$/
+
+const digits = (s: string): string => s.replace(/\D/g, '').replace(/^82/, '0')
+
+interface Role {
+  stem: string
+  num: string
+}
+/** '학생12' → 학생 + 12, '보호자B' → 보호자 + B */
+function splitAlias(alias: string): Role | null {
+  const m = /^(.*?[^\dA-Z])(\d+|[A-Z]{1,2})$/.exec(alias)
+  return m ? { stem: m[1], num: m[2] } : null
+}
+
+/** 숫자 뒤에 오면 사람이 아니라 수를 센 것 ('학생 3명') */
+const COUNT_TIGHT = /^(?:명|학년|반(?![가-힣]{2})|개월|차시|주차|%)/
+const COUNT_LOOSE = /^[ \t]?(?:명|인(?![가-힣])|학년|반|번|차|월|일|주|개|건|회|위|팀|조|곳|급|부(?![가-힣])|장|쪽|페이지|호|%|~|-\d|,\d|\.\d|:\d|단계|가지|종|점|분|시|년|세|살|원|대)/
+
+/** 조사 짝 — [받침 있을 때, 없을 때] */
+const JOSA: [string, string][] = [
+  ['이라고', '라고'],
+  ['이라는', '라는'],
+  ['이에요', '예요'],
+  ['으로', '로'],
+  ['이랑', '랑'],
+  ['은', '는'],
+  ['이', '가'],
+  ['을', '를'],
+  ['과', '와']
+]
+const JOSA_RE = /^(\*{0,2}|['"’”)」』]?)(이라고|라고|이라는|라는|이에요|예요|으로|로|이랑|랑|은|는|이|가|을|를|과|와)(?=$|[^가-힣]|(?:부터|서|써|의|는|도|만)(?![가-힣]))/
+
+/** 끝소리 — 0 없음 · 1 있음 · 2 ㄹ. 한글 · 숫자로 끝나지 않으면 null(조사를 그대로 둔다) */
+function endSound(s: string): 0 | 1 | 2 | null {
+  const c = s[s.length - 1] ?? ''
+  if (/\d/.test(c)) return ([1, 2, 0, 1, 0, 0, 1, 2, 2, 0] as const)[Number(c)]
+  const n = c.charCodeAt(0) - 0xac00
+  if (n < 0 || n > 11171) return null
+  const t = n % 28
+  return t === 0 ? 0 : t === 8 ? 2 : 1
+}
+
+function fixJosa(josa: string, real: string): string {
+  const end = endSound(real)
+  const pair = JOSA.find((p) => p[0] === josa || p[1] === josa)
+  if (end === null || !pair) return josa
+  if (pair[0] === '으로') return end === 1 ? '으로' : '로'
+  return end ? pair[0] : pair[1]
+}
+
+/** 가명 → 원래 값. 띄어 쓴 가명('학생 1') · 굵게 한 가명 · 조사까지 맞춘다 */
+function restore(text: string, back: Map<string, string>): string {
+  if (!back.size || !text) return text
+  const plain: string[] = []
+  const stems = new Set<string>()
+  for (const a of back.keys()) {
+    const r = splitAlias(a)
+    if (r) stems.add(r.stem)
+    else plain.push(a)
+  }
+  const byLen = (a: string, b: string): number => b.length - a.length
+  const stemRe = [...stems].sort(byLen).map(escapeRe).join('|')
+  const parts = [...plain.sort(byLen).map(escapeRe), ...(stemRe ? [`(${stemRe})([ \\t]?\\*{0,2}[ \\t]?|[-_])([0-9０-９]+|[A-Z]{1,2}(?![A-Za-z]))`] : [])]
+  const re = new RegExp(parts.join('|'), 'g')
+  let out = ''
+  let at = 0
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    let real: string | undefined
+    let end = m.index + m[0].length
+    if (!m[1]) real = back.get(m[0])
+    else {
+      const num = m[3].replace(/[０-９]/g, (c) => String(c.charCodeAt(0) - 0xff10))
+      const after = text.slice(end, end + 8)
+      const loose = m[2] !== ''
+      const counted = /\d/.test(num) && (loose ? COUNT_LOOSE.test(after) : COUNT_TIGHT.test(after))
+      if (!counted && !(loose && /[가-힣]/.test(text[m.index - 1] ?? ''))) real = back.get(m[1] + num)
+      // '학생**1**' 의 닫는 표시
+      if (real !== undefined && m[2].includes('**') && text.startsWith('**', end)) end += 2
+    }
+    if (real === undefined) continue
+    out += text.slice(at, m.index) + real
+    at = end
+    const j = JOSA_RE.exec(text.slice(end, end + 10))
+    if (j) {
+      out += j[1] + fixJosa(j[2], real)
+      at = end + j[0].length
+    }
+    re.lastIndex = at
+  }
+  return out + text.slice(at)
+}
+
+export class Veil {
+  private entries: VeilEntry[] = []
+  private byReal = new Map<string, VeilEntry>()
+  private back = new Map<string, string>()
+  private seq = new Map<string, number>()
+  private taken = new Set<string>()
+  private keep: Set<string>
+  private roster: Map<string, string>
+  private rosterRe: RegExp | null = null
+  private re: RegExp | null = null
+  private opt: VeilOptions
+  /** 낱말 속에 들어 있어 억지로 가린 말 */
+  readonly forced = new Set<string>()
+  /** 가린 뒤에도 남은 명단 이름 — 비어 있지 않으면 보내지 않는다 */
+  readonly leaks = new Set<string>()
+  /** 가린 곳의 수 (값마다) */
+  readonly hits = new Map<string, number>()
+
+  constructor(opt: VeilOptions = {}) {
+    this.opt = opt
+    this.keep = new Set((opt.keep ?? []).map((k) => k.trim()).filter(Boolean))
+    this.roster = new Map()
+    for (const r of opt.roster ?? []) {
+      const n = r.name.trim()
+      if (n.length >= 2 && !this.keep.has(n) && !this.roster.has(n)) this.roster.set(n, r.role)
+    }
+    this.setRoster()
+    for (const p of opt.base ?? []) this.put(p.real.trim(), p.alias, '이름', true)
+    this.addMore(opt.more ?? [])
+  }
+
+  private setRoster(): void {
+    const names = [...this.roster.keys()].sort((a, b) => b.length - a.length)
+    this.rosterRe = names.length ? new RegExp(names.map(escapeRe).join('|'), 'g') : null
+  }
+
+  /** 명단 · 더 가릴 말 · 가리지 않을 말이 바뀌었을 때 — 이미 붙인 가명은 그대로 둔다 */
+  update(opt: Pick<VeilOptions, 'roster' | 'more' | 'keep'>): void {
+    this.keep = new Set((opt.keep ?? []).map((k) => k.trim()).filter(Boolean))
+    for (const r of opt.roster ?? []) {
+      const n = r.name.trim()
+      if (n.length >= 2 && !this.roster.has(n)) this.roster.set(n, r.role)
+    }
+    for (const k of this.keep) this.roster.delete(k)
+    this.entries = this.entries.filter((e) => !this.keep.has(e.real) || e.kind === '그대로')
+    this.byReal = new Map(this.entries.map((e) => [e.real, e]))
+    this.re = null
+    this.setRoster()
+    this.addMore(opt.more ?? [])
+  }
+
+  private addMore(words: string[]): void {
+    for (const raw of words) {
+      const w = raw.trim()
+      if (w.length < 2 || /["\\\n]/.test(w) || this.keep.has(w)) continue
+      const old = this.byReal.get(w)
+      if (old) {
+        old.force = true
+        continue
+      }
+      const name = /^[가-힣]{2,4}$/.test(w) && surnameOf(w) > 0
+      this.put(w, this.next(name ? '사람' : '가린말'), name ? '이름' : '더한 말', true)
+    }
+  }
+
+  private put(real: string, alias: string, kind: VeilKind, force: boolean, given?: 'strong' | 'weak'): void {
+    if (!real || !alias || this.byReal.has(real)) return
+    const e: VeilEntry = { real, alias, kind, force, ...(given ? { given } : {}) }
+    this.entries.push(e)
+    this.byReal.set(real, e)
+    this.taken.add(alias)
+    if (!this.back.has(alias)) this.back.set(alias, real)
+    this.re = null
+  }
+
+  /** 아직 아무도 쓰지 않은 다음 번호 */
+  private next(stem: string): string {
+    let n = this.seq.get(stem) ?? 0
+    do n++
+    while (this.taken.has(stem + n))
+    this.seq.set(stem, n)
+    return stem + n
+  }
+
+  /** 글에 본디 있는 '학생1' — 아직 안 쓴 번호면 비워 두고, 이미 쓴 번호면 그 말도 가명으로 바꾼다 */
+  reserve(text: string): void {
+    const stems = new Set(['학생', '사람', '선생님', '학번', '연락처', '이메일', '주소', '계좌', '생일', '가린말'])
+    for (const a of this.taken) {
+      const r = splitAlias(a)
+      if (r) stems.add(r.stem)
+    }
+    const re = new RegExp(`(${[...stems].sort((a, b) => b.length - a.length).map(escapeRe).join('|')})([ \\t]?)(\\d+|[A-Z]{1,2}(?![A-Za-z]))`, 'g')
+    for (const m of text.matchAll(re)) {
+      const after = text.slice(m.index + m[0].length, m.index + m[0].length + 8)
+      if (/\d/.test(m[3]) && (m[2] ? COUNT_LOOSE : COUNT_TIGHT).test(after)) continue
+      const alias = m[1] + m[3]
+      if (this.back.has(alias)) {
+        if (!this.byReal.has(m[0])) this.put(m[0], this.next(m[1]), '그대로', true)
+      }
+      else this.taken.add(alias)
+    }
+  }
+
+  private skip(v: string): boolean {
+    if (this.keep.has(v)) return true
+    // '한빛중학교' 를 두면 '한빛중' 같은 토막도 이름이 아니다
+    for (const k of this.keep) if (k.length > v.length && k.startsWith(v)) return true
+    return false
+  }
+
+  /** 이름 하나를 가명에 올린다 */
+  private addName(name: string): void {
+    if (this.byReal.has(name) || this.skip(name) || /["\\\n]/.test(name)) return
+    const bare = name.replace(/ /g, '')
+    const same = bare !== name ? this.byReal.get(bare) : undefined
+    const role = this.roster.get(name) ?? this.roster.get(bare)
+    this.put(name, same?.alias ?? this.next(role ?? '사람'), '이름', !!role)
+    // 성을 빼고 부른 이름 — 이름 끝이 같은 사람이 둘이면 누구인지 모르니 두지 않는다
+    if (!/^[가-힣]{3,4}$/.test(bare) || !surnameOf(bare)) return
+    const given = bare.slice(surnameOf(bare))
+    if (given.length !== 2 || this.skip(given)) return
+    const twins = new Set([...this.roster.keys(), ...this.entries.filter((e) => e.kind === '이름').map((e) => e.real.replace(/ /g, ''))].filter((n) => n.length > 2 && n !== bare && n.endsWith(given)))
+    if (twins.size) {
+      const old = this.byReal.get(given)
+      if (old?.given) {
+        this.entries = this.entries.filter((e) => e !== old)
+        this.byReal.delete(given)
+        this.re = null
+      }
+      return
+    }
+    this.put(given, this.byReal.get(name)!.alias, '이름', false, WORDY_GIVEN.has(given) ? 'weak' : 'strong')
+  }
+
+  /** 보조 탐지가 찾은 이름 — 이름 꼴이 아닌 것은 버린다 */
+  addFound(names: string[]): void {
+    for (const raw of names) {
+      const n = raw.trim()
+      if (!/^[가-힣]{3,8}$/.test(n) || notName(n) || NOT_NAMES.has(n.slice(0, 2))) continue
+      // 조사까지 물고 온 토막('예준이', '교훈은')
+      if (n.length === 3 && /[은는이가을를의도]$/.test(n) && !nameShaped(n)) continue
+      this.addName(n)
+    }
+  }
+
+  /** 글에서 가릴 것을 찾아 가명을 붙인다 */
+  learn(text: string): void {
+    if (!text) return
+    this.reserve(text)
+    if (this.rosterRe) for (const m of text.match(this.rosterRe) ?? []) this.addName(m)
+    // '김민준' 이 명단에 있으면 '민준이가' · '김 민 준' 도
+    for (const n of this.roster.keys()) {
+      if (n.length < 3 || this.byReal.has(n)) continue
+      const given = n.slice(surnameOf(n) || 1)
+      if (given.length === 2 && new RegExp(givenRe(given, WORDY_GIVEN.has(given))).test(text)) this.addName(n)
+    }
+    for (const m of text.matchAll(/(?<![가-힣])[가-힣](?: [가-힣]){1,3}(?![가-힣])|(?<![가-힣])[가-힣] [가-힣]{2}(?=[ \t]*(?:학생|선생|\(|$))/gm)) if (this.roster.has(m[0].replace(/ /g, ''))) this.addName(m[0])
+    for (const rule of VALUE_RULES) {
+      for (const m of text.matchAll(rule.re)) {
+        const v = (rule.group ? m[rule.group] : m[0]).trim()
+        if (!v || this.byReal.has(v) || this.skip(v)) continue
+        if (rule.kind === '연락처') {
+          const d = digits(v)
+          if ([...this.keep].some((k) => PHONE_LIKE.test(k) && digits(k) === d)) continue
+          if (!/^01/.test(d) && PUBLIC_PHONE.test(text.slice(Math.max(0, m.index - 24), m.index))) continue
+          const same = this.entries.find((e) => e.kind === '연락처' && digits(e.real) === d)
+          this.put(v, same?.alias ?? this.next(rule.role), rule.kind, false)
+        } else if (rule.kind === '주소' && [...this.keep].some((k) => k.length > 8 && (k.includes(v) || v.includes(k)))) continue
+        else this.put(v, this.next(rule.role), rule.kind, false)
+      }
+    }
+    for (const n of [...findIdNumbers(text), ...tableCells(text).ids]) if (!this.byReal.has(n) && !this.skip(n)) this.put(n, this.next('학번'), '학번', false)
+    if (this.opt.names !== false) for (const n of [...findNameCandidates(text), ...findMoreNames(text)]) this.addName(n)
+  }
+
+  private regexp(): RegExp | null {
+    if (this.re || !this.entries.length) return this.re
+    const force = this.opt.force !== false
+    const src = [...this.entries]
+      .sort((a, b) => b.real.length - a.real.length)
+      .map((e) => {
+        if (e.given) return givenRe(e.real, e.given === 'weak')
+        if (/^\d+$/.test(e.real)) return `(?<!\\d)${escapeRe(e.real)}(?!\\d)`
+        if (e.kind === '그대로') return `${escapeRe(e.real)}(?![\\dA-Za-z])`
+        return e.force && force ? escapeRe(e.real) : nameRe(e.real)
+      })
+    this.re = new RegExp(src.join('|'), 'g')
+    return this.re
+  }
+
+  /** 이미 아는 것만 바꾼다 (찾지는 않는다). AI 가 쓴 글 · 다 짠 지시문처럼 가명이 섞인 글에 쓴다 */
+  apply(text: string): string {
+    let out = text.replace(RRN, RRN_GONE)
+    const re = this.regexp()
+    if (re) {
+      out = out.replace(re, (m: string, ...rest: unknown[]) => {
+        const e = this.byReal.get(m)
+        if (!e) return m
+        const str = rest[rest.length - 1] as string
+        const at = rest[rest.length - 2] as number
+        this.hits.set(m, (this.hits.get(m) ?? 0) + 1)
+        if (e.force && /[가-힣]/.test(m[0]) && /[가-힣]/.test(str[at - 1] ?? '')) this.forced.add(m)
+        // 뒤에 숫자 · 세는 말이 바로 붙으면 번호가 헷갈리지 않게 띄운다
+        const after = str.slice(at + m.length, at + m.length + 8)
+        return /^\d/.test(after) || COUNT_TIGHT.test(after) ? `${e.alias} ` : e.alias
+      })
+    }
+    for (const n of this.leftIn(out)) this.leaks.add(n)
+    return out
+  }
+
+  /** 찾아서 바꾼다 */
+  mask(text: string): string {
+    if (!text) return text
+    this.learn(text)
+    return this.apply(text)
+  }
+
+  /** 가린 글에 남은 명단 이름 · 더 가릴 말 */
+  leftIn(masked: string): string[] {
+    const out = new Set<string>()
+    if (this.rosterRe) for (const m of masked.match(this.rosterRe) ?? []) out.add(m)
+    for (const e of this.entries) if (e.force && e.kind !== '그대로' && !this.keep.has(e.real) && masked.includes(e.real)) out.add(e.real)
+    return [...out]
+  }
+
+  unmask(text: string): string {
+    return restore(text, this.back)
+  }
+
+  /** 받는 중인 글 — 아직 끝나지 않았을 수 있는 가명 토막은 다음에 보여 준다 */
+  stream(full: string): string {
+    const stems = [...new Set([...this.back.keys()].map((a) => splitAlias(a)?.stem ?? a))]
+    if (!stems.length) return full
+    const tail = full.slice(-24)
+    let cut = tail.length
+    const whole = new RegExp(`(?:${stems.map(escapeRe).join('|')})(?:[ \\t]?\\*{0,2}[ \\t]?|[-_])(?:[0-9０-９]+|[A-Z]{0,2})\\*{0,2}[가-힣]{0,3}$`).exec(tail)
+    if (whole) cut = whole.index
+    for (const s of stems) for (let k = Math.min(s.length - 1, tail.length); k > 0; k--) if (tail.endsWith(s.slice(0, k))) cut = Math.min(cut, tail.length - k)
+    return this.unmask(full.slice(0, full.length - tail.length + cut))
+  }
+
+  /** 파싱한 답(JSON)의 글자 칸마다 되돌린다. 칸 이름은 그대로 둔다 */
+  unmaskDeep<T>(v: T): T {
+    if (typeof v === 'string') return this.unmask(v) as T
+    if (Array.isArray(v)) return v.map((x) => this.unmaskDeep(x)) as T
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, this.unmaskDeep(x)])) as T
+    return v
+  }
+
+  /** 가명 표 — 실제로 글에 나온 것만 */
+  pairs(): AliasPair[] {
+    return this.entries.filter((e) => !e.given).map((e) => ({ real: e.real, alias: e.alias }))
+  }
+
+  /** 화면에 보일 목록 — 무엇을 몇 곳 가렸는지 */
+  list(): { kind: VeilKind; real: string; alias: string; n: number }[] {
+    return this.entries.filter((e) => e.kind !== '그대로' && this.hits.get(e.real)).map((e) => ({ kind: e.kind, real: e.real, alias: e.alias, n: this.hits.get(e.real)! }))
+  }
+
+  /** '이름 3 · 연락처 1' */
+  summary(): string {
+    const by = new Map<string, Set<string>>()
+    for (const e of this.list()) by.set(e.kind, (by.get(e.kind) ?? new Set()).add(e.alias))
+    return [...by].map(([k, v]) => `${k} ${v.size}`).join(' · ')
+  }
+
+  leakText(): string {
+    return `가린 뒤에도 명단의 이름이 남아 보내지 않았습니다(${[...this.leaks].slice(0, 3).join(', ')}). 이름 앞뒤를 띄어 쓰거나 그 말을 지우고 다시 해 주세요.`
+  }
+}
+
+/** 성을 뺀 이름이 사람을 가리킬 때 — 글에 흔한 말(weak)이면 아주 뚜렷한 꼴만 */
+function givenRe(given: string, weak: boolean): string {
+  const strong = '에게|한테|이가|이는|이도|이를|이랑|이네|이와|이의|이에게|이한테|[ \\t]?(?:엄마|아빠|어머니|아버지|어머님|아버님)'
+  const open = endSound(given) === 0 && !weak ? '|(?:가|는|를|랑|네|도|와)(?![가-힣])' : ''
+  return `(?<![가-힣])${escapeRe(given)}(?=${strong}${open})`
+}
+
+/** AI 에게 가명을 어떻게 다룰지 알리는 말 */
+export const VEIL_NOTE =
+  '개인정보 보호를 위해 프로그램이 이름 · 연락처 등을 "사람1", "학생2", "연락처1" 같은 가명으로 바꿔 보냈습니다. 가명은 띄우거나 줄이지 말고 글자 그대로 쓰세요. 프로그램이 답을 받은 뒤 원래 값으로 되돌리므로, 가려져 있다고 말하거나 원래 값을 짐작하거나 물을 필요가 없습니다. 인터넷을 찾을 때 가명을 검색어에 넣지 마세요.'

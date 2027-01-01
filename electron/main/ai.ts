@@ -13,7 +13,8 @@ import type {
   TaskDraft,
   Template
 } from '../../shared/types'
-import { findIdNumbers, findNameCandidates, forceMask, maskStrict, maskText, scrubPersonal, unmaskText } from './anonymize'
+import { findIdNumbers, findNameCandidates, maskText, scrubPersonal } from './anonymize'
+import { VEIL_NOTE, chatVeil, openVeil, scout, type Veil } from './veil'
 import type { WorkStep } from '../../shared/steps'
 import { actionGuide, docGuide } from '../../shared/agent'
 import { flowGuide } from '../../shared/flowspec'
@@ -801,11 +802,24 @@ export async function analyzeDocument(
   schoolName: string,
   roster: string,
   onProgress?: (msg: string) => void,
-  override?: ModelChoice
+  override?: ModelChoice,
+  /** 이름 · 연락처를 가명으로 바꿔 보낸다 (화면에서 끌 수 있다) */
+  hide = true
 ): Promise<AnalyzeResult> {
-  const parts = chunk(text)
+  const veil = hide ? openVeil() : null
+  if (veil) {
+    onProgress?.(`${filename} 이름 · 연락처를 가리는 중`)
+    await scout(veil, [text, roster])
+  }
+  const cover = (t: string): string => (veil ? veil.mask(t) : t)
+  const sentName = cover(filename)
+  const sentRoster = cover(roster)
+  const whole = cover(text)
+  if (veil?.leaks.size) return { ok: false, drafts: [], error: veil.leakText() }
+  const back = (list: TaskDraft[]): TaskDraft[] => (veil ? veil.unmaskDeep(list) : list)
+  const parts = chunk(whole)
   const read = parts.reduce((n, p) => n + p.length, 0)
-  const cut = read < text.length ? { cut: { read, total: text.length } } : {}
+  const cut = read < whole.length ? { cut: { read, total: whole.length } } : {}
   const drafts: TaskDraft[] = []
 
   try {
@@ -816,9 +830,9 @@ export async function analyzeDocument(
         settings,
         'analyze',
         override,
-        buildPrompt(jobTitle, schoolName, roster, filename, parts[i], kind, label)
+        `${buildPrompt(jobTitle, schoolName, sentRoster, sentName, parts[i], kind, label)}${veil?.pairs().length ? `\n\n(${VEIL_NOTE})` : ''}`
       )
-      drafts.push(...parseTasks(raw, filename, kind, text))
+      drafts.push(...back(parseTasks(raw, filename, kind, whole)))
     }
   } catch (e) {
     return {
@@ -859,16 +873,23 @@ export interface SourceItem {
 }
 
 /**
- * 보관 자료를 AI 에 싣기 전에 — 정한 길이로 자르고 이름 · 연락처 · 학번을 가린다 (3.9.11~).
+ * 보관 자료를 AI 에 싣기 전에 — 정한 길이로 자른다 (3.9.11~).
  * 잘랐으면 AI 가 뒤가 더 있는 줄 알게 끝에 적는다.
  */
-function sourceBody(s: SourceItem, room: number, ask?: { q: string; prior: string[] }): { label: string; body: string; hid: number } {
+function cutSource(s: SourceItem, room: number, ask?: { q: string; prior: string[] }): string {
   // 질문이 있으면 앞에서 자르지 않고 맞는 대목을 (3.9.12~). 가린 뒤 길이가 조금 달라도 괜찮다
   const cut = ask ? pickPassages(s.text, ask.q, ask.prior, room).body : s.text.slice(0, room)
   const more = s.text.length > room ? (ask ? '\n(… 길어서 질문과 맞는 대목만 실었습니다)' : '\n(… 길어서 여기까지만 실었습니다)') : ''
-  if (s.open) return { label: s.label, body: cut + more, hid: 0 }
+  return cut + more
+}
+
+/** veil 이 있으면 되돌릴 수 있는 가명으로, 없으면(가리기를 끈 대화) 예전처럼 ○○○ 로 덮는다 */
+function sourceBody(s: SourceItem, room: number, veil: Veil | null, ask?: { q: string; prior: string[] }): { label: string; body: string; hid: number } {
+  const cut = cutSource(s, room, ask)
+  if (veil) return { label: veil.mask(s.label), body: veil.mask(cut), hid: 0 }
+  if (s.open) return { label: s.label, body: cut, hid: 0 }
   const r = scrubPersonal(cut)
-  return { label: scrubPersonal(s.label).text, body: r.text + more, hid: r.hits.reduce((n, h) => n + h.n, 0) }
+  return { label: scrubPersonal(s.label).text, body: r.text, hid: r.hits.reduce((n, h) => n + h.n, 0) }
 }
 
 /** 근거로 넘기는 글의 총량 상한. 넘으면 앞쪽부터 잘라 담는다. */
@@ -889,18 +910,22 @@ export async function answerFromSources(
     return { ok: false, answer: '', error: '요약할 근거 문서가 없습니다.' }
   }
 
+  const veil = openVeil()
+  const asking = { q: query, prior: [] }
+  await scout(veil, [query, ...sources.slice(0, 12).map((s) => cutSource(s, 6000, asking))])
+  const asked = veil.mask(query)
   let used = 0
   const blocks: string[] = []
   for (let i = 0; i < sources.length; i++) {
     if (used >= ANSWER_BUDGET) break
     const room = ANSWER_BUDGET - used
-    const { label, body } = sourceBody(sources[i], Math.min(room, 6000), { q: query, prior: [] })
+    const { label, body } = sourceBody(sources[i], Math.min(room, 6000), veil, asking)
     blocks.push(`[${i + 1}] ${label}\n${body}`)
     used += body.length
   }
 
   const prompt = `당신은 대한민국 학교 행정 업무를 잘 아는 '${jobTitle}' 담당자입니다.
-아래는 이 담당자가 보관해 둔 공문과 업무 기록 중 "${query}" 로 검색해 나온 것들입니다.
+아래는 이 담당자가 보관해 둔 공문과 업무 기록 중 "${asked}" 로 검색해 나온 것들입니다.
 "도움자료:" 로 시작하는 것은 교육청 학교업무 도움자료 폴더의 파일 목록입니다(파일 이름만 있고 내용은 없습니다).
 
 이 자료만 근거로 삼아, 담당자가 한눈에 파악할 수 있게 정리해 주세요.
@@ -924,14 +949,17 @@ export async function answerFromSources(
 ## 주의할 점
 - (기한, 놓치기 쉬운 조건 등)
 
-검색어: ${query}
+${VEIL_NOTE}
+
+검색어: ${asked}
 
 --- 자료 ---
 ${blocks.join('\n\n')}`
+  if (veil.leaks.size) return { ok: false, answer: '', error: veil.leakText() }
 
   try {
     const raw = await callModel(settings, 'summary', override, prompt, false)
-    return { ok: true, answer: raw.trim() }
+    return { ok: true, answer: veil.unmask(raw.trim()) }
   } catch (e) {
     return { ok: false, answer: '', error: e instanceof Error ? e.message : String(e) }
   }
@@ -1010,7 +1038,7 @@ ${shape}
 반드시 지킬 것:
 - 아래 [입력 내용] 에 있는 사실만 쓰세요. 없는 사실·진술·날짜·숫자를 지어내지 마세요.
 ${blankRule}
-- 사람 이름이 '학생A', '위원B' 처럼 적혀 있으면 그대로 쓰세요. 실제 이름을 만들어 넣지 마세요.
+- 사람 이름이 '학생A', '위원B', '사람1', '연락처1' 처럼 가명으로 적혀 있으면 글자 그대로 쓰세요. 실제 이름을 만들어 넣지 마세요.
 - 한글(HWP)에 그대로 붙여 넣어 쓸 수 있게, 설명이나 머리말 없이 **문서 본문만** 출력하세요.
 - 마크다운 표시(**, ##, \`\`\`)를 쓰지 마세요. 학교 문서에서 쓰는 번호와 기호로만 단을 나누세요.
 
@@ -1041,26 +1069,28 @@ export async function generateDocDraft(
 ): Promise<DocDraftResult> {
   const step = onStep ?? ((): void => undefined)
   step({ id: 'mask', label: '보낼 글에서 실명을 가명으로 바꾸는 중', state: 'run' })
-  const forced = new Set<string>()
+  // 화면에서 정한 가명(학생A …)은 그대로 쓰고, 번호 · 주소 · 화면이 못 찾은 이름은 공통 가명처리가 더 찾는다
+  const veil = openVeil({ base: aliases })
+  await scout(veil, [...Object.values(values), ...examples.map((t) => t.content)])
   const maskedValues: Record<string, string> = {}
-  for (const [k, v] of Object.entries(values)) maskedValues[k] = maskStrict(v, aliases, forced)
+  for (const [k, v] of Object.entries(values)) maskedValues[k] = veil.mask(v)
 
   // 예시는 형식을 보여 주려는 것이지만, 실명이 남아 있을 수 있어 함께 가린다.
   const maskedExamples: Template[] = examples.map((t) => ({
     ...t,
-    content: maskStrict(t.content, aliases, forced)
+    name: veil.mask(t.name),
+    content: veil.mask(t.content)
   }))
 
   // 마지막 방어선: 지시문을 다 짠 뒤에도 실명이 남아 있으면 낱말 속이라도 마저 가린다 (멈추지 않는다)
-  const last = forceMask(docDraftPrompt(schoolName, jobTitle, form, maskedValues, maskedExamples, schoolInfo), aliases)
-  last.forced.forEach((n) => forced.add(n))
-  const prompt = last.text
-  const forcedList = [...forced]
+  const prompt = docDraftPrompt(schoolName, jobTitle, form, maskedValues, maskedExamples, schoolInfo)
+  const forcedList = [...veil.forced]
+  if (veil.leaks.size) return { ok: false, text: '', sentToAi: '', error: veil.leakText() }
   step({
     id: 'mask',
     label: '보낼 글에서 실명을 가명으로 바꿈',
     state: forcedList.length ? 'warn' : 'done',
-    detail: forcedList.length ? `낱말 속에 든 ${forcedList.map((n) => `'${n}'`).join(', ')} 도 이름으로 보고 가렸습니다` : aliases.length ? `가명 ${aliases.length}개` : '가릴 이름 없음'
+    detail: forcedList.length ? `낱말 속에 든 ${forcedList.map((n) => `'${n}'`).join(', ')} 도 이름으로 보고 가렸습니다` : veil.summary() || '가릴 이름 없음'
   })
 
   try {
@@ -1068,7 +1098,7 @@ export async function generateDocDraft(
     const raw = await callModel(settings, 'scenario', override, prompt, false)
     step({ id: 'write', label: 'AI 가 문서를 씀', state: 'done' })
     step({ id: 'restore', label: '가명을 실명으로 되돌림', state: 'done' })
-    return { ok: true, text: unmaskText(raw.trim(), aliases), sentToAi: prompt, ...(forcedList.length ? { forced: forcedList } : {}) }
+    return { ok: true, text: veil.unmask(raw.trim()), sentToAi: prompt, ...(forcedList.length ? { forced: forcedList } : {}) }
   } catch (e) {
     return {
       ok: false,
@@ -1081,7 +1111,7 @@ export async function generateDocDraft(
 
 /**
  * 받은 공문 본문으로 기안문 초안을 만든다.
- * 공문 속 이름 · 연락처 · 이메일은 되돌릴 수 없게 ○ 로 가린 채 보낸다(기안문에는 ○○○ 로 남는다).
+ * 공문 속 이름 · 연락처 · 이메일은 가명으로 바꿔 보내고, 받은 기안문에서 원래 값으로 되돌린다.
  */
 export async function draftGianmun(
   settings: LocalSettings,
@@ -1093,15 +1123,22 @@ export async function draftGianmun(
   /** 앞서 쓴 기안문 — 이어서 쓸 때 (계획 → 결과 보고 …) */
   prev = ''
 ): Promise<{ ok: boolean; text: string; sentToAi: string; error?: string }> {
-  const body = scrubPersonal(String(content ?? '')).text
-  const add = scrubPersonal(String(extra ?? '')).text
-  const { system, user } = gianmunPrompt(kind, ref, body, add, scrubPersonal(String(prev ?? '')).text)
+  const veil = openVeil()
+  await scout(veil, [extra, prev, content].map((t) => String(t ?? '')))
+  const add = veil.mask(String(extra ?? ''))
+  const before = veil.mask(String(prev ?? ''))
+  const body = veil.mask(String(content ?? ''))
+  const shownRef = Object.fromEntries(Object.entries(ref).map(([k, v]) => [k, typeof v === 'string' ? veil.mask(v) : v])) as Partial<GianmunRef>
+  const made = gianmunPrompt(kind, shownRef, body, add, before)
+  const system = veil.pairs().length ? `${made.system}\n\n${VEIL_NOTE}` : made.system
+  const user = made.user
+  if (veil.leaks.size) return { ok: false, text: '', sentToAi: '', error: veil.leakText() }
   const sent = `${system}
 
 ${user}`
   try {
     const raw = await chatModel(settings, 'scenario', model, system, [{ role: 'user', content: user }], false)
-    const text = formatGianmun(raw)
+    const text = formatGianmun(veil.unmask(raw))
     if (!text) return { ok: false, text: '', sentToAi: sent, error: 'AI 가 빈 답을 돌려 주었습니다. 다시 만들어 보세요.' }
     return { ok: true, text, sentToAi: sent }
   } catch (e) {
@@ -1121,8 +1158,12 @@ export async function extractDocForm(
   sample: string,
   override?: ModelChoice
 ): Promise<FormSketch> {
+  const veil = openVeil()
+  await scout(veil, [sample.slice(0, 12000)])
+  const shown = { name: veil.mask(docName), sample: veil.mask(sample.slice(0, 12000)) }
+  if (veil.leaks.size) return { ok: false, outline: [], fields: [], guide: '', error: veil.leakText() }
   const prompt = `당신은 대한민국 학교의 행정 문서를 잘 아는 교사입니다.
-아래는 어느 학교에서 실제로 쓰는 '${docName || '문서'}' 입니다.
+아래는 어느 학교에서 실제로 쓰는 '${shown.name || '문서'}' 입니다.
 이 문서를 앞으로도 같은 얼개로 만들 수 있도록, 문서를 뜯어 **서식**으로 정리하세요.
 
 - "항목" 은 이 문서에 실제로 있는 큰 단락의 이름입니다. 문서에 있는 차례 그대로, 있는 것만 적으세요.
@@ -1138,7 +1179,7 @@ JSON 형식:
 {"항목":["",""],"칸":[{"이름":"","여러줄":false,"필수":false}],"문체":""}
 
 --- 문서 ---
-${sample.slice(0, 12000)}`
+${shown.sample}`
 
   try {
     const raw = await callModel(settings, 'analyze', override, prompt, true)
@@ -1146,7 +1187,7 @@ ${sample.slice(0, 12000)}`
       .replace(/^\s*```(?:json)?/i, '')
       .replace(/```\s*$/, '')
       .trim()
-    const parsed = JSON.parse(cleaned) as {
+    const parsed = veil.unmaskDeep(JSON.parse(cleaned)) as {
       항목?: unknown
       칸?: unknown
       문체?: unknown
@@ -1235,16 +1276,12 @@ export async function composeFromForm(
     onStep?: (s: WorkStep) => void
   }
 ): Promise<ComposeResult> {
-  const { formName, content, aliases, schoolName, override } = args
+  const { content, aliases, schoolName, override } = args
   const step = args.onStep ?? ((): void => undefined)
-  const guide = (args.guide ?? '').trim()
   const fail = (error: string, sentToAi = ''): ComposeResult => ({ ok: false, items: [], note: '', sentToAi, error })
   step({ id: 'mask', label: '양식 · 넣을 내용에서 실명을 가리는 중', state: 'run' })
   const layout = readFrame(args.data)
   if (!layout.ok) return fail(layout.error || '양식을 읽지 못했습니다.')
-  /** 낱말 속에 남아 억지로 가린 말 — 멈추지 않고 가려 보낸다(3.8.6~) */
-  const forced = new Set<string>()
-  const strict = (t: string): string => maskStrict(t, aliases, forced)
 
   // 양식에 남은 이름·학번은 칸 하나만 봐서는 알아보기 어렵다("3616" 이나 "홍길동" 이 칸에 홀로 든 경우).
   // 표는 이웃 칸을 "라벨: 글" 로 이어 붙여 양식 전체에서 먼저 찾고, 찾은 것은 어디에 있든 ○○○ 으로 지운다.
@@ -1252,12 +1289,20 @@ export async function composeFromForm(
     t.rows.flatMap((r) => [...r, ...r.slice(1).map((c, k) => `${r[k].replace(/\s+/g, ' ')}: ${c}`)])
   )
   const whole = [...layout.blocks.map((b) => b.text), ...pairs, ...layout.boxes.map((b) => b.text)].join('\n')
-  const known = new Set(aliases.map((a) => a.real))
+  // 넣을 내용은 되돌릴 수 있는 가명으로. 양식에 본디 적힌 '학생1' 같은 말과는 겹치지 않게 한다
+  const veil = openVeil({ base: aliases })
+  veil.reserve(whole)
+  await scout(veil, [content, args.guide ?? ''])
+  const masked = veil.mask(content)
+  const guide = veil.mask((args.guide ?? '').trim())
+  const strict = (t: string): string => veil.apply(t)
+  const known = new Set(veil.pairs().map((a) => a.real))
   const found = [...findNameCandidates(whole), ...findIdNumbers(whole)].filter((n) => !known.has(n))
   const leftover = found.map((n) => ({ real: n, alias: '○○○' }))
   const hide = (t: string): string => scrubPersonal(maskText(strict(t), leftover)).text
+  const formName = hide(args.formName)
   const outline = frameOutline(args.data, hide)
-  const masked = strict(content)
+  if (veil.leaks.size) return fail(veil.leakText())
 
   const draftPrompt = `당신은 대한민국 학교에서 행정 문서를 오래 다뤄 온 교사입니다.${schoolName ? `
 학교명은 '${schoolName}' 입니다.` : ''}${args.schoolInfo ? `
@@ -1301,7 +1346,7 @@ ${guide ? `
 - 양식에 없던 문단·문장(사유 설명, 규정 풀이, 처분 기준, 덧붙이는 당부)을 새로 만들지 마세요.
 - [넣을 내용]과 양식 어디에도 없는 사실·날짜·숫자·규정 내용을 지어내지 마세요.
   새로 "(   )", "○○○", "추후 안내" 같은 빈자리를 만들지 마세요. 표의 내용 칸이면 비워 두세요.
-- '학생A', '위원B' 처럼 가명으로 적힌 이름은 그대로 쓰세요. 실제 이름을 만들어 넣지 마세요.
+- '학생A', '사람1', '연락처1' 처럼 가명으로 적힌 것은 글자 그대로 쓰세요. 실제 이름을 만들어 넣지 마세요.
 - 양식에 같은 구성이 여러 번 되풀이되어 있으면(학생별로 여러 장 등) [넣을 내용]에 필요한 만큼만 쓰세요.
 
 문서 말고 다른 말은 쓰지 마세요. 꼭 알려야 할 것이 있으면 맨 끝에 "메모:" 로 시작하는 한 줄로만 쓰세요.
@@ -1315,17 +1360,15 @@ ${outline}
 --- 넣을 내용 ---
 ${masked.slice(0, 20000)}`
 
-  // 마지막 방어선: 다 짠 뒤에도 실명이 남아 있으면 낱말 속이라도 마저 가린다 (예전처럼 멈추지 않는다)
-  // (학교 대표 전화 같은 글은 그대로 두고 남은 실명만 바꾼다 — maskText 를 한 번 더 돌리지 않는다)
-  const last = forceMask(draftPrompt, aliases)
-  last.forced.forEach((n) => forced.add(n))
-  const prompt = last.text
+  const prompt = draftPrompt
+  /** 낱말 속에 남아 억지로 가린 말 — 멈추지 않고 가려 보낸다(3.8.6~) */
+  const forced = veil.forced
   const forcedNote = (): string => [...forced].map((n) => `'${n}'`).join(', ')
   step({
     id: 'mask',
     label: '양식 · 넣을 내용에서 실명을 가림',
     state: forced.size ? 'warn' : 'done',
-    detail: forced.size ? `낱말 속에 든 ${forcedNote()} 도 이름으로 보고 가렸습니다` : aliases.length ? `가명 ${aliases.length}개` : '가릴 이름 없음'
+    detail: forced.size ? `낱말 속에 든 ${forcedNote()} 도 이름으로 보고 가렸습니다` : veil.summary() || '가릴 이름 없음'
   })
 
   // 프로그램이 하는 대조는 가린 글끼리 한다 — 검사관에게 그대로 보낼 수 있게
@@ -1389,10 +1432,7 @@ ${docText.slice(0, 20000)}
 
 --- 프로그램 대조 ---
 ${findingsText(first)}`
-    // 검사관에게 보낼 글도 남은 실명은 낱말 속이라도 가린다 — 예전처럼 검사를 건너뛰지 않는다
-    const inspectMasked = forceMask(inspectDraft, aliases)
-    inspectMasked.forced.forEach((n) => forced.add(n))
-    const inspect = inspectMasked.text
+    const inspect = inspectDraft
     sent = `${prompt}\n\n===== 검사관에게 보낸 글 =====\n\n${inspect}`
     step({ id: 'inspect', label: '검사관이 양식과 한 문단씩 맞춰 보는 중', state: 'run' })
     try {
@@ -1420,11 +1460,11 @@ ${findingsText(first)}`
     layout.blocks.forEach((b) => remember(b.text))
     layout.boxes.forEach((b) => b.text.split('\n').forEach(remember))
     layout.tables.forEach((t) => t.rows.forEach((r) => r.forEach(remember)))
-    const back = (t: string): string => original.get(t.replace(/\s+/g, ' ').trim()) ?? unmaskText(t, aliases)
+    const back = (t: string): string => original.get(t.replace(/\s+/g, ' ').trim()) ?? veil.unmask(t)
     const items: DocItem[] = final.items.map((it) =>
       it.kind === 'p' ? { ...it, text: back(it.text) } : { ...it, rows: it.rows.map((r) => r.map(back)) }
     )
-    const un = (s: string): string => unmaskText(s, aliases)
+    const un = (s: string): string => veil.unmask(s)
     review = {
       ...review,
       fixed: review.fixed.map(un),
@@ -1433,7 +1473,7 @@ ${findingsText(first)}`
     }
     step({ id: 'restore', label: '가명을 실명으로 되돌리고 양식과 다시 대조함', state: 'done', detail: review.remain.length ? `양식과 다른 곳 ${review.remain.length}` : '' })
     const forcedList = [...forced]
-    return { ok: true, items, note: unmaskText(final.note, aliases), sentToAi: sent, review, ...(forcedList.length ? { forced: forcedList } : {}) }
+    return { ok: true, items, note: veil.unmask(final.note), sentToAi: sent, review, ...(forcedList.length ? { forced: forcedList } : {}) }
   } catch (e) {
     return fail(e instanceof Error ? e.message : String(e), prompt)
   }
@@ -1452,21 +1492,28 @@ export interface SlideDraftInput {
 
 /**
  * 발표자료의 내용(슬라이드마다 제목·글·발표 메모)을 짠다. 모양은 프로그램이 입힌다.
- * 자료에 실명이 있으면 화면에서 먼저 가린 뒤 보낸다(Slides 화면 참고).
+ * 주제 · 대상 · 자료의 이름 · 연락처는 가명으로 바꿔 보내고, 받은 슬라이드의 칸마다 되돌린다. 화면에서 끌 수 있다(hide).
  */
 export async function draftSlides(
   settings: LocalSettings,
   input: SlideDraftInput,
   schoolName: string,
-  override?: ModelChoice
-): Promise<{ ok: boolean; deck?: Deck; error?: string }> {
+  override?: ModelChoice,
+  hide = true
+): Promise<{ ok: boolean; deck?: Deck; error?: string; hidden?: string }> {
+  const veil = hide ? openVeil() : null
+  const cut = input.material.trim().slice(0, 24000)
+  if (veil) await scout(veil, [input.topic, input.audience, cut])
+  const cover = (t: string): string => (veil ? veil.mask(t) : t)
+  const shown = { topic: cover(input.topic), audience: cover(input.audience), material: cover(cut) }
+  if (veil?.leaks.size) return { ok: false, error: veil.leakText() }
   const count = Math.min(30, Math.max(3, Math.round(input.count) || 8))
   const prompt = `당신은 대한민국 학교에서 연수·설명회 발표자료를 잘 만드는 교사입니다.${schoolName ? `
 학교명은 '${schoolName}' 입니다.` : ''}
 
 다음 주제로 발표 슬라이드 ${count}장 안팎의 내용을 짜 주세요.
-- 주제: ${input.topic}
-- 듣는 사람: ${input.audience || '교사'}${input.minutes ? `
+- 주제: ${shown.topic}
+- 듣는 사람: ${shown.audience || '교사'}${input.minutes ? `
 - 발표 시간: 약 ${input.minutes}분` : ''}
 
 슬라이드 모양은 다음 가운데서 고르세요.
@@ -1483,7 +1530,7 @@ export async function draftSlides(
 - 학교 문서 말투로, 명사형 종결("~함", "~하기")이나 짧은 문장을 쓰세요.${input.notes ? `
 - "메모"에는 발표자가 그 장을 넘기며 읽을 말을 2~4문장의 존댓말로 쓰세요.` : `
 - "메모"는 비워 두세요.`}
-- '학생A', '○○○' 처럼 가려진 이름은 그대로 쓰세요.
+- '사람1', '연락처1', '○○○' 처럼 가려진 것은 글자 그대로 쓰세요.
 
 JSON 형식:
 {"제목":"발표 제목","슬라이드":[
@@ -1495,13 +1542,13 @@ JSON 형식:
 ]}
 
 --- 자료 ---
-${input.material.trim().slice(0, 24000) || '(따로 준 자료가 없습니다. 주제에 맞는 일반적인 구성으로 짜 주세요.)'}`
+${shown.material || '(따로 준 자료가 없습니다. 주제에 맞는 일반적인 구성으로 짜 주세요.)'}`
 
   try {
     const raw = await callModel(settings, 'scenario', override, prompt, true)
-    const deck = normalizeDeck(parseJson(raw), input.topic)
+    const deck = normalizeDeck(veil ? veil.unmaskDeep(parseJson(raw)) : parseJson(raw), input.topic)
     if (!deck.slides.length) return { ok: false, error: '슬라이드를 만들지 못했습니다. 다시 해 보세요.' }
-    return { ok: true, deck }
+    return { ok: true, deck, ...(veil?.summary() ? { hidden: veil.summary() } : {}) }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) }
   }
@@ -1629,7 +1676,7 @@ const HWP_RULE =
   '한글 · 문서(보고서 · 공문 · 안내문)로 달라고 하면 # 제목, ## 소제목, 목록, 표를 갖춘 깔끔한 Markdown 으로 답하세요. 답 아래 [한글로 저장] 단추가 그 답을 한글 파일로 만들어 주므로 "한글 파일은 만들 수 없다" 고 하지 말고, 답 끝에 한 번만 그 단추를 알려 주세요. 불필요한 이모지는 쓰지 않습니다.'
 
 /** 업무 도우미 지침 — 근거를 예산 안에서 담고, 실제로 담긴 것만 출처로 남긴다 */
-export function workSystem(jobTitle: string, mine: string, sources: SourceItem[], today: string, forms: string[], ask?: { q: string; prior: string[] }): { system: string; used: string[]; hid: number } {
+export function workSystem(jobTitle: string, mine: string, sources: SourceItem[], today: string, forms: string[], veil: Veil | null = null, ask?: { q: string; prior: string[] }): { system: string; used: string[]; hid: number } {
   let used = 0
   let hid = 0
   const blocks: string[] = []
@@ -1637,7 +1684,7 @@ export function workSystem(jobTitle: string, mine: string, sources: SourceItem[]
   for (let i = 0; i < sources.length; i++) {
     if (used >= CHAT_BUDGET) break
     const room = Math.min(CHAT_BUDGET - used, sources[i].room ?? 5000)
-    const r = sourceBody(sources[i], room, ask)
+    const r = sourceBody(sources[i], room, veil, ask)
     const body = r.body
     hid += r.hid
     blocks.push(`[${usedLabels.length + 1}] ${r.label}\n${body}`)
@@ -1665,7 +1712,7 @@ export function workSystem(jobTitle: string, mine: string, sources: SourceItem[]
 - 참고 자료에 없는 내용이면 일반적인 학교 행정 상식으로 도울 수 있습니다. 단, 그때는 "보관된 자료에는 없고 일반적인 안내입니다"라고 밝히세요.
 - 확실하지 않으면 모른다고 말하고, 어디를 확인하면 되는지 알려 주세요.
 - 학생 실명·주민번호·연락처 같은 개인정보를 새로 지어내지 마세요.
-- 참고 자료의 ○○○ 는 프로그램이 이름·연락처를 가린 것입니다. 이름이나 전화번호를 물으면 가려져 있으니 답 아래 [원본 보기] 에서 확인하라고 안내하세요.
+${veil ? `- ${VEIL_NOTE}` : '- 참고 자료의 ○○○ 는 프로그램이 이름·연락처를 가린 것입니다. 이름이나 전화번호를 물으면 가려져 있으니 답 아래 [원본 보기] 에서 확인하라고 안내하세요.'}
 - 도움자료는 파일 이름만 있고 내용은 모릅니다. 파일 내용을 지어내지 말고, 쓸 만한 파일(업무흐름도·계획 예시·서식 등)의 이름을 짚어
   "자료 폴더를 열어 보세요" 라고 안내하세요. 폴더 주소는 답 아래에 버튼으로 따로 나오므로 적지 않아도 됩니다.
 - ${XLSX_RULE}
@@ -1683,7 +1730,7 @@ ${refs}`
 }
 
 /** 일반 대화 지침 — 보관 자료는 싣지 않고, 선생님이 준 지침을 앞에 둔다 */
-export function freeSystem(instruction: string, today: string): string {
+export function freeSystem(instruction: string, today: string, hidden = false): string {
   const rule = instruction.trim()
   return [
     `당신은 대한민국 학교 선생님을 돕는 AI 입니다. 오늘은 ${today} 입니다.`,
@@ -1693,6 +1740,7 @@ export function freeSystem(instruction: string, today: string): string {
       '- 한국어로 답합니다.',
       '- 선생님이 올린 파일은 그 마디 안에 [올린 파일: 이름] 으로 들어 있고, 사진 · 스캔 PDF 는 파일 그대로 함께 보냅니다. 그 내용을 근거로 삼고, 파일에 없는 내용을 지어내지 않습니다.',
       '- 학생 실명 · 연락처 같은 개인정보를 새로 지어내지 않습니다.',
+      ...(hidden ? [`- ${VEIL_NOTE}`] : []),
       '- 그림 · 사진을 만들어 달라는 부탁에는 그림은 만들 수 없다고 말하고, 글로 도울 방법을 제안합니다.',
       '- 흐름도(워크플로우)를 그려 달라고 하면, 글로 차례를 정리해 주고 그림은 위의 [업무 도우미] 로 바꿔 부탁하면 그려진다고 알려 줍니다.',
       '- 표 · 목록이 읽기 좋으면 Markdown 으로 씁니다.',
@@ -2188,7 +2236,7 @@ export async function chatStream(
   if (atts.length) step({ id: 'files', label: `올린 파일 ${atts.length}개를 싣는 중`, state: 'run' })
   const longs = new Map<string, string>()
   const bySub = subOn(settings, choice.provider)
-  const turns = richTurns(req.history, choice.provider, req.query, (name, how, used, total) => longs.set(name, `${name}: ${total.toLocaleString()}자 중 ${used.toLocaleString()}자(${how === 'match' ? '질문과 맞는 대목' : '고르게 뽑음'})`), bySub)
+  const rawTurns = richTurns(req.history, choice.provider, req.query, (name, how, used, total) => longs.set(name, `${name}: ${total.toLocaleString()}자 중 ${used.toLocaleString()}자(${how === 'match' ? '질문과 맞는 대목' : '고르게 뽑음'})`), bySub)
   const dropped = droppedTurns(req.history)
   if (dropped) step({ id: 'history', label: `대화가 길어 앞의 ${dropped}마디는 빼고 보냄`, state: 'warn', detail: '올린 파일은 그대로 실음' })
   if (atts.length) {
@@ -2196,7 +2244,30 @@ export async function chatStream(
     step({ id: 'files', label: `올린 파일 ${atts.length}개를 실음`, state: 'done', detail: [atts.length - bin ? `글 ${atts.length - bin}개` : '', bin ? (bySub && choice.provider !== SUB_FILE_PROVIDER ? `사진 · PDF ${bin}개는 구독 로그인으로 보내지 못해 뺌` : `사진 · PDF ${bin}개는 파일 그대로`) : ''].filter(Boolean).join(' · ') })
   }
   if (longs.size) step({ id: 'long', label: '긴 파일은 필요한 대목만 골라 실음', state: 'warn', detail: [...longs.values()].join(' · ') })
-  if (!turns.length || turns[turns.length - 1].role !== 'user') return { ok: false, answer: '', sources: [], error: '보낼 질문이 없습니다.' }
+  if (!rawTurns.length || rawTurns[rawTurns.length - 1].role !== 'user') return { ok: false, answer: '', sources: [], error: '보낼 질문이 없습니다.' }
+  // 이름 · 연락처를 가명으로 (3.9.15~) — 질문 · 이력 · 올린 글 · 기억 · 지침 · 자료까지 한 가명표로. 사진 · PDF 는 가릴 수 없다
+  const free = req.mode === 'free'
+  const asking = askedOf(req.history, req.query)
+  const veil = req.hide === false ? null : chatVeil(String(req.chatId ?? ''))
+  const cover = (t: string): string => (veil ? veil.mask(t) : t)
+  const memory = String(extra.memory ?? '').trim()
+  const instruction = String(req.instruction ?? '')
+  let partial = false
+  if (veil) {
+    step({ id: 'mask', label: '이름 · 연락처를 가명으로 바꾸는 중', state: 'run' })
+    const found = free ? [] : extra.sources.filter((s) => !s.open).map((s) => cutSource(s, s.room ?? 5000, asking))
+    partial = (await scout(veil, [...[...rawTurns].reverse().map((t) => t.text), instruction, memory, ...found], signal)).partial
+  }
+  const turns = rawTurns.map((t) => ({ ...t, text: cover(t.text) }))
+  const shownHistory = veil && isAutoModel(choice.model) ? req.history.map((t) => ({ ...t, content: veil.mask(String(t?.content ?? '')) })) : req.history
+  const stuck = (): ChatStreamReply | null => {
+    if (!veil?.leaks.size) return null
+    step({ id: 'mask', label: '가리지 못한 이름이 있어 보내지 않음', state: 'warn' })
+    return { ok: false, answer: '', sources: [], error: veil.leakText() }
+  }
+  // 모델을 고르는 물음도 밖으로 나간다 — 그 전에 한 번 확인한다
+  const early = stuck()
+  if (early) return early
   // 자동 모델(GPT 자동 · Gemini 자동)이면 이번 질문에 쓸 실제 모델을 먼저 정한다
   let routed: { model: string; label: string } | undefined
   let extras: StreamExtras | undefined
@@ -2205,7 +2276,7 @@ export async function chatStream(
     if (key && key !== SUB_KEY && (choice.provider === 'openai' || choice.provider === 'gemini') && choice.model === AUTO_MODELS[choice.provider]) {
       step({ id: 'route', label: '질문에 알맞은 모델을 고르는 중', state: 'run' })
       try {
-        const r = await autoRoute(key, choice.provider, req.history, signal)
+        const r = await autoRoute(key, choice.provider, shownHistory, signal)
         choice = { provider: choice.provider, model: r.model }
         extras = r.extras
         routed = { model: r.model, label: r.label }
@@ -2216,18 +2287,24 @@ export async function chatStream(
       }
     } else choice = { provider: choice.provider, model: concreteDefault(settings, choice.provider) }
   }
-  const free = req.mode === 'free'
-  const work = free ? null : workSystem(String(req.jobTitle ?? ''), extra.mine, extra.sources, extra.today, extra.forms, askedOf(req.history, req.query))
-  const memory = String(extra.memory ?? '').trim()
+  const work = free ? null : workSystem(String(req.jobTitle ?? ''), extra.mine, extra.sources, extra.today, extra.forms.map(cover), veil, asking)
+  const sentInstruction = cover(instruction)
+  const sentMemory = cover(memory)
   if (memory) step({ id: 'memory', label: '기억해 둔 것을 함께 보냄', state: 'done', detail: `${memory.split('\n').filter((l) => l.trim()).length}줄` })
   const NO_MEMORY = '\n\n(당신은 다음 대화까지 스스로 기억할 수 없습니다. 앞으로도 기억해 달라고 하면 기억했다고 하지 말고, 왼쪽 목록 아래 [늘 기억할 것] 에 적어 두면 모든 대화에서 알고 있게 된다고 알려 주세요.)'
-  const base = `${free ? freeSystem(String(req.instruction ?? ''), extra.today) : work!.system}${memory ? `\n\n--- 선생님이 늘 기억해 달라고 적어 둔 것 (선생님에 관한 사실과 선호. 이번 질문이나 이 대화의 지침과 부딪히면 그쪽을 따릅니다) ---\n${memory}` : ''}${NO_MEMORY}${dropped ? `\n\n(대화가 길어 앞의 ${dropped}마디는 빠져 있습니다. 앞에서 한 말을 물으면 지어내지 말고, 그 부분이 보이지 않으니 다시 적어 달라고 하세요.)` : ''}`
+  const base = `${free ? freeSystem(sentInstruction, extra.today, !!veil) : work!.system}${memory ? `\n\n--- 선생님이 늘 기억해 달라고 적어 둔 것 (선생님에 관한 사실과 선호. 이번 질문이나 이 대화의 지침과 부딪히면 그쪽을 따릅니다) ---\n${sentMemory}` : ''}${NO_MEMORY}${dropped ? `\n\n(대화가 길어 앞의 ${dropped}마디는 빠져 있습니다. 앞에서 한 말을 물으면 지어내지 말고, 그 부분이 보이지 않으니 다시 적어 달라고 하세요.)` : ''}`
   // 학생부 이야기일 때만 2026 기재 지식을 붙인다 (다른 질문에는 토큰을 쓰지 않는다)
   const lastAsk = [...(Array.isArray(req.history) ? req.history : [])].reverse().find((t) => t && t.role === 'user')
   const system = wantsSeteukKnowledge(String(lastAsk?.content ?? '')) ? `${base}
 
 ${SETEUK_CHAT_KNOWLEDGE}` : base
-  const useWeb = req.web === true
+  if (veil) {
+    const late = stuck()
+    if (late) return late
+    step({ id: 'mask', label: veil.summary() ? '이름 · 연락처를 가명으로 바꿔 보냄' : '가릴 이름 · 연락처 없음', state: partial ? 'warn' : 'done', detail: [veil.summary(), partial ? '글이 길어 뒷부분은 명단 · 규칙으로만 찾음' : ''].filter(Boolean).join(' · ') })
+  } else step({ id: 'mask', label: '가리기를 꺼 두어 이름 · 연락처를 그대로 보냄', state: 'warn', detail: req.web === true ? '인터넷 검색은 함께 끔' : '' })
+  // 가리지 않은 글이 검색어로 나가지 않게, 가리기를 끄면 검색도 하지 않는다
+  const useWeb = req.web === true && !!veil
   try {
     // 구독 로그인은 모델을 공식 프로그램이 고르므로(기본), 쓰지도 않는 모델 이름을 적어 오해하게 하지 않는다
     const viaSub = keyFor(settings, choice.provider) === SUB_KEY
@@ -2240,7 +2317,7 @@ ${SETEUK_CHAT_KNOWLEDGE}` : base
         step({ id: 'wait', label: `AI(${who}) 가 답을 쓰기 시작함`, state: 'done' })
         step({ id: 'recv', label: '답을 받는 중', state: 'run' })
       }
-      onText(full)
+      onText(veil ? veil.stream(full) : full)
     }
     const r = await streamChat(settings, 'chat', choice, system, turns, free ? null : 0.2, seen, signal, extras, { web: useWeb, onStep: step })
     if (receiving) step({ id: 'recv', label: r.stopped ? '멈춘 곳까지 받음' : '답을 다 받음', state: r.stopped ? 'warn' : 'done', detail: `${r.text.trim().length.toLocaleString()}자` })
@@ -2248,7 +2325,7 @@ ${SETEUK_CHAT_KNOWLEDGE}` : base
     const cut = !r.stopped && /^(max_tokens|length|MAX_TOKENS)$/.test(r.finish)
     return {
       ok: true,
-      answer: r.text.trim() + (cut ? '\n\n(… 답이 길어 여기서 끊겼습니다. "이어서 써 줘" 라고 하면 이어 씁니다)' : ''),
+      answer: (veil ? veil.unmask(r.text.trim()) : r.text.trim()) + (cut ? '\n\n(… 답이 길어 여기서 끊겼습니다. "이어서 써 줘" 라고 하면 이어 씁니다)' : ''),
       sources: work?.used ?? [],
       ...(r.web ? { web: r.web } : {}),
       ...(dropped ? { dropped } : {}),

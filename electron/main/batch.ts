@@ -23,6 +23,7 @@ import { geminiModeOf, isModernGemini } from '../../shared/gemini'
 import { SUB_FILE_PROVIDER, SUB_FILE_TYPES, defaultModelOf, filesViaSub, fitChoice, savedChoice, subHalts } from '../../shared/subscription'
 import type { LocalSettings, ModelChoice, Provider } from '../../shared/types'
 import { DEFAULT_MODELS, isAutoModel } from '../../shared/types'
+import { VEIL_NOTE, openVeil, scout } from './veil'
 import { extractFile } from './extract'
 import { httpFetch } from './http'
 import { tablesToXlsx } from './ocr'
@@ -394,12 +395,19 @@ function resolve(s: LocalSettings, want: ModelChoice | null): { choice: ModelCho
 }
 
 /** 학생 한 명 */
-async function readStudent(c: ModelChoice, key: string, o: BatchOptions, files: Picked[], signal: AbortSignal): Promise<BatchResult> {
+async function readStudent(c: ModelChoice, key: string, raw: BatchOptions, files: Picked[], who: { name: string; sid: string }, signal: AbortSignal): Promise<BatchResult> {
   const { pieces, notes } = await piecesOf(files, c.provider, key === SUB_KEY)
   if (!pieces.length) throw new Error(notes.join(' · ') || '읽을 수 있는 파일이 없습니다.')
-  const system = batchSystem(o)
+  // 글은 가명으로 (3.9.15~) — 파일 이름에서 알게 된 이 학생의 이름 · 학번도 함께. 사진 · PDF 속 글자는 가릴 수 없다
+  const named = /^[가-힣]{2,5}$/.test(who.name) ? who.name : ''
+  const veil = openVeil({ roster: named ? [{ name: named, role: '학생' }] : [], more: /^\d{4,10}$/.test(who.sid) ? [who.sid] : [] })
+  await scout(veil, pieces.flatMap((p) => (p.type === 'text' ? [p.text] : [])), signal)
+  const o: BatchOptions = { ...raw, items: raw.items.map((x) => veil.mask(x)), seteukGuide: veil.mask(raw.seteukGuide), rubric: veil.mask(raw.rubric), note: veil.mask(raw.note) }
+  const shown = pieces.map((p) => (p.type === 'text' ? { ...p, text: veil.mask(p.text) } : p))
+  if (veil.leaks.size) throw new Error(veil.leakText())
+  const system = `${batchSystem(o)}${veil.pairs().length ? `\n\n${VEIL_NOTE}` : ''}`
   const items = o.items.map((x) => x.trim()).filter(Boolean)
-  const body: Piece[] = [...pieces, { type: 'text', text: '위 파일들은 한 학생의 결과물입니다. 지침대로 정리해 JSON 으로만 답해 주세요.' }]
+  const body: Piece[] = [...shown, { type: 'text', text: '위 파일들은 한 학생의 결과물입니다. 지침대로 정리해 JSON 으로만 답해 주세요.' }]
   let a: Answer | null = null
   let r: BatchResult | null = null
   // 답 모양이 깨졌으면 한 번 더
@@ -426,7 +434,9 @@ async function readStudent(c: ModelChoice, key: string, o: BatchOptions, files: 
   }
   if (a!.unread) notes.push(a!.unread)
   if (notes.length) r.note = [r.note, ...notes].filter(Boolean).join(' · ')
-  return { ...r, usage }
+  // 칸 이름까지 되돌린다 — 항목 이름에 가린 말이 있었으면 엑셀의 열과 어긋나지 않게
+  const back = veil.unmaskDeep(r)
+  return { ...back, items: Object.fromEntries(Object.entries(back.items).map(([k, v]) => [raw.items[o.items.findIndex((x) => x.trim() === k)]?.trim() ?? k, v])), usage }
 }
 
 /** 고른 학생들을 읽는다 — 한 명 끝날 때마다 화면에 알린다 */
@@ -439,7 +449,7 @@ export async function runBatch(req: BatchRequest, send: (p: BatchProgress) => vo
   if (!o.items.some((x) => x.trim()) && !o.seteuk && !o.grade) return { ok: false, error: '정리할 항목을 하나 이상 적거나 세특 · 채점을 켜 주세요.' }
   const r = resolve(loadLocalSettings(), req.model)
   if (!r) return { ok: false, error: 'AI API 키가 없습니다. [설정 → AI 연결] 에서 Gemini · OpenAI · Claude 가운데 하나의 키를 넣거나 Gemini 구독 로그인을 켜 주세요.' }
-  const list = (Array.isArray(req.students) ? req.students : []).map((s) => ({ key: String(s.key), files: (s.ids ?? []).map((id) => picked.get(String(id))).filter((f): f is Picked => !!f) }))
+  const list = (Array.isArray(req.students) ? req.students : []).map((s) => ({ key: String(s.key), who: { name: String(s.name ?? ''), sid: String(s.sid ?? '') }, files: (s.ids ?? []).map((id) => picked.get(String(id))).filter((f): f is Picked => !!f) }))
   if (!list.length) return { ok: false, error: '읽을 학생이 없습니다.' }
   const options: BatchOptions = { ...o, seteukLength: Math.max(50, Math.min(1500, Math.round(Number(o.seteukLength) || 200))) }
 
@@ -459,7 +469,7 @@ export async function runBatch(req: BatchRequest, send: (p: BatchProgress) => vo
       const timer = setTimeout(stop, viaSub ? SUB_TIMEOUT : TIMEOUT)
       try {
         if (!s.files.length) throw new Error('파일을 찾지 못했습니다. 폴더를 다시 골라 주세요.')
-        const result = await readStudent(r.choice, r.key, options, s.files, one.signal)
+        const result = await readStudent(r.choice, r.key, options, s.files, s.who, one.signal)
         doneCount++
         send({ job, key: s.key, status: 'done', result })
       } catch (e) {

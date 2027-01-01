@@ -10979,3 +10979,124 @@ button.link { padding-block: 3px; margin-block: -3px; }
 .sub-tip-box > span { display: block; margin-top: 10px; }
 :root .sub-tip-box table { width: 100%; border-collapse: collapse; }
 :root .sub-tip-box th, :root .sub-tip-box td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; font-size: 17px; }
+
+/* 개인정보 가리기 — 보내기 전 확인 (3.9.15~) */
+.ask-side-foot .pv {
+  flex: 1 1 100%;
+  margin: 0;
+}
+.ask-side-foot:has(.pv) {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pv {
+  margin: 10px 0;
+}
+.pv-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.pv-on {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.pv-off {
+  color: var(--danger);
+  font-weight: 600;
+}
+.pv-panel {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  max-height: 46vh;
+  overflow: auto;
+}
+.pv-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.pv-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 4px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.pv-items li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.pv-real {
+  overflow-wrap: anywhere;
+}
+.pv-items .muted {
+  white-space: nowrap;
+}
+.pv-items .link {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.pv-words {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px 18px;
+}
+.pv-words form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  align-content: flex-start;
+  gap: 6px;
+}
+.pv-words label {
+  flex: 1 1 150px;
+  font-size: 12.5px;
+}
+.pv-words input {
+  width: 100%;
+  margin-top: 3px;
+}
+.pv-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: 100%;
+}
+.pv-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px 2px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+}
+.pv-chip button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 2px 5px;
+  cursor: pointer;
+}
+.pv-text {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+}
+.chat-composer-wrap .pv {
+  margin: 0 0 8px;
+}

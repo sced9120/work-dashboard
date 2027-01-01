@@ -26,7 +26,7 @@ ok(op(25, undefined, 14) === '5~14' && op(25, undefined, 7) === '1~7', '끝만 �
 ok(op(25, 1, 25) === '1~25' && op(130, 1, 130) === '1~100' && op(130, 31, 130) === '31~130', '둘 다 적으면 100쪽까지')
 ok(S.filesGoSub({ provider: 'gemini', model: 'x', sub: true }) && !S.filesGoSub({ provider: 'gemini', model: 'x' }) && !S.filesGoSub({ provider: 'claude', model: 'x', sub: true }) && !S.filesGoSub(null), '사본이 남는다는 안내는 Gemini 구독일 때만')
 const src = (f) => require('fs').readFileSync(require('path').join(__dirname, '../src/pages', f), 'utf8')
-ok(/subNote && \([\s\S]{0,260}SUB_FILE_NOTE[\s\S]{0,120}chat-composer/.test(src('Chat.tsx')), '업무 도우미: 입력 칸 바로 위에')
+ok(/photos && \([\s\S]{0,160}PHOTO_NOTE[\s\S]{0,160}subNote && [\s\S]{0,120}SUB_FILE_NOTE[\s\S]{0,800}chat-composer/.test(src('Chat.tsx')), '업무 도우미: 입력 칸 바로 위에 (가릴 수 없다는 알림과 함께)')
 ok((src('committee/CommitteeWorkspace.tsx').match(/filesGoSub\(model\)[\s\S]{0,330}\{SUB_FILE_NOTE\}/g) || []).length === 2, '문서 작업실: 그림 보내기 · 쪽 보고 고치기 둘 다')
 
 console.log('\n2. 기본 모델')

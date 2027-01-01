@@ -10,6 +10,8 @@ import { exportIntent, firstHeading, prepareAnswerMd } from '../../shared/answer
 import type { ModelChoice } from '../../shared/types'
 import type { PageId } from '../App'
 import { queueCommitteeTab, takeChat, takeChatFiles } from '../lib/chatBridge'
+import { PHOTO_NOTE } from '../../shared/privacy'
+import PrivacyBox from '../components/PrivacyBox'
 import { openBundle } from '../lib/originals'
 import type { ChatDoc, Msg, Rec } from '../lib/chatStore'
 import { docsOf,
@@ -31,6 +33,7 @@ import { docsOf,
   planSummary,
   savePreset,
   sendChat,
+  setHide,
   setInstruction,
   setMode,
   setTrust,
@@ -563,7 +566,8 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
   const inputRef = useRef<HTMLTextAreaElement>(null)
   // 구독으로 갈 사진 · PDF 가 있으면 보내기 전에 알린다 (앞에서 올린 것도 이어 묻는 질문에 다시 실린다)
   const isBin = (f: ChatAttachment): boolean => f.kind !== 'text'
-  const subNote = filesGoSub(model) && (files.some(isBin) || !!rec?.messages.some((m) => m.attachments?.some(isBin)))
+  const photos = files.some(isBin) || !!rec?.messages.some((m) => m.attachments?.some(isBin))
+  const subNote = filesGoSub(model) && photos
 
   // 입력칸은 적는 만큼 늘어난다 (화면 높이의 40% 까지)
   useEffect(() => {
@@ -589,8 +593,8 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
       const made = newChat('work')
       if (now) {
         const s = await window.api.local.load()
-        // 사진 · PDF 가 구독으로 갈 수 있으면 바로 보내지 않는다 — 입력 칸의 안내를 먼저 보게
-        const look = subOn(s, SUB_FILE_PROVIDER) && with_.some((f) => f.kind !== 'text')
+        // 사진 · 스캔은 가릴 수 없다 — 바로 보내지 않고 입력 칸의 안내를 먼저 보게
+        const look = with_.some((f) => f.kind !== 'text')
         if (!look && (keyReady(s, 'openai') || geminiReady(s) || keyReady(s, 'claude') || s.exaone_key)) {
           void sendChat(made, draft, with_, { jobTitle, model: null })
           return
@@ -1169,10 +1173,20 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
                 ↓ 맨 아래로
               </button>
             )}
-            {subNote && (
+            {photos && (
               <div className="note note-warn small" role="note" style={{ marginBottom: 8 }}>
-                사진 · PDF 는 Gemini 구독 로그인으로 보냅니다. {SUB_FILE_NOTE}
+                {PHOTO_NOTE}
+                {subNote && <> 사진 · PDF 는 Gemini 구독 로그인으로 보냅니다. {SUB_FILE_NOTE}</>}
               </div>
+            )}
+            {hasKey && (
+              <PrivacyBox
+                chatId={id}
+                disabled={busy}
+                on={!chats.bare[id]}
+                onToggle={(on) => setHide(id, on)}
+                texts={() => [...(rec?.messages ?? []).filter((m) => m.role === 'user' && !m.error).flatMap((m) => [m.content, ...(m.attachments ?? []).map((f) => f.text ?? '')]).slice(-20), input, ...files.map((f) => f.text ?? '')]}
+              />
             )}
             <div className="chat-composer">
               {files.length > 0 && (
@@ -1209,13 +1223,13 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
                   {reading ? '읽는 중…' : '파일 올리기'}
                 </button>
                 <button
-                  className={`chat-tool ${chats.web ? 'on' : ''}`}
-                  aria-pressed={chats.web}
+                  className={`chat-tool ${chats.web && !chats.bare[id] ? 'on' : ''}`}
+                  aria-pressed={chats.web && !chats.bare[id]}
                   onClick={() => setWeb(!chats.web)}
-                  disabled={busy || !hasKey}
-                  title={chats.web ? '켜짐 — AI 가 필요할 때만 인터넷에서 찾아보고 출처를 답니다. 찾을 때마다 AI 회사가 요금을 조금 받습니다. 누르면 끕니다.' : '꺼짐 — 인터넷에서 찾지 않고 답합니다. 누르면 켭니다.'}
+                  disabled={busy || !hasKey || !!chats.bare[id]}
+                  title={chats.bare[id] ? '개인정보 가리기를 끈 대화에서는 인터넷 검색을 쓰지 않습니다.' : chats.web ? '켜짐 — AI 가 필요할 때만 인터넷에서 찾아보고 출처를 답니다. 찾을 때마다 AI 회사가 요금을 조금 받습니다. 누르면 끕니다.' : '꺼짐 — 인터넷에서 찾지 않고 답합니다. 누르면 켭니다.'}
                 >
-                  인터넷 검색 {chats.web ? '켜짐' : '꺼짐'}
+                  인터넷 검색 {chats.web && !chats.bare[id] ? '켜짐' : '꺼짐'}
                 </button>
                 <span className="spacer" />
                 {busy ? (
@@ -1232,7 +1246,7 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
             <p className="hint chat-foot-hint">
               답은 AI가 만든 것이라 틀릴 수 있습니다.{' '}
               {free ? (
-                <>올린 파일 · 적은 글은 그대로 AI 로 갑니다. 학생 이름은 가리고 올리면 안전합니다.</>
+                <>적은 글 · 올린 파일의 이름 · 연락처는 가명으로 바꿔 보냅니다. 빠뜨릴 수 있으니 [가려진 것 보기]로 확인해 주세요.</>
               ) : (
                 <>
                   <b>넣기 전에 날짜와 건수를, 저장하기 전에 칸마다 들어갈 글을 꼭 확인하세요.</b> 도우미는 더하기만 할 수 있고, 지우거나 고치지는 못합니다.

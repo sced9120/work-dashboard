@@ -14,7 +14,6 @@ import path from 'node:path'
 import { ATTACHED, extOf, joinParts, titleOf, type BundlePart, type DocBundle, type FilePreview, type PartText } from '../../shared/bundle'
 import { CHAT_MAX_FILE, type ChatAttachment } from '../../shared/chat'
 import { parseNoticeName } from '../../shared/notice'
-import { scrubPersonal } from './anonymize'
 import * as db from './db'
 import { extractFile } from './extract'
 import { hancomProblem, runHancom, said } from './hancomDoc'
@@ -176,12 +175,9 @@ function part(name: string, isHead: boolean, docId: number, chars: number, f?: d
 /** 고른 것만 (names 를 안 주면 모두). 본문은 언제나 싣는다 */
 const chosen = (b: DocBundle, names?: string[]): BundlePart[] => (names ? b.parts.filter((p) => p.part === '본문' || names.includes(p.name)) : b.parts)
 
-/** 본문 · 첨부의 글. AI 로 나가는 것이라 이름 · 연락처를 가린다. raw 는 이 PC 안에서만 쓸 때 */
-export function bundleTexts(b: DocBundle, names?: string[], raw = false): PartText[] {
-  return chosen(b, names).map((p) => {
-    const text = p.docId ? (db.getDoc(p.docId)?.content ?? '') : ''
-    return { name: p.name, part: p.part, text: raw ? text : scrubPersonal(text).text }
-  })
+/** 본문 · 첨부의 원래 글. AI 로 보내는 쪽(ai.ts)이 보내기 직전에 가명으로 바꾸고 답에서 되돌린다 (3.9.15~) */
+export function bundleTexts(b: DocBundle, names?: string[]): PartText[] {
+  return chosen(b, names).map((p) => ({ name: p.name, part: p.part, text: p.docId ? (db.getDoc(p.docId)?.content ?? '') : '' }))
 }
 
 /** 업무 도우미가 찾은 공문에 첨부까지 — 앞의 두 건만, 같은 공문의 다른 조각은 하나로 합친다 */

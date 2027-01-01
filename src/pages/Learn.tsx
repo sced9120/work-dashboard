@@ -29,6 +29,7 @@ import { loadTopicData } from '../lib/topicStore'
 import { todayStr } from '../lib/util'
 import DraftConfirm from '../components/DraftConfirm'
 import ModelPicker from '../components/ModelPicker'
+import PrivacyBox from '../components/PrivacyBox'
 import { shortDate } from '../components/StepChecklist'
 import YearPicker from '../components/YearPicker'
 import StoredDocsLearn from '../components/StoredDocsLearn'
@@ -92,7 +93,7 @@ export default function Learn({ jobTitle, onGo }: Props): JSX.Element {
   const [hasKey, setHasKey] = useState(true)
   const [preview, setPreview] = useState<string | null>(null)
   const [keepOriginal, setKeepOriginal] = useState(true)
-  /** AI 에 보내기 전에 이름·연락처를 ○○○ 으로 덮을지 */
+  /** AI 에 보내기 전에 이름·연락처를 가명으로 바꿀지 */
   const [scrub, setScrub] = useState(true)
   /**
    * 이 문서들이 몇 학년도 것인지. 손으로 고르지 않으면 마감 · 날짜가 든 학년도를 따른다.
@@ -228,10 +229,8 @@ export default function Learn({ jobTitle, onGo }: Props): JSX.Element {
         setJobProgress({ now: u.label, message: `${u.label} 분석 중` })
         // 못 읽은 붙임은 글이 빈 채로 넘어가 이름만 실린다.
         const joined = joinNotice(u.items.map((f) => ({ name: f.name, text: f.doc?.text ?? '' })))
-        // 켜 두면 개인정보를 가린 글을 보낸다. 파일 이름도 함께 가린다. 보관하는 원문은 그대로 둔다 —
-        // 학교 안에서는 원문이 필요하고, 밖으로 나가는 것만 가리면 되기 때문이다.
-        const hide = async (t: string): Promise<string> => (scrub ? (await window.api.privacy.scrub(t)).text : t)
-        const res = await window.api.ai.analyze({ filename: await hide(head.name), text: await hide(joined), kind: u.kind, jobTitle, model: model ?? undefined })
+        // 켜 두면 이름 · 연락처를 가명으로 바꿔 보내고, 뽑은 업무에서 되돌린다 (메인에서, 3.9.15~). 파일 이름도 함께 가린다
+        const res = await window.api.ai.analyze({ filename: head.name, text: joined, kind: u.kind, jobTitle, model: model ?? undefined, hide: scrub })
         if (!res.ok) {
           failed++
           addFailure(`${u.label} — ${res.error ?? '분석하지 못했습니다'}`)
@@ -564,12 +563,13 @@ export default function Learn({ jobTitle, onGo }: Props): JSX.Element {
               {hasKey ? (
                 <>
                   <ModelPicker feature="analyze" label="문서 분석에 쓸 모델" onReady={setModel} onChange={setModel} />
-                  <label className="row learn-check">
-                    <input type="checkbox" checked={scrub} onChange={(e) => setScrub(e.target.checked)} />
-                    <span className="small">
-                      개인정보를 가리고 AI에 보내기 <span className="muted">— 이름·연락처·주민등록번호·학번·주소를 ○○○ 으로 덮어 보냅니다. 보관하는 원문은 그대로 남습니다</span>
-                    </span>
-                  </label>
+                  <PrivacyBox
+                    on={scrub}
+                    onToggle={setScrub}
+                    disabled={busy}
+                    note="이름 · 연락처 · 주소를 가명으로 바꿔 보내고, 뽑은 업무에서 되돌립니다. 보관하는 원문은 그대로입니다."
+                    texts={() => ready.flatMap((u) => u.items.flatMap((f) => [f.name, f.doc?.text ?? '']))}
+                  />
                 </>
               ) : (
                 <p className="hint" style={{ marginTop: 0 }}>

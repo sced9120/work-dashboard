@@ -93,6 +93,10 @@ export interface ChatStreamRequest {
   model?: { provider: 'openai' | 'gemini' | 'claude' | 'exaone'; model: string }
   /** 인터넷 검색을 써도 되는지 (3.9.12~). 없으면 끔 */
   web?: boolean
+  /** 대화 번호 — 한 대화 안에서 같은 이름이 늘 같은 가명이 되게 (3.9.15~) */
+  chatId?: string
+  /** false 면 이름 · 연락처를 가리지 않는다. 없으면 가린다 */
+  hide?: boolean
 }
 
 export interface ChatStreamReply {

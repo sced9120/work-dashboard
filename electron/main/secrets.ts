@@ -10,6 +10,7 @@ import type {
   ModelChoice,
   Provider
 } from '../../shared/types'
+import { cleanWords } from '../../shared/privacy'
 import { DEFAULT_MODELS, MODEL_UPGRADES, isAutoModel } from '../../shared/types'
 
 /** 자동 모델 이름은 업무 도우미 전용 — 설정의 기본 모델로는 받지 않는다 */
@@ -85,9 +86,9 @@ interface StoredShape {
   open_at_login?: boolean
   start_hidden?: boolean
   /** base64로 인코딩된 암호문 */
-  enc?: { openai_key?: string; gemini_key?: string; claude_key?: string; exaone_key?: string; neis_key?: string; gcal_url?: string; relay_url?: string; relay_key?: string; relay_nkey?: string; vertex_sa?: string; vertex_express_key?: string }
+  enc?: { openai_key?: string; gemini_key?: string; claude_key?: string; exaone_key?: string; neis_key?: string; gcal_url?: string; relay_url?: string; relay_key?: string; relay_nkey?: string; privacy_words?: string; vertex_sa?: string; vertex_express_key?: string }
   /** 암호화를 못 쓰는 환경일 때만 사용 */
-  plain?: { openai_key?: string; gemini_key?: string; claude_key?: string; exaone_key?: string; neis_key?: string; gcal_url?: string; relay_url?: string; relay_key?: string; relay_nkey?: string; vertex_sa?: string; vertex_express_key?: string }
+  plain?: { openai_key?: string; gemini_key?: string; claude_key?: string; exaone_key?: string; neis_key?: string; gcal_url?: string; relay_url?: string; relay_key?: string; relay_nkey?: string; privacy_words?: string; vertex_sa?: string; vertex_express_key?: string }
 }
 
 /** 구독 로그인 표시 — 알려진 서비스의 true 만 남긴다 */
@@ -259,7 +260,18 @@ function readLocalSettings(): LocalSettings {
     gcal_url,
     relay_url,
     relay_key,
-    relay_nkey
+    relay_nkey,
+    ...readWords(useEnc ? decrypt(raw.enc?.privacy_words) : (raw.plain?.privacy_words ?? ''))
+  }
+}
+
+/** 더 가릴 말 · 가리지 않을 말 — 한 덩어리로 적어 둔다 */
+function readWords(raw: string): { privacy_more: string[]; privacy_keep: string[] } {
+  try {
+    const v = JSON.parse(raw || '{}') as { more?: unknown; keep?: unknown }
+    return { privacy_more: cleanWords(v.more), privacy_keep: cleanWords(v.keep) }
+  } catch {
+    return { privacy_more: [], privacy_keep: [] }
   }
 }
 
@@ -268,7 +280,7 @@ function readLocalSettings(): LocalSettings {
  * (다른 API 키와 달리 이 둘은 화면으로 내려가지 않는다. 화면이 저장할 때 빠져 있으면 저장돼 있던 값을 그대로 둔다.)
  */
 export function localForRenderer(s: LocalSettings): LocalSettings {
-  const { vertex_sa, vertex_express_key, ...rest } = s
+  const { vertex_sa, vertex_express_key, privacy_more: _more, privacy_keep: _keep, ...rest } = s
   return { ...rest, vertex_sa_set: !!(vertex_sa ?? '').trim(), vertex_express_key_set: !!(vertex_express_key ?? '').trim() }
 }
 
@@ -278,6 +290,9 @@ export function saveLocalSettings(next: LocalSettings): void {
   const prev = loadLocalSettings()
   const vertex_sa = next.vertex_sa === undefined ? (prev.vertex_sa ?? '') : next.vertex_sa
   const vertex_express_key = next.vertex_express_key === undefined ? (prev.vertex_express_key ?? '') : next.vertex_express_key.trim()
+  const more = next.privacy_more ?? prev.privacy_more ?? []
+  const keep = next.privacy_keep ?? prev.privacy_keep ?? []
+  const privacy_words = more.length || keep.length ? JSON.stringify({ more, keep }) : ''
   const out: StoredShape = {
     provider: next.provider,
     gemini_mode: next.gemini_mode === 'vertex' || next.gemini_mode === 'express' ? next.gemini_mode : 'key',
@@ -316,6 +331,7 @@ export function saveLocalSettings(next: LocalSettings): void {
       relay_url: enc(next.relay_url ?? ''),
       relay_key: enc(next.relay_key ?? ''),
       relay_nkey: enc(next.relay_nkey ?? ''),
+      privacy_words: enc(privacy_words),
       vertex_sa: enc(vertex_sa),
       vertex_express_key: enc(vertex_express_key)
     }
@@ -330,6 +346,7 @@ export function saveLocalSettings(next: LocalSettings): void {
       relay_url: next.relay_url ?? '',
       relay_key: next.relay_key ?? '',
       relay_nkey: next.relay_nkey ?? '',
+      privacy_words,
       vertex_sa,
       vertex_express_key
     }

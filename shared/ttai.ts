@@ -2,7 +2,7 @@
  * AI 로 시간표 읽기 — 학교마다 다른 시간표 모양을 표준 자료(교사 · 요일 · 교시 · 반 · 과목 · 블록 · 구분)로 바꾼다.
  *
  * 개인정보: AI 에는 이 PC 에서 글자를 가린 표만 보낸다. 요일 · 교시 · 학년 · 창체 같은 시간표 낱말과 숫자 · 영문 묶음 글자는
- * 그대로 두고, 그 밖의 한글 낱말(선생님 이름 · 과목 · 학교 이름)은 모두 W1, W2 … 로 바꾼다(같은 낱말은 같은 기호).
+ * 그대로 두고, 그 밖의 한글 낱말(선생님 이름 · 과목 · 학교 이름)과 전화번호 · 이메일 · 네 글자 넘는 영문은 모두 W1, W2 … 로 바꾼다(같은 낱말은 같은 기호).
  * 받은 답의 기호는 이 PC 에서 되돌린다. 칸 색깔은 보내지 않고, AI 가 알려 준 칸 자리(줄 · 열)로 이 PC 에서 붙인다.
  *
  * 순서: ① 표의 짜임(머리줄 · 첫 자료줄 · 한 사람(반)이 몇 줄인지)을 묻고 ② 자료줄을 몇 묶음으로 나눠 수업마다 한 줄로 받는다.
@@ -21,6 +21,9 @@ const KEEP = new Set(
 )
 const DAYS_ONLY = /^[월화수목금토일]+$|^[월화수목금토일]요일$/
 
+/** 이메일 · 주민등록번호 · 전화번호와 한글 · 긴 영문 낱말(외국인 선생님 이름) — 모두 기호로 (번호 · 영문은 3.9.15~) */
+const SECRET = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?<!\d)\d{6}\s?[-–]\s?[1-8]\d{6}(?!\d)|(?<![\d-])0\d{1,2}[-.)\s]{0,2}\d{3,4}[-.\s]?\d{4}(?!\d)|[A-Za-z]{4,}|[가-힣]+/g
+
 export interface MaskedSheet {
   /** 가린 글 (원래 칸 모양 그대로) */
   rows: string[][]
@@ -28,7 +31,7 @@ export interface MaskedSheet {
   words: string[]
 }
 
-/** 시트의 한글 낱말을 가린다. 너무 큰 표는 잘라 읽는다 */
+/** 시트의 한글 낱말 · 번호를 가린다. 너무 큰 표는 잘라 읽는다 */
 export function maskSheet(sheet: SheetText, maxRows = 400, maxCols = 60): MaskedSheet {
   const index = new Map<string, number>()
   const words: string[] = []
@@ -48,7 +51,7 @@ export function maskSheet(sheet: SheetText, maxRows = 400, maxCols = 60): Masked
         .replace(/\r/g, '')
         .trim()
         .replace(/\n+/g, ' / ')
-        .replace(/[가-힣]+/g, tok)
+        .replace(SECRET, tok)
     )
   )
   return { rows, words }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import PrivacyBox from './PrivacyBox'
 import BusyButton from './BusyButton'
 import type { ModelChoice } from '../../shared/types'
 import type { DocBundle } from '../../shared/bundle'
@@ -30,7 +31,7 @@ interface Props {
 
 /**
  * 받은 공문으로 기안문 쓰기 — 보관된 공문 한 건(본문 + 고른 첨부)을 근거로 AI 가 기안문 초안을 쓴다.
- * 공문 속 이름 · 연락처는 가린 채 보낸다. 쓰는 동안 옆에서 한글 문서 모양으로 보고(3.9.11~), 붙임 문서까지 이어서 만든다.
+ * 공문 속 이름 · 연락처는 가명으로 바꿔 보내고 받은 글에서 되돌린다. 쓰는 동안 옆에서 한글 문서 모양으로 보고(3.9.11~), 붙임 문서까지 이어서 만든다.
  */
 export default function GianmunCard({ docId, docName, start, task, picked, onClose, onLeave, onSaved }: Props): JSX.Element {
   const toast = useToast()
@@ -211,6 +212,16 @@ export default function GianmunCard({ docId, docName, start, task, picked, onClo
           <span>지금 쓴 기안문({gianmunKind(wrote!).label})의 일정 · 대상 · 예산을 이어받아 쓰기</span>
         </label>
       )}
+      <PrivacyBox
+        disabled={busy}
+        note="공문 · 첨부 속 이름 · 연락처를 가명으로 바꿔 보내고, 기안문에서 되돌립니다."
+        texts={async () => {
+          const body = (await window.api.docs.get(head))?.content ?? ''
+          const parts: string[] = []
+          for (const p of atts.filter((x) => names.includes(x.name) && x.docId)) parts.push((await window.api.docs.get(p.docId!))?.content ?? '')
+          return [body, ...parts, ref.title, extra, nextKind && carry ? text : '']
+        }}
+      />
       <div className="row" style={{ gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
         <ModelPicker feature="scenario" label="쓸 모델" onReady={setModel} onChange={setModel} />
         <button className="btn btn-primary" onClick={() => void make()} disabled={busy}>

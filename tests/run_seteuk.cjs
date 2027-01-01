@@ -68,7 +68,7 @@ global.fetch = async (url, opts = {}) => {
   ok(m0[0].role === 'system' && m0[0].content.includes('# 배경') && m0[0].content.includes('600바이트') && m0[0].content.includes('함수 탐구'), '규칙은 system 으로 — 활동 · 분량 포함')
   ok(m0[1].role === 'user' && m0[1].content.startsWith('[학생 자료]\n학생1') && m0[1].content.includes('학생2가 물은'), `관찰 기록은 가명으로: ${m0[1].content}`)
   all = await call('seteuk:load')
-  ok(all.rows.a1['1-1'].ai === '가나다은 구간마다 기울기를 비교하여 변화율을 설명함. 질문에 그래프로 답함.', `가명 되돌림 · 따옴표 · 굵게 · 줄바꿈 걷어 냄: ${all.rows.a1['1-1'].ai}`)
+  ok(all.rows.a1['1-1'].ai === '가나다는 구간마다 기울기를 비교하여 변화율을 설명함. 질문에 그래프로 답함.', `가명 되돌림 · 따옴표 · 굵게 · 줄바꿈 걷어 냄: ${all.rows.a1['1-1'].ai}`)
   ok(all.rows.a1['1-2'].ai === '풀이를 고쳐 다시 설명함.' && all.rows.a1['1-2'].final === '선생님이 미리 쓴 최종본', '초안만 바뀌고 최종본은 그대로')
   const prog = calls.sent.filter((x) => x.ch === 'seteuk:progress').map((x) => x.payload)
   ok(prog.length === 3 && prog[2].done === 3 && prog[2].total === 3 && prog[0].id === '1-1' && prog[0].row.ai.includes('변화율') && prog.every((x) => x.job === 'j1'), '진행 소식 — 학생마다 한 번, 받은 글과 함께')

@@ -40,12 +40,15 @@ process.stdin.on('data', (b) => {
   if (mode === 'denied') { for (const p of paths) read('ERROR', p); return done('사진에는 나무가 있습니다') }
   if (mode === 'blind') return done('사진에는 나무가 있습니다')
   for (const p of mode === 'last' ? paths.slice(-1) : paths) { read('ACTIVE', p); if (mode === 'guess') read('DONE', '/workspace/x.png'); read('DONE', p, p.endsWith('.pdf') ? (mode === 'half' ? { StartPage: 1, EndPage: 2 } : mode === 'endonly' ? { EndPage: 12 } : { StartPage: 1, EndPage: 10 }) : undefined) }
-  setTimeout(() => {
+  const answer = () => {
     if (q.includes('JSON 으로만')) return done(JSON.stringify({ items: { 제목: '읽음' + nth }, note: '' }))
     const m = /전체 \\d+쪽 문서 가운데 (\\d+)~(\\d+)쪽/.exec(q)
     if (/출력해주세요/.test(q)) { let t = '| 페이지 | 이름 | 내용 |\\n|---|---|---|'; for (let i = m ? +m[1] : 1; i <= (m ? +m[2] : 1); i++) t += '\\n| ' + i + ' | 학생' + i + ' | 글' + i + ' |'; return done(t) }
     done('본 답 ' + paths.length)
-  }, +process.env.FAKE_MS || 0)
+  }
+  // hold — 시험이 놓아 줄 때까지 답하지 않는다 (시간에 기대지 않게)
+  if (mode === 'hold') { const t = setInterval(() => { if (fs.existsSync(process.env.FAKE_HOLD)) { clearInterval(t); answer() } }, 30); return }
+  setTimeout(answer, +process.env.FAKE_MS || 0)
 })
 process.stdin.on('end', () => process.exit(0))
 `
@@ -55,6 +58,7 @@ else fs.writeFileSync(path.join(bin, 'agy'), `#!/bin/sh\nexec "${process.execPat
 process.env.PATH = bin + path.delimiter + process.env.PATH
 process.env.FAKE_AGY_LOG = LOG
 process.env.FAKE_SECRET = SECRET
+process.env.FAKE_HOLD = path.join(USER_DATA, 'hold-go')
 delete process.env.NODE_OPTIONS
 
 const fetched = []
@@ -66,7 +70,7 @@ const left = () => (fs.existsSync(BASE) ? fs.readdirSync(BASE) : [])
 const runs = () => fs.readFileSync(LOG, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
 const asks = () => runs().filter((x) => x.q)
 const mode = (m, ms = 0) => { process.env.FAKE_AGY = m; process.env.FAKE_MS = String(ms); fs.writeFileSync(LOG, '') }
-const started = async (n = 1) => { for (let i = 0; i < 200 && asks().length < n; i++) await wait(50) }
+const started = async (n = 1, tries = 200) => { for (let i = 0; i < tries && asks().length < n; i++) await wait(50) }
 
 let n = 0
 async function chat(attachments, { text = '이 사진 설명해 줘', during, provider = 'gemini', before = [] } = {}) {
@@ -221,12 +225,14 @@ function locked(x) {
   for (const e of runs().flatMap((e) => (e.q ? [[e.start, 1]] : [[e.end, -1]])).sort((p, q) => p[0] - q[0])) over = Math.max(over, (cur += e[1]))
   ok(asks().length === 4 && over === 1, `탭 넷을 함께 읽어도 첨부가 있는 agy 는 하나씩 (함께 ${over})`)
   for (const t of ['s1', 's2', 's3', 's4', 'p2', 'p3', 'p4']) await call('ocr:clear', t)
-  mode('normal', 800)
+  mode('hold')
   const scanning = call('ocr:run', { tab: 'p1', ids: [await pick(P.png)], note: '', model: '' })
-  await started()
+  await started(1, 600)
   const plain = chat([], { text: '안녕' })
-  await started(2)
-  const both = !runs().some((e) => e.end)
+  // 둘 다 시작했는데 아직 아무도 답하지 않았으면 함께 도는 것. 그 뒤에 둘 다 놓아 준다
+  await started(2, 600)
+  const both = asks().length === 2 && !runs().some((e) => e.end)
+  fs.writeFileSync(process.env.FAKE_HOLD, '')
   await Promise.all([scanning, plain])
   ok(both, '첨부가 없는 질문은 읽는 동안에도 함께 돈다')
   await call('ocr:clear', 'p1')

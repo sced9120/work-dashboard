@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import PrivacyBox from './PrivacyBox'
 import type { FormFillResult, FormLayout, HwpForm } from '../../shared/hwpform'
 import type { AliasPair, ModelChoice } from '../../shared/types'
 import type { PageId } from '../App'
@@ -440,7 +441,7 @@ export function HwpFormMaker({ form, content, onContent, aliases, hasKey, onGo, 
                 항목 수가 양식과 달라도 되고, 모르는 자리를 ( ) 로 비워 두지 않습니다. 인사말·안내 문구처럼 늘 같은 글은
                 양식 그대로 살립니다.
                 <br />
-                AI 에게는 파일이 아니라 <b>양식의 문단·표 모습</b>만 보냅니다. 보내기 전에 이름·학번은 가명으로 바꾸고,
+                AI 에게는 파일이 아니라 <b>양식의 문단·표 모습</b>만 보냅니다. 보내기 전에 이름·학번·연락처는 가명으로 바꾸고,
                 양식에 남아 있던 이름은 ○○○ 으로 가립니다. 받아서 다시 실명으로 되돌립니다.
               </div>
             </div>
@@ -448,6 +449,7 @@ export function HwpFormMaker({ form, content, onContent, aliases, hasKey, onGo, 
             {hasKey ? (
               <>
                 <ModelPicker feature="scenario" label="새 문서 쓰기에 쓸 모델" onReady={setModel} onChange={setModel} />
+                <PrivacyBox note="적은 내용의 이름 · 연락처를 가명으로 바꿔 보내고, 새 문서에서 되돌립니다." texts={() => [content]} />
                 <div className="row" style={{ marginBottom: 12 }}>
                   <button className="btn btn-primary" onClick={runAi} disabled={!content.trim()}>
                     {runKey ? '다시 쓰기' : 'AI로 새 문서 쓰기'}

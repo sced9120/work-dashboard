@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import PrivacyBox from '../components/PrivacyBox'
 import type { DocFull, ModelChoice, SearchHit } from '../../shared/types'
 import { geminiReady } from '../../shared/gemini'
 import { keyReady } from '../../shared/subscription'
@@ -118,37 +119,42 @@ export default function Search({ jobTitle, onGo }: Props): JSX.Element {
   const helpRoom = Math.min(HELP_LIMIT, helpHits.length, SOURCE_LIMIT - Math.min(SOURCE_LIMIT, hits?.length ?? 0))
   const helpBase = Math.min(SOURCE_LIMIT, hits?.length ?? 0)
 
+  /** 요약에 실을 근거 — 보내기 전 확인도 같은 것을 본다 */
+  const gather = async (): Promise<{ label: string; text: string }[]> => {
+    const top = sorted.slice(0, SOURCE_LIMIT)
+    const sources: { label: string; text: string }[] = []
+
+    for (const h of top) {
+      if (h.kind === 'document') {
+        const full = await window.api.docs.get(h.id)
+        sources.push({
+          label: `${h.title}${h.date ? ` (${h.date})` : ''}`,
+          text: full?.content ?? h.snippets.join('\n')
+        })
+      } else {
+        sources.push({
+          label: `${h.kind === 'journal' ? '업무 일지' : h.kind === 'memo' ? '자유 메모' : '업무'}: ${h.title} (${h.subtitle})`,
+          text: h.snippets.join('\n')
+        })
+      }
+    }
+    for (const h of helpHits.slice(0, helpRoom)) {
+      sources.push({
+        label: `도움자료: ${h.group} › ${h.title}`,
+        text:
+          `교육청 학교업무 도움자료의 자료 폴더입니다(${h.group} › ${h.section}). 파일 ${h.fileCount}개가 들어 있고, 내용은 없고 이름만 있습니다.\n` +
+          (h.matched.length ? `검색어가 걸린 파일:\n${h.matched.map((f) => `- ${f}`).join('\n')}` : '업무 이름에 검색어가 걸렸습니다.')
+      })
+    }
+    return sources
+  }
+
   const summarize = async (): Promise<void> => {
     if (!hits || hits.length + helpHits.length === 0) return
     setAnswering(true)
     setAnswer('')
     try {
-      const top = sorted.slice(0, SOURCE_LIMIT)
-      const sources: { label: string; text: string }[] = []
-
-      for (const h of top) {
-        if (h.kind === 'document') {
-          const full = await window.api.docs.get(h.id)
-          sources.push({
-            label: `${h.title}${h.date ? ` (${h.date})` : ''}`,
-            text: full?.content ?? h.snippets.join('\n')
-          })
-        } else {
-          sources.push({
-            label: `${h.kind === 'journal' ? '업무 일지' : h.kind === 'memo' ? '자유 메모' : '업무'}: ${h.title} (${h.subtitle})`,
-            text: h.snippets.join('\n')
-          })
-        }
-      }
-      for (const h of helpHits.slice(0, helpRoom)) {
-        sources.push({
-          label: `도움자료: ${h.group} › ${h.title}`,
-          text:
-            `교육청 학교업무 도움자료의 자료 폴더입니다(${h.group} › ${h.section}). 파일 ${h.fileCount}개가 들어 있고, 내용은 없고 이름만 있습니다.\n` +
-            (h.matched.length ? `검색어가 걸린 파일:\n${h.matched.map((f) => `- ${f}`).join('\n')}` : '업무 이름에 검색어가 걸렸습니다.')
-        })
-      }
-
+      const sources = await gather()
       const res = await window.api.ai.answer({
         jobTitle,
         query: query.trim(),
@@ -269,6 +275,7 @@ export default function Search({ jobTitle, onGo }: Props): JSX.Element {
             {hits.length + helpHits.length > 0 && hasKey && (
               <div style={{ marginTop: 12 }}>
                 <ModelPicker feature="summary" label="요약에 쓸 모델" onReady={setModel} onChange={setModel} />
+                <PrivacyBox disabled={answering} note="검색어와 찾은 자료의 이름 · 연락처를 가명으로 바꿔 보내고, 요약에서 되돌립니다." texts={async () => [query, ...(await gather()).flatMap((x) => [x.label, x.text])]} />
               </div>
             )}
 

@@ -146,6 +146,9 @@ export interface LocalSettings {
   relay_key: string
   /** 폰 화면의 학생 이름을 잠그는 열쇠 — 폰 주소의 # 뒤에만 실린다(구글로 가지 않음) */
   relay_nkey?: string
+  /** AI 에 보낼 때 더 가릴 말 · 가리지 않을 말 (3.9.15~). 이름이 들어가므로 키처럼 이 PC 에만 두고, [privacy:words] 통로로만 바뀐다 */
+  privacy_more?: string[]
+  privacy_keep?: string[]
 }
 
 export interface ExtractedDoc {

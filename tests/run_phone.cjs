@@ -157,7 +157,8 @@ ok(Ag.actionGuide('2026-11-13').includes('"종류":"출결"') && Ag.actionGuide(
   const r = await call('ai:chatStream', { reqId: 'z1', mode: 'work', jobTitle: '담임', instruction: '', history: [{ role: 'user', content: '오늘 우리 반 결석한 학생 정리해 줘. 학생ㄷ이름 서류는?' }], model: { provider: 'gemini', model: 'gemini-test' } })
   const sys = JSON.parse(body).systemInstruction.parts[0].text
   ok(r.ok !== false && sys.includes('우리 반 출결 기록') && /3번 결석\(질병\) — 병원 \[서류 아직 · \d+\. \d+\.\([일월화수목금토]\)까지\] \[나이스 아직\] \[폰으로 넣음\]/.test(sys), '오늘 출결 · 챙길 것 · 폰 표시')
-  ok(sys.includes('학생ㄷ이름 = 3번') && !sys.includes('학생ㄱ이름'), '질문에 나온 학생만 이름 = 번호, 다른 이름은 싣지 않음')
+  const alias = /(학생\d+) = 3번/.exec(sys)?.[1]
+  ok(alias && body.includes(`정리해 줘. ${alias} 서류는?`) && !/학생[ㄱ-ㅎ]이름/.test(body), `질문에 나온 학생만 가명 = 번호, 이름은 나가지 않음 (${alias})`)
   ok(sys.includes('"종류":"출결"'), '출결 넣는 법도 함께')
   script = [(e) => { body = e.body; return new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: '네' }] }, finishReason: 'STOP' }] })}\r\n\r\n`)); c.close() } }), { status: 200, headers: { 'content-type': 'text/event-stream' } }) }]
   await call('ai:chatStream', { reqId: 'z2', mode: 'work', jobTitle: '담임', instruction: '', history: [{ role: 'user', content: '이번 시험 결과 분석 방법 알려 줘' }], model: { provider: 'gemini', model: 'gemini-test' } })

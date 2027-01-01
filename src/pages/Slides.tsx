@@ -1,10 +1,11 @@
+import PrivacyBox from '../components/PrivacyBox'
 import Icon from '../components/Icon'
 import { useEffect, useMemo, useState } from 'react'
 import type { Deck, DesignSource, Slide, SlideKind, SlideTheme } from '../../shared/slides'
 import { geminiReady } from '../../shared/gemini'
 import { keyReady } from '../../shared/subscription'
 import { BUILTIN_DESIGNS, SLIDE_KINDS, bodyText, builtinSource, withBody } from '../../shared/slides'
-import type { ModelChoice, ScrubHit } from '../../shared/types'
+import type { ModelChoice } from '../../shared/types'
 import type { PageId } from '../App'
 import { useConfirm } from '../lib/confirm'
 import { useToast } from '../lib/toast'
@@ -152,7 +153,7 @@ export default function Slides({ onGo }: Props): JSX.Element {
   const [hasKey, setHasKey] = useState(true)
   const [model, setModel] = useState<ModelChoice | null>(null)
   const [busy, setBusy] = useState<'' | '짜는 중' | '읽는 중' | '저장 중'>('')
-  const [hits, setHits] = useState<ScrubHit[]>([])
+  const [hidden, setHidden] = useState('')
   const [saved, setSaved] = useState<{ path: string; notes: string[] } | null>(null)
 
   useEffect(() => {
@@ -225,25 +226,21 @@ export default function Slides({ onGo }: Props): JSX.Element {
     }
     setBusy('짜는 중')
     setSaved(null)
-    setHits([])
+    setHidden('')
     try {
-      let material = st.material
-      if (st.scrub && material.trim()) {
-        const res = await window.api.privacy.scrub(material)
-        material = res.text
-        setHits(res.hits)
-      }
       const res = await window.api.slides.draft({
         input: {
           topic: st.topic.trim(),
           audience: st.audience.trim(),
           count: st.count,
           minutes: Number(st.minutes) || 0,
-          material,
+          material: st.material,
           notes: st.wantNotes
         },
-        model: model ?? undefined
+        model: model ?? undefined,
+        hide: st.scrub
       })
+      setHidden(res.hidden ?? '')
       if (!res.ok || !res.deck) {
         toast(res.error ?? '만들지 못했습니다.', 'err')
         return
@@ -294,7 +291,7 @@ export default function Slides({ onGo }: Props): JSX.Element {
     if (!ok) return
     setSt(INITIAL)
     setSaved(null)
-    setHits([])
+    setHidden('')
   }
 
   const theme = st.design.theme
@@ -378,14 +375,11 @@ export default function Slides({ onGo }: Props): JSX.Element {
             <input type="checkbox" checked={st.wantNotes} onChange={(e) => set('wantNotes', e.target.checked)} />
             발표 메모(대본)도 쓰기
           </label>
-          <label className="row" style={{ gap: 6, cursor: 'pointer' }}>
-            <input type="checkbox" checked={st.scrub} onChange={(e) => set('scrub', e.target.checked)} />
-            자료 속 이름·연락처·학번은 ○○○ 으로 가리고 보내기
-          </label>
         </div>
-        {hits.length > 0 && (
+        <PrivacyBox on={st.scrub} onToggle={(on) => set('scrub', on)} disabled={!!busy} note="이름 · 연락처 · 주소를 가명으로 바꿔 보내고, 짠 슬라이드에서 되돌립니다." texts={() => [st.topic, st.audience, st.material]} />
+        {hidden && (
           <div className="note note-info" style={{ marginTop: 10 }}>
-            보내기 전에 가렸습니다: {hits.map((h) => `${h.label} ${h.n}곳`).join(', ')}
+            가명으로 바꿔 보내고 슬라이드에서 되돌렸습니다: {hidden}
           </div>
         )}
       </div>

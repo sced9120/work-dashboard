@@ -18,6 +18,7 @@ import { requestSettingsSection } from '../../lib/settingsNav'
 import { todayStr } from '../../lib/util'
 import { SUB_FILE_NOTE, filesGoSub } from '../../../shared/subscription'
 import ModelPicker from '../../components/ModelPicker'
+import PrivacyBox from '../../components/PrivacyBox'
 import StandardPicker, { appendStandards } from '../../components/StandardPicker'
 import { PersonalNote } from '../../components/HwpForms'
 import { openTask } from '../../lib/dueSteps'
@@ -550,7 +551,7 @@ export default function CommitteeWorkspace({ c }: { c: CommitteeState }): JSX.El
 
         <div className={`note ${doc?.personal ? 'note-danger' : 'note-info'}`} style={{ marginTop: 10 }}>
           적은 내용과 근거 자료는 AI 회사 서버로 전송됩니다. 보내기 전에 사람 이름 · 학번은 가명(관련인A · 사람1 …)으로 바꾸고
-          휴대전화 · 주민번호는 가린 뒤, 돌아온 글에서 실명으로 되돌립니다. 가명표는 이 PC에만 있습니다.{' '}
+          연락처 · 주소 · 계좌도 가명으로, 주민번호는 지운 뒤, 돌아온 글에서 원래 값으로 되돌립니다. 가명표는 이 PC에만 있습니다.{' '}
           <button className="link" onClick={() => setShowNames((v) => !v)}>
             {showNames ? '더 가릴 이름 접기' : '더 가릴 이름 적기'}
           </button>
@@ -561,6 +562,7 @@ export default function CommitteeWorkspace({ c }: { c: CommitteeState }): JSX.El
             </div>
           )}
         </div>
+        <PrivacyBox note="제목 · 내용을 미리 봅니다. 근거 자료의 글도 보낼 때 같은 방법으로 가립니다." disabled={!!busy} texts={() => [st.title, st.content]} />
       </div>
 
       {/* ④ 설계도 */}

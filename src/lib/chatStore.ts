@@ -100,6 +100,8 @@ interface State {
   memory: string
   /** 인터넷 검색을 써도 되는지 — 처음에는 켜 둔다. AI 가 필요할 때만 찾는다 (3.9.12~) */
   web: boolean
+  /** 개인정보 가리기를 끈 대화 (3.9.15~). 기본은 켜짐이고, 끈 것은 저장하지 않는다 */
+  bare: Record<string, boolean>
 }
 
 const CURRENT_KEY = 'wd_chat_current'
@@ -138,7 +140,7 @@ function draft(mode?: ChatMode): Rec {
 }
 
 const first = draft()
-let state: State = { loaded: false, metas: [], currentId: first.id, recs: { [first.id]: first }, live: {}, trust: {}, presets: [], memory: '', web: store.get(WEB_KEY) !== '0' }
+let state: State = { loaded: false, metas: [], currentId: first.id, recs: { [first.id]: first }, live: {}, trust: {}, presets: [], memory: '', web: store.get(WEB_KEY) !== '0', bare: {} }
 const listeners = new Set<() => void>()
 const set = (patch: Partial<State>): void => {
   state = { ...state, ...patch }
@@ -270,6 +272,9 @@ export function setWeb(on: boolean): void {
   store.set(WEB_KEY, on ? '1' : '0')
   set({ web: on })
 }
+
+/** 이 대화에서 개인정보 가리기 켜기 · 끄기 — 프로그램을 다시 켜면 켜짐으로 돌아온다 */
+export const setHide = (id: string, on: boolean): void => set({ bare: { ...state.bare, [id]: !on } })
 
 export async function saveMemory(text: string): Promise<void> {
   set({ memory: await window.api.chats.saveMemory(text) })
@@ -439,10 +444,12 @@ async function ask(id: string, rec: Rec, ctx: { jobTitle: string; model: ModelCh
   const reqId = uid()
   set({ live: { ...state.live, [id]: { reqId, text: '', steps: [] } } })
   const files = formFilesOf(rec)
+  const who = { chatId: id, hide: !state.bare[id] }
   let res
   try {
     res = await window.api.ai.chatStream({
       reqId,
+      ...who,
       mode: rec.mode,
       jobTitle: ctx.jobTitle,
       instruction: rec.instruction,
@@ -482,6 +489,7 @@ async function ask(id: string, rec: Rec, ctx: { jobTitle: string; model: ModelCh
         set({ live: { ...state.live, [id]: { ...(state.live[id] ?? { reqId, steps: [] }), text: split.text } } })
         const again = await window.api.ai.chatStream({
           reqId: uid(),
+          ...who,
           mode: rec.mode,
           jobTitle: ctx.jobTitle,
           instruction: rec.instruction,
@@ -506,6 +514,7 @@ async function ask(id: string, rec: Rec, ctx: { jobTitle: string; model: ModelCh
         set({ live: { ...state.live, [id]: { ...(state.live[id] ?? { reqId, steps: [] }), text: split.text } } })
         const again = await window.api.ai.chatStream({
           reqId: uid(),
+          ...who,
           mode: rec.mode,
           jobTitle: ctx.jobTitle,
           instruction: rec.instruction,

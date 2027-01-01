@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import PrivacyBox from './PrivacyBox'
 import type { Doc, DocKind, ModelChoice, Task, TaskDraft } from '../../shared/types'
 import { dueChoicesFor, NOTICE } from '../../shared/gongmun'
 import { todayStr } from '../lib/util'
@@ -58,7 +59,7 @@ export default function StoredDocsLearn({ jobTitle, kind, model, onKind }: Props
   const now = job.now
   const failed = job.failed
 
-  /** AI 에 보내기 전에 이름·연락처를 ○○○ 으로 덮을지 */
+  /** AI 에 보내기 전에 이름·연락처를 가명으로 바꿀지 */
   const [scrub, setScrub] = useState(true)
 
   /**
@@ -235,12 +236,12 @@ export default function StoredDocsLearn({ jobTitle, kind, model, onKind }: Props
         }
 
         const joined = joinNotice(parts)
-        // 켜 두면 개인정보를 가린 글만 나간다. 보관된 원문은 손대지 않는다.
-        const text = scrub ? (await window.api.privacy.scrub(joined)).text : joined
 
+        // 켜 두면 이름 · 연락처를 가명으로 바꿔 보내고 뽑은 업무에서 되돌린다. 보관된 원문은 손대지 않는다.
         const res = await window.api.ai.analyze({
-          filename: scrub ? (await window.api.privacy.scrub(head.filename)).text : head.filename,
-          text,
+          filename: head.filename,
+          text: joined,
+          hide: scrub,
           kind,
           jobTitle,
           model: model ?? undefined
@@ -500,22 +501,17 @@ export default function StoredDocsLearn({ jobTitle, kind, model, onKind }: Props
         </div>
       </div>
 
-      <label className="row" style={{ gap: 6, cursor: 'pointer', marginTop: 12 }}>
-        <input
-          type="checkbox"
-          checked={scrub}
-          onChange={(e) => setScrub(e.target.checked)}
-          disabled={busy}
-          style={{ width: 15, height: 15, accentColor: 'var(--accent)' }}
-        />
-        <span className="small">
-          개인정보를 가리고 AI에 보내기{' '}
-          <span className="muted">
-            — 이름·연락처·주민등록번호·학번·주소를 ○○○ 으로 덮어 보냅니다. 보관된 원문은 그대로
-            남습니다
-          </span>
-        </span>
-      </label>
+      <PrivacyBox
+        on={scrub}
+        onToggle={setScrub}
+        disabled={busy}
+        note="이름 · 연락처 · 주소를 가명으로 바꿔 보내고, 뽑은 업무에서 되돌립니다. 보관된 원문은 그대로입니다."
+        texts={async () => {
+          const out: string[] = []
+          for (const d of runGroups.flatMap((g) => g.items).slice(0, 20)) out.push(d.filename, (await window.api.docs.get(d.id))?.content ?? '')
+          return out
+        }}
+      />
 
       <div className="row row-end" style={{ marginTop: 12 }}>
         <button

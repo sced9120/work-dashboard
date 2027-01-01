@@ -47,6 +47,9 @@ node -r ./tests/hook.cjs ./tests/run_exaone.cjs    # K-EXAONE (LG) 연결
 node -r ./tests/hook.cjs ./tests/run_modellist.cjs # [최신 목록 불러오기] — ai:listModels
 node -r ./tests/hook.cjs ./tests/run_subagy.cjs    # Gemini 구독(agy) — 모델 이름을 거절하면 모델 없이 한 번만 다시 (가짜 agy)
 node -r ./tests/hook.cjs ./tests/run_subfiles.cjs  # 사진 · 스캔 PDF 를 Gemini 구독(agy)으로 — 업무 도우미 · 문서 작업실 · 문서 스캔 · 폴더째 정리 (가짜 agy)
+node ./tests/t_veil.cjs                              # 개인정보 가명처리 — 되돌리기 · 조사 · 충돌 · 토막 · 시간표
+node -r ./tests/hook.cjs ./tests/run_veil.cjs      # 글을 보내는 모든 길에서 가명으로 나가고 답 · 파일은 원래 값인지 (가짜 AI · 가짜 agy)
+node -r ./tests/hook.cjs ./tests/run_pii.cjs       # 이름 보조 탐지 — 인터넷 없이 · 안 되면 1단계로 · 놓침 견주기 (지어낸 글 40개)
 node tests/t_submodels.cjs                         # 구독에서 쓸 수 있는 모델 — agy 목록 읽기 · 구독용과 API 용 선택 (빌드 없이)
 node -r ./tests/hook.cjs ./tests/run_submodels.cjs # 구독용 모델 목록(가짜 agy) · API 로 새지 않음 · 3.9.14 모델 올리기
 node -r ./tests/hook.cjs ./tests/run_seteuk.cjs    # 세특 작성실 (명단 · 활동 · 초안 받기)
@@ -196,5 +199,8 @@ Electron 의 Node 로 돌리려면 `ELECTRON_RUN_AS_NODE=1 node_modules/electron
 | `run_modellist.cjs` | ai:listModels(OpenAI · Gemini · Claude 여러 쪽 · EXAONE 실패 안내) · 인증 머리글 · 네트워크 오류 · 키 없음 · Vertex/Express 안내 · 새 모델은 temperature 안 보냄 |
 | `run_subagy.cjs` | 가짜 agy 를 PATH 앞에 둠 · 모델 거절(JSON · stderr · 긴 질문)이면 모델 없이 한 번만 다시 · 아는 모델은 그대로 · 미로그인 · 한도 · 답이 나간 뒤 · 멈춤은 다시 하지 않음 · 안내 문구 · 도구 묶기(전용 에이전트 · 막기 규칙, 못 쓰면 부르지 않음) · 검색 과정 줄 · 새 마디에 빈칸만 |
 | `run_subfiles.cjs` | 첨부를 번호 이름으로 복사해 그 폴더만 읽힘(옆 폴더 · 앱 자료 막기, TEMP 바꾸기) · 원래 이름 안 보냄 · 열지 않은 파일이면 답을 버림 · 다른 파일을 열려 하면 끊음 · 덜 연 쪽 알림 · 성공 · 실패 · 멈춤 · 갑자기 꺼짐 뒤 임시 복사본 지움 · 스캔 4쪽씩 차례로 · 폴더 한 명씩 · 한도에서 멈추고 남기기 · 첨부가 있는 agy 는 하나씩 · 다른 드라이브 막기 · 이어 묻기(앞 첨부는 안 열어도 답을 살리고 알림) · 여는 쪽 세기 · 남은 OpenAI 모델 이름 · 키가 있으면 키로 |
+| `t_veil.cjs` | 이름 · 번호 · 주소를 가명으로 바꾸고 되돌리기 · 조사 맞추기 · 띄어 쓴 가명 · 본디 있던 "학생1" 과 충돌 · 60명 · 한 글자씩 받기 · 더 가릴 말과 가리지 않을 말 · 시간표 번호 |
+| `run_veil.cjs` | 회의록 부탁부터 .hwpx · .xlsx · .pptx · .txt 까지 · 대화 · 기안문 · 분석 · 검색 요약 · 슬라이드 · 서식 · 양식 · 문서 작업실 · 메신저 · 폴더째 정리 · 세특 · agy · 인터넷 검색 · 명단 이름이 남으면 멈춤 · 대응표가 파일에 남지 않음 |
+| `run_pii.cjs` | 일꾼 스레드에서만 돌고 나가려는 시도 0건 · 본 스레드가 멈추지 않음 · 모델이 없으면 1단계로 · 1단계만 / 1+2단계 놓침과 헛짚음 · 걸린 시간 |
 | `t_submodels.cjs` | parseAgyModels(생각 정도 떼기 · Carbon · 오케스트레이터 · Claude 제외 · 새 모델) · 구독용 기본 모델 · 연결에 맞추기(별칭 · 들고 있던 이름) · 화면별 선택 따로 저장 |
 | `run_submodels.cjs` | 3.9.13 설정 올리기(Gemini · EXAONE 포함) · sub:models(실패하면 내장 목록 · 들고 있기 · 함께 물어도 한 번) · API 용 모델과 키 그대로 · 넘기기 끔 · 구독을 끈 뒤 API 로 새지 않음 |

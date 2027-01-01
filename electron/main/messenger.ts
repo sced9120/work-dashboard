@@ -1,7 +1,7 @@
 /**
  * 메신저 정리 · 폰에서 보내기 (shared/messenger.ts · shared/relay.ts).
  *
- * 가리기는 이 PC 에서만 한다: 명단의 학생 → '학생7', 그 밖에 이름으로 보이는 것 → '사람A', 전화번호 등 → 지움.
+ * 가리기는 이 PC 에서만 한다: 명단의 학생 → '학생7', 그 밖에 이름으로 보이는 것 → '사람A', 전화번호 등 → '연락처1'. 받은 답에서 되돌린다.
  * 치환표는 메모리에만 있고, 가린 글에 실명이 남으면 보내지 않는다.
  */
 
@@ -16,9 +16,11 @@ import { RELAY_NEEDS, RELAY_VERSION, isNameKey, newNameKey, newRelayKey, normali
 import type { FormPull } from '../../shared/relay'
 import { ymd } from '../../shared/neis'
 import { askJson } from './ai'
-import { buildAliases, findNameCandidates, leakCheck, maskText, unmaskText } from './anonymize'
+import { buildAliases, findNameCandidates, unmaskText } from './anonymize'
+import { openVeil, type Veil } from './veil'
 import * as db from './db'
 import { httpFetch } from './http'
+import { findNames } from './pii'
 import { loadLocalSettings, saveLocalSettings } from './secrets'
 import { phoneBoard, routeRelay, sealNames } from './phone'
 
@@ -31,7 +33,7 @@ function rosterStudents(): Student[] {
   return readRoster(db.getSetting(ATT_ROSTER_KEY, '')).students
 }
 
-export function maskMessages(text: string): { masked: string; pairs: AliasPair[]; leaks: string[] } {
+export function maskMessages(text: string, found: string[] = []): { masked: string; pairs: AliasPair[]; leaks: string[] } {
   const students = rosterStudents()
   let prepared = text
   for (const s of students) {
@@ -44,9 +46,11 @@ export function maskMessages(text: string): { masked: string; pairs: AliasPair[]
   const pairs: AliasPair[] = students.map((s) => ({ real: s.name, alias: `학생${s.no}` }))
   const others = findNameCandidates(prepared).filter((n) => !students.some((s) => s.name === n))
   pairs.push(...buildAliases(others.map((name) => ({ name, role: '사람' }))))
-  // 반 번호 지우기 규칙이 뒤 띄어쓰기까지 먹어 '○반학생5' 처럼 붙는 것을 떼어 놓는다
-  const masked = maskText(prepared, pairs).replace(/○반(?=[^\s])/g, '○반 ')
-  return { masked, pairs, leaks: leakCheck(masked, pairs) }
+  // 전화번호 · 반 번호 · 주소도 되돌릴 수 있는 가명으로 (3.9.15~)
+  const veil: Veil = openVeil({ base: pairs })
+  veil.addFound(found)
+  const masked = veil.mask(prepared)
+  return { masked, pairs: veil.pairs(), leaks: [...veil.leaks] }
 }
 
 export interface ExtractReply {
@@ -60,7 +64,7 @@ export interface ExtractReply {
 export async function extractMessages(text: string, model?: ModelChoice): Promise<ExtractReply> {
   const body = text.trim().slice(0, 20000)
   if (!body) return { ok: false, error: '정리할 글이 없습니다.' }
-  const { masked, pairs, leaks } = maskMessages(body)
+  const { masked, pairs, leaks } = maskMessages(body, (await findNames([body])).names)
   if (leaks.length) return { ok: false, error: `이름을 다 가리지 못해 보내지 않았습니다(${leaks.length}개). 글을 조금 고쳐 다시 해 주세요.`, masked }
   const students = rosterStudents()
   let raw: string

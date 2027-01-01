@@ -21,7 +21,8 @@ import { parseSpec, specAssets, matchAsset, specToText, SPEC_GUIDE } from '../..
 import type { DocBlock, StudioBuild, StudioDraft, StudioFormDraft, StudioRequest, StudioSource, StudioSourceKind, StudioVisual } from '../../shared/docspec'
 import { formContent, itemsOfPlan, planOfItems, planProblems, reviewText } from '../../shared/docmerge'
 import { askStudio, composeFromForm, studioProvider, type StudioImage } from './ai'
-import { buildAliases, findIdNumbers, findNameCandidates, maskText } from './anonymize'
+import { buildAliases, findIdNumbers, findNameCandidates } from './anonymize'
+import { openVeil, scout } from './veil'
 import { buildFromFrame, readFrame } from './hwpgen'
 import { extractFile } from './extract'
 import { buildHwpx, type ImageAsset } from './hwpxbuild'
@@ -138,57 +139,7 @@ export function sourceBytes(id: string): Uint8Array | null {
 
 /* ---------- 가리기 ---------- */
 
-interface Pair {
-  real: string
-  alias: string
-}
-
 const escRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
-/** 근거 글에서 사람 이름 · 휴대전화 · 주민번호를 찾아 가명을 붙인다 */
-export function studioAliases(text: string): Pair[] {
-  const pairs: Pair[] = []
-  const add = (real: string, role: string): void => {
-    const r = real.trim()
-    if (r.length < 2 || pairs.some((p) => p.real === r)) return
-    const n = pairs.filter((p) => p.alias.startsWith(role)).length + 1
-    pairs.push({ real: r, alias: `${role}${n}` })
-  }
-  for (const m of text.match(/\d{6}\s*[-–—]\s*\d{7}/g) ?? []) add(m, '번호')
-  for (const m of text.match(/01[016-9][-.\s]?\d{3,4}[-.\s]?\d{4}/g) ?? []) add(m, '연락처')
-  for (const n of findIdNumbers(text)) add(n, '번호')
-  for (const n of findNameCandidates(text)) add(n, '사람')
-  return pairs
-}
-
-/** 선생님이 직접 적은 이름도 가린다(찾지 못한 이름) */
-export function withNames(pairs: Pair[], names: string[]): Pair[] {
-  const out = [...pairs]
-  for (const raw of names) {
-    const r = String(raw ?? '').trim()
-    if (r.length < 2 || out.some((p) => p.real === r)) continue
-    const n = out.filter((p) => p.alias.startsWith('사람')).length + 1
-    out.push({ real: r, alias: `사람${n}` })
-  }
-  return out
-}
-
-export function maskWith(text: string, pairs: Pair[]): string {
-  let out = text
-  for (const p of [...pairs].sort((a, b) => b.real.length - a.real.length)) {
-    const re = /^\d/.test(p.real) ? `(?<!\\d)${escRe(p.real)}(?!\\d)` : `(?<![가-힣])${escRe(p.real)}`
-    out = out.replace(new RegExp(re, 'g'), p.alias)
-  }
-  return out
-}
-
-export function unmaskWith(text: string, pairs: Pair[]): string {
-  let out = text
-  for (const p of [...pairs].sort((a, b) => b.alias.length - a.alias.length)) {
-    out = out.replace(new RegExp(`${escRe(p.alias)}(?!\\d)`, 'g'), p.real)
-  }
-  return out
-}
 
 /* ---------- AI 답 읽기 ---------- */
 
@@ -303,9 +254,14 @@ export async function draftDoc(
     const texts = held.filter((h) => h.kind === 'text')
     const forms = held.filter((h) => h.kind === 'form')
     const pics = held.filter((h) => h.kind === 'image')
-    const pairs = withNames(studioAliases([req.ask, req.hint ?? '', ...texts.map((t) => t.text), ...forms.map((f) => f.text)].join('\n')), req.names ?? [])
-    const m = (s: string): string => maskWith(s, pairs)
-    if (pairs.length) step(`이름 · 휴대전화 ${pairs.length}개를 가명으로 바꿔 보냅니다.`)
+    const all = [req.ask, req.hint ?? '', ...texts.map((t) => t.text), ...forms.map((f) => f.text)]
+    const veil = openVeil({ more: req.names ?? [] })
+    await scout(veil, all, signal)
+    all.forEach((t) => veil.learn(t))
+    const m = (s: string): string => veil.apply(s)
+    all.forEach(m)
+    if (veil.leaks.size) throw new Error(veil.leakText())
+    if (veil.summary()) step(`${veil.summary()} 을(를) 가명으로 바꿔 보냅니다.`)
 
     const images: StudioImage[] = []
     const provider = studioProvider(settings, override)
@@ -326,7 +282,7 @@ export async function draftDoc(
     for (const t of texts) {
       const body = m(t.text).replace(/\n{3,}/g, '\n\n')
       if (body.length <= 7000) {
-        digests.push({ name: t.name, text: body })
+        digests.push({ name: m(t.name), text: body })
         continue
       }
       step(`근거 정리: ${t.name} (${body.length.toLocaleString()}자)`)
@@ -337,7 +293,7 @@ export async function draftDoc(
           settings,
           override,
           ROLE,
-          `다음은 "${t.name}" 의 일부입니다. 이번 문서("${m(req.ask)}")를 쓰는 데 필요한 사실만 뽑아 주세요.
+          `다음은 "${m(t.name)}" 의 일부입니다. 이번 문서("${m(req.ask)}")를 쓰는 데 필요한 사실만 뽑아 주세요.
 날짜 · 숫자 · 기관명 · 전화번호 · 법령 조항 · 절차 · 서식 이름은 원문 그대로. 설명 없이 - 목록으로만, 2500자 안으로.
 
 ${body.slice(i, i + 24000)}`,
@@ -346,10 +302,10 @@ ${body.slice(i, i + 24000)}`,
         )
         parts.push(ans.trim())
       }
-      digests.push({ name: t.name, text: parts.join('\n') })
+      digests.push({ name: m(t.name), text: parts.join('\n') })
     }
-    const formList = forms.map((f) => `- ${f.name}: ${m(f.text).replace(/\s+/g, ' ').slice(0, 400)}`).join('\n')
-    const picList = pics.map((p) => `- ${p.name}`).join('\n')
+    const formList = forms.map((f) => `- ${m(f.name)}: ${m(f.text).replace(/\s+/g, ' ').slice(0, 400)}`).join('\n')
+    const picList = pics.map((p) => `- ${m(p.name)}`).join('\n')
     const assets = `${formList ? `\n\n## 붙일 수 있는 서식 파일(문서 끝에 그대로 붙음)\n${formList}` : ''}${picList ? `\n\n## 넣을 수 있는 그림 파일\n${picList}` : ''}`
     const school = schoolName ? `학교: ${m(schoolName)}\n` : ''
     const hint = (req.hint ?? '').trim()
@@ -444,10 +400,10 @@ ${spec}
     notes.push(...parsed.warnings)
     return {
       ok: true,
-      spec: unmaskWith(specToText(parsed), pairs),
-      findings: unmaskWith(section(check, '검사'), pairs),
-      questions: unmaskWith(section(check, '물을 것'), pairs),
-      notes
+      spec: veil.unmask(specToText(parsed)),
+      findings: veil.unmask(section(check, '검사')),
+      questions: veil.unmask(section(check, '물을 것')),
+      notes: notes.map((n) => veil.unmask(n))
     }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e), spec: '', findings: '', questions: '', notes }
@@ -465,8 +421,10 @@ export async function visualCheck(
   try {
     if (studioProvider(settings, override) === 'exaone') throw new Error('K-EXAONE 은 그림을 읽지 못합니다. 다른 모델을 골라 주세요.')
     if (!pages.length) throw new Error('볼 쪽 그림이 없습니다.')
-    const pairs = studioAliases(spec)
-    const masked = maskWith(spec, pairs)
+    const veil = openVeil()
+    await scout(veil, [spec], signal)
+    const masked = veil.mask(spec)
+    if (veil.leaks.size) throw new Error(veil.leakText())
     const ans = await askStudio(
       settings,
       override,
@@ -490,7 +448,7 @@ ${masked}
     )
     const edits = section(ans, '고칠 줄')
     const r = edits ? applyLineEdits(masked, edits) : { text: masked, applied: 0, missed: [] }
-    return { ok: true, spec: unmaskWith(r.text, pairs), problems: unmaskWith(section(ans, '문제'), pairs), applied: r.applied }
+    return { ok: true, spec: veil.unmask(r.text), problems: veil.unmask(section(ans, '문제')), applied: r.applied }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e), spec, problems: '', applied: 0 }
   }
@@ -687,7 +645,7 @@ export function sourceTexts(): { name: string; text: string }[] {
 /**
  * 등록한 양식을 틀로 설계도를 짠다 — 양식 엔진(ai.ts composeFromForm)을 그대로 쓴다.
  * 양식의 제목 · 구성 · 문단 · 표는 그대로 두고 내용이 바뀌어야 할 곳만 바꾸며, 양식에 없는 단락을 지어내지 않는다.
- * 이름 · 학번은 가명(관련인A · 학번A)으로, 휴대전화 · 주민번호는 지워서 보낸다(maskText). 되돌리기는 composeFromForm 이 한다.
+ * 이름 · 학번(관련인A · 학번A) · 연락처(연락처1)는 가명으로, 주민번호는 지워서 보낸다. 가리기와 되돌리기는 composeFromForm 이 한다.
  */
 export async function draftWithForm(
   settings: LocalSettings,
@@ -706,7 +664,7 @@ export async function draftWithForm(
       ...findNameCandidates(all).map((n) => ({ name: n, role: '관련인' })),
       ...findIdNumbers(all).map((n) => ({ name: n, role: '학번' }))
     ])
-    if (aliases.length) step(`이름 · 학번 ${aliases.length}개를 가명으로 바꿔 보냅니다(휴대전화 · 주민번호는 지웁니다).`)
+    if (aliases.length) step(`이름 · 학번 ${aliases.length}개를 가명으로 바꿔 보냅니다(연락처도 가명으로, 주민번호는 지웁니다).`)
     step('양식을 읽고, 양식의 제목 · 구성 · 표를 그대로 두고 새 문서를 씁니다. 검사관이 양식과 한 문단씩 맞춰 봅니다.')
     const r = await composeFromForm(settings, {
       formName: args.formName,
@@ -714,7 +672,7 @@ export async function draftWithForm(
       content,
       aliases,
       schoolName: args.schoolName,
-      guide: hint ? maskText(hint, aliases) : '',
+      guide: hint,
       schoolInfo: args.schoolInfo,
       override: override ?? undefined
     })

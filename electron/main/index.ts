@@ -77,6 +77,9 @@ import type { PumuiLine } from '../../shared/pumui'
 import { pumuiWorkbook } from './pumui'
 import { STD_EXAMPLE, aiReadTimetable, importTimetable, loadTimetable, rereadWithSheet, standardWorkbook } from './timetable'
 import { schoolContext } from './context'
+import { dropChatVeil, peek as veilPeek, veilWords } from './veil'
+import { cleanWords } from '../../shared/privacy'
+import { findNames } from './pii'
 import { schoolPlace, searchPlaces, weatherAt } from './weather'
 import { curriculumCheck, curriculumGet, curriculumSearch, curriculumSubjects } from './curriculum'
 import type { CurriculumQuery } from '../../shared/curriculum'
@@ -606,6 +609,14 @@ function registerIpc(): void {
   // 되돌릴 수 없게 싹 가린다. 예시나 학습용 원문처럼 누가 누구인지가
   // 필요 없는 글에 쓴다.
   ipcMain.handle('privacy:scrub', (_e, text: string) => scrubPersonal(text))
+  // 보내기 전 확인 (3.9.15~) — 무엇이 어떤 가명으로 나가는지. 더 가릴 말 · 가리지 않을 말은 모든 화면이 함께 쓴다
+  ipcMain.handle('privacy:peek', (_e, texts: unknown, chatId?: unknown) => veilPeek(Array.isArray(texts) ? texts.slice(0, 60).map(String) : [], typeof chatId === 'string' ? chatId : ''))
+  ipcMain.handle('privacy:words', () => veilWords())
+  ipcMain.handle('privacy:setWords', (_e, w: { more?: unknown; keep?: unknown }) => {
+    const keep = cleanWords(w?.keep)
+    saveLocalSettings({ ...loadLocalSettings(), privacy_more: cleanWords(w?.more).filter((x) => !keep.includes(x)), privacy_keep: keep })
+    return veilWords()
+  })
 
   /* ---------- 학교 문서 만들기 ---------- */
   ipcMain.handle(
@@ -1013,8 +1024,8 @@ function registerIpc(): void {
     }
   })
 
-  ipcMain.handle('slides:draft', (_e, args: { input: SlideDraftInput; model?: ModelChoice }) =>
-    draftSlides(loadLocalSettings(), args.input, db.getSetting('school_name', ''), args.model)
+  ipcMain.handle('slides:draft', (_e, args: { input: SlideDraftInput; model?: ModelChoice; hide?: boolean }) =>
+    draftSlides(loadLocalSettings(), args.input, db.getSetting('school_name', ''), args.model, args.hide !== false)
   )
 
   ipcMain.handle('slides:save', async (_e, args: { deck: Deck; design: DesignSource }) => {
@@ -1065,7 +1076,7 @@ function registerIpc(): void {
   ipcMain.handle('studio:addDoc', (_e, docId: number, names?: string[]) => {
     const b = Number(docId) ? bundleOf(Number(docId)) : null
     // 본문과 함께 고른 첨부도 근거로 (3.9.11~). 이름은 작업실이 보낼 때 가명으로 가린다
-    const texts = b ? bundleTexts(b, Array.isArray(names) ? names.map(String) : undefined, true) : []
+    const texts = b ? bundleTexts(b, Array.isArray(names) ? names.map(String) : undefined) : []
     if (b)
       studioAddDocs(
         texts.map((t) => {
@@ -1192,7 +1203,7 @@ function registerIpc(): void {
   ipcMain.handle('vertex:clearSa', () => clearServiceAccount())
   ipcMain.handle('local:save', (_e, incoming: LocalSettings) => {
     // 서비스 계정 비밀 키는 화면에서 받지 않는다 — 고르기 · 빼기 전용 통로로만 바뀐다(저장돼 있던 값이 그대로 남는다)
-    const s: LocalSettings = { ...incoming, vertex_sa: undefined }
+    const s: LocalSettings = { ...incoming, vertex_sa: undefined, privacy_more: undefined, privacy_keep: undefined }
     const before = loadLocalSettings()
     // 알림·트레이·자동실행에 얽힌 값이 실제로 바뀌었을 때만 OS 쪽을 다시 건드린다.
     // 이 셋은 각각 레지스트리 쓰기·트레이 재생성·기한 재조회를 부르기 때문에,
@@ -1243,6 +1254,7 @@ function registerIpc(): void {
         kind: DocKind
         jobTitle: string
         model?: ModelChoice
+        hide?: boolean
       }
     ) =>
       analyzeDocument(
@@ -1256,7 +1268,8 @@ function registerIpc(): void {
         // 길라잡이에서 뽑은 업무가 내 분장에 드는지 AI가 가려 준다
         db.getSetting('duty_roster', ''),
         (msg: string) => send('ai:progress', msg),
-        args.model
+        args.model,
+        args.hide !== false
       )
   )
   ipcMain.handle(
@@ -1445,7 +1458,10 @@ function registerIpc(): void {
   ipcMain.handle('chats:folder', (_e, id: string, folder: string) => folderChat(String(id), String(folder ?? '')))
   ipcMain.handle('chats:memory', () => getMemory())
   ipcMain.handle('chats:saveMemory', (_e, text: string) => saveMemory(String(text ?? '')))
-  ipcMain.handle('chats:delete', (_e, id: string) => deleteChat(String(id)))
+  ipcMain.handle('chats:delete', (_e, id: string) => {
+    dropChatVeil(String(id))
+    return deleteChat(String(id))
+  })
   ipcMain.handle('chats:presets', () => listPresets())
   ipcMain.handle('chats:savePresets', (_e, list: unknown) => savePresets(list))
 
@@ -1533,7 +1549,11 @@ function registerIpc(): void {
     return { ok: true, message: `저장했습니다: ${res.filePath}`, path: res.filePath }
   })
   /* ---------- 메신저 정리 · 폰에서 보내기 ---------- */
-  ipcMain.handle('msg:mask', (_e, text: string) => maskMessages(String(text ?? '').slice(0, 20000)).masked)
+  ipcMain.handle('msg:mask', async (_e, text: string) => {
+    // 보낼 때와 같은 글이 보이게 보조 탐지까지
+    const t = String(text ?? '').slice(0, 20000)
+    return maskMessages(t, (await findNames([t])).names).masked
+  })
   ipcMain.handle('msg:extract', (_e, text: string, model?: ModelChoice) => extractMessages(String(text ?? ''), model))
   ipcMain.handle('inbox:list', () => inboxList())
   ipcMain.handle('inbox:remove', (_e, ids: string[]) => inboxRemove(Array.isArray(ids) ? ids.map(String) : []))

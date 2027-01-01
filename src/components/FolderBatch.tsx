@@ -607,8 +607,8 @@ export default function FolderBatch({ onSettings, onGo }: { onSettings: () => vo
 
       <div className="card ocr-send">
         <div className="note note-danger small" style={{ marginBottom: 10 }}>
-          <b>보내는 것:</b> 고른 학생들의 파일 <b>내용</b>(글 · PDF · 사진)을 학생마다 한 번씩 {bySub ? '내 Gemini 구독 로그인(Antigravity)으로 Google 에' : '내 API 키로 고른 AI 서비스에'} 보냅니다. 파일 이름(학생 이름)은 보내지 않지만
-          결과물 안에 쓴 이름은 그대로 갑니다. 학교 · 교육청의 생성형 AI 지침을 먼저 확인하세요. 결과는 이 프로그램에 저장하지 않습니다.{bySub && ` ${SUB_FILE_NOTE}`}
+          <b>보내는 것:</b> 고른 학생들의 파일 <b>내용</b>(글 · PDF · 사진)을 학생마다 한 번씩 {bySub ? '내 Gemini 구독 로그인(Antigravity)으로 Google 에' : '내 API 키로 고른 AI 서비스에'} 보냅니다. 파일 이름(학생 이름)은 보내지 않습니다.
+          한글 · 워드 · 글 파일에서 읽은 이름 · 연락처는 가명으로 바꿔 보내고 결과에서 되돌립니다. <b>PDF · 사진 속 이름은 가릴 수 없어 그대로 갑니다.</b> 학교 · 교육청의 생성형 AI 지침을 먼저 확인하세요. 결과는 이 프로그램에 저장하지 않습니다.{bySub && ` ${SUB_FILE_NOTE}`}
         </div>
         <label className="ocr-agree">
           <input type="checkbox" checked={b.agree} onChange={(e) => setAgree(e.target.checked)} disabled={b.busy} />위 내용을 확인했고, 이 결과물들을 AI 로 보내도 됩니다

@@ -148,7 +148,7 @@ export default function Messenger({ onGo }: { onGo: (p: PageId) => void }): JSX.
             placeholder={'여러 메시지를 한꺼번에 붙여 넣어도 됩니다.\n예) [교무부] 11/14(금)까지 2학기 수행평가 계획서를 학년 공유 폴더에 올려 주세요.\n예) 선생님, 2학년 4반 민준이 엄마입니다. 오늘 장염으로 병원 들렀다 늦게 등교합니다.'}
           />
           <p className="muted small msg-privacy">
-            보내기 전에 이 PC 에서 가립니다 — 출결 기록 명단의 학생은 <b>학생7</b>(번호), 다른 이름은 <b>사람A</b>, 전화번호 · 반번호는 지웁니다.{' '}
+            보내기 전에 이 PC 에서 가립니다 — 출결 기록 명단의 학생은 <b>학생7</b>(번호), 다른 이름은 <b>사람A</b>, 전화번호 · 반번호는 <b>연락처1</b> 같은 가명으로 바꾸고, 받은 답에서 되돌립니다.{' '}
             <button className="link" onClick={() => void preview()} disabled={!text.trim()}>
               {masked !== null ? '닫기' : 'AI 에 갈 글 보기'}
             </button>

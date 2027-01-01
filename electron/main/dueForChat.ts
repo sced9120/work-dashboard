@@ -1,5 +1,4 @@
 import { daysLeft, pendingSteps } from '../../shared/work'
-import { scrubPersonal } from './anonymize'
 import * as db from './db'
 
 const MAX_STEPS = 40
@@ -7,11 +6,11 @@ const MAX_TASKS = 60
 
 /**
  * 할 일 · 기한을 묻는 질문에 함께 실을 '업무 단계 · 마감' (3.9.8~).
- * 질문과 낱말이 맞지 않는 업무까지 훑어 싣는 것이라, 이름 · 연락처 · 학번은 가린다.
+ * 질문과 낱말이 맞지 않는 업무까지 훑어 싣는다. 이름 · 연락처는 보낼 때 ai.ts 가 가명으로 바꾼다.
  * 절차 기한은 학생 이름이 섞이기 쉬워 싣지 않고, 그 화면에서 보라고 알리기만 한다.
  */
 export function dueForChat(today: string): { source: { label: string; text: string; room: number }; detail: string } | null {
-  const clean = (s: string): string => scrubPersonal(s).text.replace(/\s+/g, ' ')
+  const clean = (s: string): string => s.replace(/\s+/g, ' ')
   const steps = pendingSteps(db.datedSteps(), today)
   const tasks = db.listTasks().filter((t) => t.is_completed !== 1 && t.title)
   if (!steps.length && !tasks.length) return null

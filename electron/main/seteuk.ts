@@ -13,7 +13,8 @@ import { geminiBusyHits } from './vertex'
 
 /** 한도 · 붐빔을 만난 뒤 학생 사이에 두는 쉼 */
 const BUSY_GAP_MS = 1000
-import { leakCheck, maskText, unmaskText } from './anonymize'
+import { Veil, unmaskText } from './anonymize'
+import { veilWords } from './veil'
 import { loadLocalSettings } from './secrets'
 import type { AliasPair, LocalSettings, ModelChoice } from '../../shared/types'
 import {
@@ -262,8 +263,11 @@ export function maskSeteuk(text: string, roster: SeteukStudent[]): { masked: str
     prepared = prepared.replace(new RegExp(`(?<![가-힣])${given}${GIVEN_TAIL}`, 'g'), s.name)
   }
   const pairs: AliasPair[] = roster.map((s, i) => ({ real: s.name, alias: `학생${i + 1}` }))
-  const masked = maskText(prepared, pairs)
-  return { masked, pairs, leaks: leakCheck(masked, pairs) }
+  // 번호 · 주소는 되돌릴 수 있는 가명으로 (3.9.15~). 이름은 명단 · 적어 준 이름만 — 낱말 속에 남은 이름은 예전처럼 알리고 멈춘다
+  const words = veilWords()
+  const veil = new Veil({ base: pairs, names: false, force: false, more: words.more, keep: words.keep })
+  const masked = veil.mask(prepared)
+  return { masked, pairs: veil.pairs(), leaks: [...veil.leaks] }
 }
 
 /* ---------- 예시 · 내 문체 ---------- */
@@ -475,15 +479,17 @@ export async function seteukAdvice(actId: string, sid: string, model: ModelChoic
   const text = (r?.final.trim() || r?.ai.trim() || '').trim()
   if (text.length < ADVICE_MIN_CHARS) return { ok: false, error: '조언을 받을 글(최종본이나 초안)이 없거나 너무 짧습니다.' }
   const names = seteukMaskNames()
-  const m = maskSeteuk(text, names)
-  const n = maskSeteuk(r?.note ?? '', names)
-  if (m.leaks.length || n.leaks.length) return { ok: false, error: '학생 이름을 다 가리지 못해 보내지 않았습니다. 글에서 이름을 지우고 다시 해 주세요.' }
+  // 글과 기록의 연락처1 이 서로 다른 번호가 되지 않게 한꺼번에 가린 뒤 나눈다
+  const SPLIT = '\n\u2063\n'
+  const both = maskSeteuk(`${text}${SPLIT}${r?.note ?? ''}`, names)
+  const [mText, nText = ''] = both.masked.split(SPLIT)
+  if (both.leaks.length) return { ok: false, error: '학생 이름을 다 가리지 못해 보내지 않았습니다. 글에서 이름을 지우고 다시 해 주세요.' }
   const system = buildAdviceSystem()
-  const user = buildAdviceUser(m.masked, n.masked, recordOf(act.rec).name, act.name)
+  const user = buildAdviceUser(mText, nText, recordOf(act.rec).name, act.name)
   if (dry) return { ok: true, text: `${system}\n\n${user}` }
   try {
     const raw = await askSeteuk(loadLocalSettings(), model, system, user)
-    const report = cleanReport(unmaskText(unmaskText(raw, m.pairs), n.pairs))
+    const report = cleanReport(unmaskText(raw, both.pairs))
     if (!report) throw new Error('빈 답이 왔습니다.')
     return { ok: true, report }
   } catch (e) {
