@@ -5,6 +5,7 @@
  */
 import type { SubProvider, SubStatus } from './subscription'
 import { SUB_INFO } from './subscription'
+import type { LocalSettings } from './types'
 
 export type GuideStep = 'ready' | 'install' | 'check' | 'login' | 'on' | 'done'
 
@@ -101,6 +102,23 @@ export function guideTroubles(p: SubProvider): GuideTrouble[] {
     }
   ]
 }
+
+/* ---------- 저장 ---------- */
+
+/** 팝업에서 바뀐 것만. sub_login 도 이 서비스 것만 담는다 */
+export type SubSaved = Partial<Pick<LocalSettings, 'sub_login' | 'sub_use_model' | 'provider'>>
+
+/** saved = 지금 저장되어 있는 값 */
+export function guidePatch(saved: LocalSettings, p: SubProvider, pick: { use: boolean; pass: boolean; main: boolean }): SubSaved {
+  return {
+    sub_login: { [p]: pick.use },
+    ...(pick.pass !== !!saved.sub_use_model ? { sub_use_model: pick.pass } : {}),
+    ...(pick.use && pick.main && saved.provider !== p ? { provider: p } : {})
+  }
+}
+
+/** 바뀐 칸만 얹는다 — 설정 화면에서 아직 저장하지 않은 다른 구독 · 다른 칸은 그대로 */
+export const mergeSaved = (local: LocalSettings, patch: SubSaved): LocalSettings => ({ ...local, ...patch, sub_login: { ...(local.sub_login ?? {}), ...(patch.sub_login ?? {}) } })
 
 /** 지금 단계와 맞는 것을 앞으로 */
 export const troublesAt = (p: SubProvider, step: GuideStep): GuideTrouble[] => [...guideTroubles(p)].sort((a, b) => Number(b.at.includes(step)) - Number(a.at.includes(step)))

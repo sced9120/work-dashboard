@@ -3,17 +3,15 @@ import { createPortal } from 'react-dom'
 import type { LocalSettings } from '../../shared/types'
 import type { SubProvider, SubStatus } from '../../shared/subscription'
 import { SUB_FILE_NOTE, SUB_INFO, keyReady, subOn } from '../../shared/subscription'
-import type { GuideStep } from '../../shared/subguide'
-import { GEMINI_SCHOOL_NOTE, GEMINI_SCHOOL_URL, GUIDE_LABEL, GUIDE_READY, guideSteps, startStep, stepBlock, troublesAt } from '../../shared/subguide'
+import type { GuideStep, SubSaved } from '../../shared/subguide'
+import { GEMINI_SCHOOL_NOTE, GEMINI_SCHOOL_URL, GUIDE_LABEL, GUIDE_READY, guidePatch, guideSteps, mergeSaved, startStep, stepBlock, troublesAt } from '../../shared/subguide'
 import { geminiReady } from '../../shared/gemini'
 import { LOCAL_SAVED } from '../lib/subModels'
 import { useToast } from '../lib/toast'
 
-/** 저장한 값 — 부른 화면이 들고 있는 설정에 얹는다 */
-export type SubSaved = Pick<LocalSettings, 'sub_login' | 'sub_use_model' | 'provider'>
-
 interface Props {
   provider: SubProvider
+  /** 바뀐 칸만 온다 — mergeSaved 로 얹는다 */
   onSaved: (patch: SubSaved) => void
   onClose: () => void
 }
@@ -66,6 +64,7 @@ export default function SubGuide({ provider: p, onSaved, onClose }: Props): JSX.
       const [l, got] = await Promise.all([window.api.local.load(), check()])
       if (!live.current) return
       setLocal(l)
+      setPass(!!l.sub_use_model)
       // 지금 기본 서비스를 쓸 수 있으면 그대로 두고, 아니면 이 구독을 기본으로
       const ready = l.provider === 'gemini' ? geminiReady(l) : l.provider === 'exaone' ? !!l.exaone_key?.trim() : keyReady(l, l.provider)
       setMain(l.provider === p || !ready)
@@ -88,7 +87,8 @@ export default function SubGuide({ provider: p, onSaved, onClose }: Props): JSX.
 
   useEffect(() => {
     body.current?.scrollTo(0, 0)
-    head.current?.focus()
+    // 상태를 보는 동안에는 제목이 없다 — 그때도 초점이 팝업 안에 있게
+    ;(head.current ?? box.current)?.focus()
   }, [step])
 
   useEffect(() => {
@@ -107,7 +107,7 @@ export default function SubGuide({ provider: p, onSaved, onClose }: Props): JSX.
         if (!box.current.contains(at)) {
           e.preventDefault()
           first.focus()
-        } else if (e.shiftKey && (at === first || at === head.current)) {
+        } else if (e.shiftKey && (at === first || at === head.current || at === box.current)) {
           e.preventDefault()
           last.focus()
         } else if (!e.shiftKey && at === last) {
@@ -139,10 +139,11 @@ export default function SubGuide({ provider: p, onSaved, onClose }: Props): JSX.
     try {
       // 다른 화면에서 바꾼 값을 덮지 않게 방금 읽은 것 위에 얹는다
       const latest = await window.api.local.load()
-      const patch: SubSaved = { sub_login: { ...(latest.sub_login ?? {}), [p]: use }, sub_use_model: pass, provider: main && use ? p : latest.provider }
-      await window.api.local.save({ ...latest, ...patch })
+      const patch = guidePatch(latest, p, { use, pass, main })
+      const next = mergeSaved(latest, patch)
+      await window.api.local.save(next)
       window.dispatchEvent(new Event(LOCAL_SAVED))
-      if (live.current) setLocal({ ...latest, ...patch })
+      if (live.current) setLocal(next)
       onSaved(patch)
       if (!use) return
       const r = await window.api.ai.test(p)
@@ -170,7 +171,7 @@ export default function SubGuide({ provider: p, onSaved, onClose }: Props): JSX.
 
   return createPortal(
     <div className="cw-back">
-      <div className="cw sg" role="dialog" aria-modal="true" aria-labelledby="sg-title" ref={box}>
+      <div className="cw sg" role="dialog" aria-modal="true" aria-labelledby="sg-title" ref={box} tabIndex={-1}>
         <header className="cw-head">
           <b id="sg-title">{SERVICE[p]} 구독으로 연결하기</b>
           <button type="button" className="btn btn-sm btn-ghost" onClick={onClose}>

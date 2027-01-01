@@ -564,10 +564,13 @@ export function copyTask(d: Database, id: number, year: number): number {
     const { pins } = ensurePins(d, taskRows(d))
     const inTitle = Number(/(20\d{2})\s*학년도/.exec(text(t.title))?.[1] ?? 0)
     const by = year - (inTitle || t.school_year || year)
-    const repeat = readRepeat(get(d, REPEAT + id))
+    const old = readRepeat(get(d, REPEAT + id))
+    const title = shiftTitleYear(text(t.title), by)
+    // 이름을 고친 업무면 달마다의 이름도 고친 이름으로
+    const repeat = old && cleanLine(t.title) !== old.title ? { ...old, title: title.replace(/^\s*20\d{2}\s*학년도\s*/, '').trim() || old.title } : old
     return addTasks(d, [
       {
-        title: shiftTitleYear(text(t.title), by),
+        title,
         task_date_display: repeat ? repeatWhen(repeat) : text(t.task_date_display),
         task_date_raw: '',
         task_type: '지난 업무에서',

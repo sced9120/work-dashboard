@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { againText, cycleText, dueOf, monthsText, repeatName, schoolMonths, type Repeat } from '../../shared/repeat'
 import { schoolYearLabel } from '../../shared/types'
-import { breakRepeat, dropFromRepeat, joinOnes, planSummary, planTasks, planYear, setMonth, type PlanOne, type PlanRepeat, type YearNotice, type YearPlan } from '../../shared/yearplan'
+import { breakRepeat, dropFromRepeat, joinOnes, planSummary, planTasks, planYear, setMonth, toggleMonth, type PlanOne, type PlanRepeat, type YearNotice, type YearPlan } from '../../shared/yearplan'
 import type { PageId } from '../App'
 import { useConfirm } from '../lib/confirm'
 import { useToast } from '../lib/toast'
@@ -37,10 +37,6 @@ function RepeatRow({ item, year, onChange, onBreak, onDrop }: { item: PlanRepeat
   const edit = (patch: Partial<Repeat>): void => onChange({ ...item, repeat: { ...r, ...patch } })
   const dues = schoolMonths(r.months).map((m) => ({ m, ...dueOf(r, year, m) }))
   const left = dues.filter((d) => d.ymd >= todayStr())
-  const toggle = (m: number): void => {
-    const months = r.months.includes(m) ? r.months.filter((x) => x !== m) : schoolMonths([...r.months, m])
-    if (months.length) edit({ months })
-  }
   return (
     <section className={`yi-repeat ${item.on ? '' : 'off'}`} aria-label={r.title}>
       <div className="row yi-head">
@@ -84,7 +80,7 @@ function RepeatRow({ item, year, onChange, onBreak, onDrop }: { item: PlanRepeat
       {!item.sure && <p className="small draft-check">공문 날짜를 몰라 월말로 두었습니다. 시기를 확인하세요.</p>}
       <div className="yi-months" role="group" aria-label="하는 달">
         {MONTHS.map((m) => (
-          <button key={m} className={`yi-chip ${r.months.includes(m) ? 'on' : ''}`} aria-pressed={r.months.includes(m)} onClick={() => toggle(m)}>
+          <button key={m} className={`yi-chip ${r.months.includes(m) ? 'on' : ''}`} aria-pressed={r.months.includes(m)} onClick={() => onChange(toggleMonth(item, m))}>
             {m}월
           </button>
         ))}
@@ -163,7 +159,9 @@ export default function YearImport({ onGo }: { onGo: (p: PageId) => void }): JSX
     try {
       const r = await saveYear(year)
       for (const why of r.lost.slice(0, 3)) toast(why, 'err')
-      toast(`업무 ${r.ids.length}개를 ${schoolYearLabel(year)} 한 해 흐름에 넣었습니다.${r.docs ? ` 원문 ${r.docs}건도 보관했습니다.` : ''}`, 'ok')
+      const put = r.ids.length ? `업무 ${r.ids.length}개를 ${schoolYearLabel(year)} 한 해 흐름에 넣었` : '고른 업무는 이미 들어가 있'
+      if (r.missed) toast(`${put}지만 원본 ${r.missed}개를 보관하지 못했습니다. 업무에서 [원본 파일 넣기]로 다시 넣을 수 있습니다.`, 'err')
+      else toast(`${put}습니다.${r.docs ? ` 원문 ${r.docs}건도 보관했습니다.` : ''}`, 'ok')
       onGo('한해흐름')
     } catch (e) {
       toast(`넣지 못했습니다. ${e instanceof Error ? e.message : ''}`, 'err')

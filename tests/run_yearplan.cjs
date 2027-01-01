@@ -99,7 +99,15 @@ async function importAll(year, today) {
   const copy = await call('tasks:copy', rep.id, sy + 1)
   const cs = await call('steps:list', copy)
   ok(cs.length === rep.repeat.months.length && cs[0].due_date.startsWith(`${sy + 1}-03`) && cs.every((x) => !x.done), `${sy + 1}학년도 ${cs.length}달 · 첫 기한 ${cs[0].due_date}`)
+  ok(cs[0].title === '3월분 배움터지킴이 봉사비 지급', `이름을 고치지 않으면 그대로: ${cs[0].title}`)
   await call('tasks:delete', copy)
+  const now = (await call('tasks:list')).find((x) => x.id === rep.id)
+  await call('tasks:update', rep.id, { title: '지킴이 활동비 지급' })
+  const named = await call('tasks:copy', rep.id, sy + 1)
+  const ns = await call('steps:list', named)
+  ok(ns.length === cs.length && ns.every((x) => /월분 지킴이 활동비 지급$/.test(x.title)), `고친 이름으로 복사하면 달마다의 이름도: ${ns[0].title}`)
+  await call('tasks:delete', named)
+  await call('tasks:update', rep.id, { title: now.title })
   ok((await call('year:seen')).repeats.length === 1, '업무를 지우면 되풀이 정보도 지움')
 
   console.log('\n6. 공문 목록 엑셀 — xlsx · 웹 문서로 된 xls · csv')
@@ -114,7 +122,9 @@ async function importAll(year, today) {
   await wb.xlsx.writeFile(at('목록.xlsx'))
   fs.writeFileSync(at('목록.xls'), `<html><meta charset="utf-8"><table>${[head, ...rows].map((r) => `<tr>${r.map((x) => `<td>${x}</td>`).join('')}</tr>`).join('')}</table></html>`)
   fs.writeFileSync(at('목록.csv'), [head, ...rows].map((r) => r.map((x) => `"${x}"`).join(',')).join('\r\n'))
-  for (const n of ['목록.xlsx', '목록.xls', '목록.csv']) {
+  fs.writeFileSync(at('탭섞임.csv'), [head, ...rows].map((r, i) => r.map((x, j) => `"${i === 2 && j === 2 ? x.replace(' ', '\t') : x}"`).join(',')).join('\r\n'))
+  fs.writeFileSync(at('탭.csv'), [head, ...rows].map((r) => r.join('\t')).join('\r\n'))
+  for (const n of ['목록.xlsx', '목록.xls', '목록.csv', '탭섞임.csv', '탭.csv']) {
     next.open.push([at(n)])
     const got = await call('year:pickList')
     const read = Y.readList(got.sheets, got.name)

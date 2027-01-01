@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { PDFDocument } from 'pdf-lib'
 import type { SubProvider, SubStatus } from '../../shared/subscription'
-import { SUB_CLAUDE_MODELS, SUB_FILE_PROVIDER, SUB_FILE_TYPES, SUB_GEMINI_MODELS, SUB_INFO, agyPagesOpened, parseAgyModels, safeModelArg, savedPathDirs } from '../../shared/subscription'
+import { SUB_CLAUDE_MODELS, SUB_FILE_PROVIDER, SUB_FILE_TYPES, SUB_GEMINI_MODELS, SUB_INFO, agyPagesOpened, parseAgyModels, safeModelArg, addDirs, savedPathDirs, withDirs } from '../../shared/subscription'
 
 /**
  * 구독 로그인 — 이 PC 의 공식 프로그램(codex · claude · agy)을 불러 AI 를 쓴다.
@@ -46,7 +46,7 @@ async function readPathAgain(): Promise<void> {
   const ask = (key: string): Promise<string> =>
     new Promise((done) => execFile('reg', ['query', key, '/v', 'Path'], { windowsHide: true, timeout: 5000, encoding: 'buffer' }, (_e, out) => done(consoleText(out))))
   const got = await Promise.all([ask('HKCU\\Environment'), ask('HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment')])
-  freshDirs = got.flatMap((t) => savedPathDirs(t, process.env)).filter((d) => path.isAbsolute(d))
+  freshDirs = addDirs(freshDirs, got.flatMap((t) => savedPathDirs(t, process.env)).filter((d) => path.isAbsolute(d)))
 }
 
 /** 명령 창의 글 — 한국어 윈도우는 UTF-8 이 아니라 cp949 로 준다(폴더 이름이 한글일 때) */
@@ -78,7 +78,7 @@ export function findBin(name: string): string {
 
 /** API 키 환경변수는 빼고 돌린다 — 남겨 두면 공식 프로그램이 구독 대신 키(과금)로 붙는다 */
 function cleanEnv(): NodeJS.ProcessEnv {
-  const env = { ...process.env }
+  const env: NodeJS.ProcessEnv = withDirs({ ...process.env }, freshDirs, path.delimiter)
   for (const k of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENAI_USE_VERTEXAI', 'CODEX_API_KEY']) delete env[k]
   env.NO_COLOR = '1'
   env.FORCE_COLOR = '0'
@@ -233,7 +233,7 @@ export function subLogin(p: SubProvider): { ok: boolean; error?: string } {
   try {
     if (IS_WIN) {
       // start "" cmd /k "<경로> login" — 새 창에서 로그인이 끝난 뒤에도 결과를 볼 수 있게 /k
-      const child = spawn('cmd.exe', ['/d', '/c', `start "" cmd.exe /k ""${bin}" ${sub}"`], { detached: true, stdio: 'ignore', windowsHide: false, windowsVerbatimArguments: true })
+      const child = spawn('cmd.exe', ['/d', '/c', `start "" cmd.exe /k ""${bin}" ${sub}"`], { detached: true, stdio: 'ignore', windowsHide: false, windowsVerbatimArguments: true, env: withDirs({ ...process.env }, freshDirs, path.delimiter) })
       child.unref()
     } else if (process.platform === 'darwin') {
       const cmd = `'${bin.replace(/'/g, `'\\''`)}' ${sub}`

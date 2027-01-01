@@ -208,6 +208,8 @@ Electron 의 Node 로 돌리려면 `ELECTRON_RUN_AS_NODE=1 node_modules/electron
 | `run_yearplan.cjs` | 공문 폴더 · 목록 엑셀을 골라 넣기 · 다시 넣어도 중복 없음 · 기존 업무 그대로 · 한 달을 끝내도 다음 달이 남음 · 기한 알림 · AI 를 부르지 않음 |
 | `run_guide.cjs` | 새 설치의 첫 안내문 · 손대지 않은 옛 안내문만 새 글로 · 고친 공지는 그대로 (껐다 켜기) |
 | `t_subguide.cjs` | 구독 연결 안내 — 상태에 맞는 단계 · 저절로 여는 때 · [다음] 막기 · 막혔을 때 글 · 공식 설치 명령 · 저장된 PATH 읽기 |
+| `t_subguide_ui.cjs` | 구독 연결 안내 팝업을 가짜 React 로 그려 봄 — 확인하는 동안의 초점 · 저장된 값으로 시작 · 바뀐 칸만 저장 |
+| `t_yearjob.cjs` | 공문 저장 도중 실패 · 다시 누르기에도 중복 없음 · 못 보관한 원본 수 · 나중에 켠 원문 보관 |
 | `run_subguide.cjs` | 켜 둔 채로 설치한 가짜 agy 를 찾음 → 로그인 → 켜기 · 기본 서비스가 아니어도 그 구독으로 연결 확인 |
 | `t_submodels.cjs` | parseAgyModels(생각 정도 떼기 · Carbon · 오케스트레이터 · Claude 제외 · 새 모델) · 구독용 기본 모델 · 연결에 맞추기(별칭 · 들고 있던 이름) · 화면별 선택 따로 저장 |
 | `run_submodels.cjs` | 3.9.13 설정 올리기(Gemini · EXAONE 포함) · sub:models(실패하면 내장 목록 · 들고 있기 · 함께 물어도 한 번) · API 용 모델과 키 그대로 · 넘기기 끔 · 구독을 끈 뒤 API 로 새지 않음 |

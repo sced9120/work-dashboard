@@ -47,5 +47,18 @@ const reg = '\r\nHKEY_CURRENT_USER\\Environment\r\n    Path    REG_EXPAND_SZ    
 eq(S.savedPathDirs(reg, { LOCALAPPDATA: 'C:\\U\\AppData\\Local' }), ['C:\\U\\AppData\\Local\\agy\\bin', 'C:\\My Tools', '%없는것%\\x'], '%이름% 풀기 · 따옴표 · 빈 칸')
 eq(S.savedPathDirs('오류: 찾을 수 없습니다.', {}), [], '값이 없으면 빈 목록')
 
+console.log('\n6. 바뀐 칸만 저장')
+{
+  const saved = { provider: 'openai', sub_login: { claude: true }, sub_use_model: true }
+  const on = G.guidePatch(saved, 'gemini', { use: true, pass: true, main: false })
+  eq(on, { sub_login: { gemini: true } }, '손대지 않은 모델 이름 넘기기 · 기본 서비스는 담지 않음')
+  eq(G.guidePatch(saved, 'gemini', { use: true, pass: false, main: true }), { sub_login: { gemini: true }, sub_use_model: false, provider: 'gemini' }, '바꾼 것만 담음')
+  eq(G.mergeSaved({ provider: 'claude', sub_login: { openai: true, claude: false }, sub_use_model: false }, on), { provider: 'claude', sub_login: { openai: true, claude: false, gemini: true }, sub_use_model: false }, '설정 화면에서 아직 저장하지 않은 다른 구독 · 칸은 그대로')
+}
+
+console.log('\n7. 늦은 PATH')
+eq(S.addDirs(['C:\\a'], []), ['C:\\a'], '이번에 답이 늦어도 앞서 안 폴더를 잊지 않음')
+eq(S.withDirs({ Path: 'C:\\w;C:\\A', X: '1' }, ['C:\\a', 'C:\\new'], ';'), { Path: 'C:\\w;C:\\A;C:\\new', X: '1' }, '돌릴 때의 PATH 에도 새 폴더 (이름 대소문자 · 중복)')
+
 console.log(fails ? `\n실패 ${fails}` : '\n모두 통과')
 process.exit(fails ? 1 : 0)

@@ -114,11 +114,28 @@ export async function addList(): Promise<string> {
   return ''
 }
 
+/** 원문 보관을 끄고 읽어 이름만 아는 첨부 — 보관을 켜고 넣으면 그때 읽는다 */
+async function readNamed(paths: Set<string>): Promise<void> {
+  for (const row of state.rows.filter((r) => r.state === '이름만' && paths.has(r.path))) {
+    set({ now: row.name })
+    try {
+      const doc = await window.api.files.extract(row.path)
+      Object.assign(row, doc.error ? { state: '실패', why: doc.error } : { state: '읽음', text: doc.text })
+    } catch (e) {
+      Object.assign(row, { state: '실패', why: e instanceof Error ? e.message : String(e) })
+    }
+  }
+}
+
 /** 확인한 계획을 업무로 넣는다. 지금 있는 업무 · 자료는 건드리지 않고 새로 더하기만 한다 */
-export async function saveYear(year: number): Promise<{ ids: number[]; docs: number; lost: string[] }> {
-  const made = planTasks(state.plan!, year)
-  set({ phase: '넣는 중', total: made.length, done: 0, now: '업무를 넣는 중' })
+export async function saveYear(year: number): Promise<{ ids: number[]; docs: number; lost: string[]; missed: number }> {
+  const planned = planTasks(state.plan!, year)
+  set({ phase: '넣는 중', total: planned.length, done: 0, now: '업무를 넣는 중' })
   try {
+    // 앞서 넣다가 답을 못 받은 것이 실제로는 들어가 있을 수 있다 — 다시 눌러도 두 번 넣지 않는다
+    const have = new Set((await window.api.year.seen()).keys)
+    const made = planned.filter((m) => !m.task.import_keys?.length || !m.task.import_keys.every((k) => have.has(k)))
+    if (state.keep) await readNamed(new Set(made.flatMap((m) => m.notices.flatMap((n) => n.files.map((f) => f.path)))))
     const rowOf = new Map(state.rows.map((r) => [r.path, r]))
     const docOf = new Map<string, number>()
     if (state.keep) {
@@ -130,22 +147,37 @@ export async function saveYear(year: number): Promise<{ ids: number[]; docs: num
     }
     const headOf = (n: YearNotice): number => n.files.map((f) => docOf.get(f.path) ?? 0).find(Boolean) ?? 0
     const ids = await window.api.tasks.addMany(made.map((m) => ({ ...m.task, document_id: m.notices.map(headOf).find(Boolean) ?? 0 })))
+    // 여기부터는 업무가 들어간 뒤다. 실패해도 [확인] 으로 돌아가지 않고 못 한 것만 알린다
     const lost: string[] = []
+    let missed = 0
+    const attempt = async (n: number, fn: () => Promise<unknown>): Promise<void> => {
+      try {
+        await fn()
+      } catch (e) {
+        missed += n
+        lost.push(e instanceof Error ? e.message : String(e))
+      }
+    }
     for (const [i, m] of made.entries()) {
       const main = m.notices.map(headOf).find(Boolean) ?? 0
       for (const n of state.keep ? m.notices : []) {
         const head = headOf(n)
-        if (head) lost.push(...(await window.api.origin.keep(head, n.files.map((f) => ({ path: f.path, docId: docOf.get(f.path) ?? 0 })))))
+        if (head)
+          await attempt(n.files.length, async () => {
+            const bad = await window.api.origin.keep(head, n.files.map((f) => ({ path: f.path, docId: docOf.get(f.path) ?? 0 })))
+            missed += bad.length
+            lost.push(...bad)
+          })
         for (const f of n.files) {
           const id = docOf.get(f.path) ?? 0
-          if (id && id !== main) await window.api.work.addDoc(ids[i], id, f.name)
+          if (id && id !== main) await attempt(1, () => window.api.work.addDoc(ids[i], id, f.name))
         }
       }
       set({ done: i + 1 })
     }
     const docs = docOf.size
     clearYear()
-    return { ids, docs, lost: [...new Set(lost)] }
+    return { ids, docs, lost: [...new Set(lost)], missed }
   } catch (e) {
     set({ phase: '확인' })
     throw e

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { LocalSettings } from '../../shared/types'
 import type { SubProvider, SubStatus } from '../../shared/subscription'
 import { SUB_FILE_NOTE, SUB_INFO, SUB_PROVIDERS, subOn } from '../../shared/subscription'
-import { needsGuide } from '../../shared/subguide'
+import { mergeSaved, needsGuide } from '../../shared/subguide'
 import { useToast } from '../lib/toast'
 import SubGuide from './SubGuide'
 
@@ -111,7 +111,7 @@ export default function SubLoginCard({ local, onChange }: Props): JSX.Element {
       {guide && (
         <SubGuide
           provider={guide}
-          onSaved={(patch) => latest.current({ ...now.current, ...patch })}
+          onSaved={(patch) => latest.current(mergeSaved(now.current, patch))}
           onClose={() => {
             void check(guide)
             setGuide(null)

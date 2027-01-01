@@ -105,12 +105,18 @@ function parseCsv(text: string): string[][] {
   return rows
 }
 
+/** 탭으로 나눈 글인가 — 쉼표로 나눈 목록의 한 칸에 탭이 섞인 것은 아니다 */
+function isTabbed(text: string): boolean {
+  const lines = text.split(/\r?\n/).filter((l) => l.trim()).slice(0, 50)
+  return lines.filter((l) => l.includes('\t')).length * 2 > lines.length
+}
+
 export async function readSheets(file: string): Promise<ListSheet[]> {
   const ext = path.extname(file).slice(1).toLowerCase()
   const buf = fs.readFileSync(file)
   if (ext === 'csv' || ext === 'txt') {
     const text = decode(buf)
-    return [{ name: '', rows: text.includes('\t') ? parseTsv(text) : parseCsv(text) }]
+    return [{ name: '', rows: isTabbed(text) ? parseTsv(text) : parseCsv(text) }]
   }
   if (/<(?:html|table|!doctype)/i.test(buf.subarray(0, 4000).toString('latin1'))) return fromHtml(decode(buf))
   if (ext !== 'xls') return xlsxToGrids(file)

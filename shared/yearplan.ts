@@ -94,12 +94,18 @@ function titleMonth(title: string): { month: number; share: boolean } {
 
 /* ---------- 날짜 ---------- */
 
+/** 시행 줄의 날짜 */
+function stampDay(text: string): string {
+  const stamps = [...text.matchAll(/시\s*행\s+[^\n(（]{1,50}-\s*\d+\s*[(（]\s*(20\d{2})\s*[.\-/]\s*(\d{1,2})\s*[.\-/]\s*(\d{1,2})/g)]
+  const last = stamps[stamps.length - 1]
+  return last ? ymdOf(Number(last[1]), Number(last[2]), Number(last[3])) : ''
+}
+
 /** 본문에 적힌 이 공문의 날짜 — 시행 줄이 먼저다. '관련' 줄의 날짜는 다른 공문의 것이라 쓰지 않는다 */
 export function docDay(text: string): string {
   if (!text) return ''
-  const stamps = [...text.matchAll(/시\s*행\s+[^\n(（]{1,50}-\s*\d+\s*[(（]\s*(20\d{2})\s*[.\-/]\s*(\d{1,2})\s*[.\-/]\s*(\d{1,2})/g)]
-  const last = stamps[stamps.length - 1]
-  if (last) return ymdOf(Number(last[1]), Number(last[2]), Number(last[3]))
+  const stamp = stampDay(text)
+  if (stamp) return stamp
   return dateContext(text.split(/\r?\n/).filter((l) => !/관\s*련/.test(l)).join('\n'), '2000-03-01').base
 }
 
@@ -110,22 +116,27 @@ interface PathDay {
   why: string
 }
 
+/** 이름에 적힌 온전한 날짜 — 구분자가 같거나(2025.3.5 · 2025-03-05) 붙여 쓴 여덟 자리(20250305)만. '2025 1-2학년' 은 날짜가 아니다 */
+const FULL_DAY = '(20\\d{2})(?:([.\\-_]) ?(1[0-2]|0?[1-9])\\2 ?(3[01]|[12]\\d|0?[1-9])|(1[0-2]|0[1-9])(3[01]|[12]\\d|0[1-9])| (1[0-2]|0[1-9]) (3[01]|[12]\\d|0[1-9]))(?!\\d|\\s*(?:학년|학기|차|회|반|호))'
+const fullDay = (m: RegExpExecArray | null): string => (m ? ymdOf(Number(m[1]), Number(m[3] ?? m[5] ?? m[7]), Number(m[4] ?? m[6] ?? m[8])) : '')
+
 /** 폴더 · 파일 이름에 적힌 날짜. 공문 제목 속의 날짜(행사일)는 보지 않는다 */
 export function pathDay(dir: string, name: string): PathDay {
-  const head = /^\s*[[(]?\s*(20\d{2})[.\-_ ]?(0?[1-9]|1[0-2])[.\-_ ]?(0[1-9]|[12]\d|3[01]|[1-9])(?!\d)/.exec(name)
-  const day = head ? ymdOf(Number(head[1]), Number(head[2]), Number(head[3])) : ''
+  const day = fullDay(new RegExp(`^\\s*[[(]?\\s*${FULL_DAY}`).exec(name))
   if (day) return { ymd: day, month: monthIn(day), year: schoolYearOf(day), why: '파일 이름의 날짜' }
   let year = 0
   let month = 0
   let ymd = ''
   let calendar = 0
+  /** '2025학년도' 라고 적혀 있으면 그것이 이긴다 */
+  let school = 0
   for (const part of dir.split(/[\\/]+/)) {
-    const full = /(?<!\d)(20\d{2})[.\-_ ]?(0[1-9]|1[0-2]|[1-9](?=[.\-_ ]))[.\-_ ]?(0[1-9]|[12]\d|3[01])(?!\d)/.exec(part)
-    if (full && ymdOf(Number(full[1]), Number(full[2]), Number(full[3]))) ymd = ymdOf(Number(full[1]), Number(full[2]), Number(full[3]))
+    ymd = fullDay(new RegExp(`(?<!\\d)${FULL_DAY}`).exec(part)) || ymd
     const sy = /(?<!\d)(20\d{2})\s*(학년도|년도|년)?(?!\d)/.exec(part)
     if (sy) {
       if (sy[2] === '년') calendar = Number(sy[1])
       else year = Number(sy[1])
+      if (sy[2] === '학년도') school = year
     }
     const ym = /(?<!\d)20\d{2}\s*[.\-_년 ]\s*(1[0-2]|0?[1-9])\s*월?\.?\s*$/.exec(part)
     const m = /^(?:\d{1,2}[.)_ ]\s*)?(1[0-2]|0?[1-9])\s*월(?:\s|$|[^가-힣\d])/.exec(part.replace(/^20\d{2}\s*(?:학년도|년도|년)\s*/, '')) ?? ym
@@ -135,6 +146,13 @@ export function pathDay(dir: string, name: string): PathDay {
     }
   }
   if (ymd) return { ymd, month: monthIn(ymd), year: schoolYearOf(ymd), why: '폴더 이름의 날짜' }
+  // '2025.12 봉사비' · '202512 봉사비' — 날은 모르고 달만. '2025-1 계획' 은 1학기일 때가 많아 줄표 뒤는 두 자리만
+  const only = /^\s*[[(]?\s*(20\d{2})(?:[._] ?(1[0-2]|0?[1-9])|-?(1[0-2]|0[1-9]))(?!\d|[.\-_~] ?\d|\s*(?:학년|학기|차|회|반|호))/.exec(name)
+  if (only) {
+    const m = Number(only[2] ?? only[3])
+    return { ymd: '', month: m, year: school || (m >= 3 ? Number(only[1]) : Number(only[1]) - 1), why: '파일 이름의 달' }
+  }
+  if (school) return { ymd: '', month, year: school, why: month ? '폴더 이름의 달' : '' }
   if (calendar && month) year = month >= 3 ? calendar : calendar - 1
   return { ymd: '', month, year: year || calendar, why: month ? '폴더 이름의 달' : '' }
 }
@@ -157,6 +175,8 @@ interface Part {
   ymd: string
   path: PathDay
   sy: number
+  /** 시행 줄이나 파일 이름의 날짜로 확실히 아는 학년도 (본문 속 다른 날짜는 믿지 않는다) */
+  sure: number
 }
 interface Bunch {
   number: string
@@ -180,6 +200,16 @@ function splitYears(number: string, parts: Part[], loose: Part[]): Bunch[] {
     else bodies.push([p])
   }
   const rest = parts.filter((p) => !isBody(p))
+  // 본문은 하나인데 첨부의 시행 줄 · 파일 이름 날짜가 다른 해를 가리키면 그 해의 같은 번호 공문 것이다
+  const home = bunchYear(bodies[0] ?? [])
+  const other = bodies.length === 1 && home ? rest.filter((p) => p.sure && p.sure !== home) : []
+  if (other.length) {
+    const years = [...new Set(other.map((p) => p.sure))]
+    return [
+      ...splitYears(number, parts.filter((p) => !other.includes(p)), loose),
+      ...years.map((sy): Bunch => ({ number, label: nameOf(other.find((p) => p.sure === sy)!), parts: other.filter((p) => p.sure === sy), body: false, sy }))
+    ]
+  }
   if (bodies.length <= 1) return [{ number, label: nameOf(bodies[0]?.[0] ?? parts[0]), parts: [...(bodies[0] ?? []), ...rest], body: !!bodies.length, sy: bunchYear([...(bodies[0] ?? []), ...rest]) }]
   const out = bodies.map((b): Bunch => ({ number, label: nameOf(b[0]), parts: b, body: true, sy: bunchYear(b) }))
   for (const p of rest) {
@@ -201,7 +231,8 @@ export function noticesOf(files: YearFile[]): { notices: YearNotice[]; loose: st
   const parts = files.map((file): Part => {
     const ymd = docDay(file.text)
     const path = pathDay(file.dir, file.name)
-    return { file, ymd, path, sy: ymd ? schoolYearOf(ymd) : path.year }
+    const stamp = stampDay(file.text)
+    return { file, ymd, path, sy: ymd ? schoolYearOf(ymd) : path.year, sure: stamp ? schoolYearOf(stamp) : path.why.startsWith('파일 이름') ? path.year : 0 }
   })
   const lost: Part[] = []
   const bunches: Bunch[] = groupNotices(parts, (p) => p.file.name, (p) => p.file.dir).flatMap((g) =>
@@ -443,6 +474,10 @@ export interface PlanRepeat {
   /** 시기를 공문 날짜로 정했나 — 날짜를 몰라 월말로 둔 것이면 false */
   sure: boolean
   notices: YearNotice[]
+  /** 공문마다 어느 달을 켰나 (공문 id → 달) */
+  at: Record<string, number>
+  /** 사람이 켠 달 — 공문을 빼도 남긴다 */
+  hand: number[]
 }
 export interface PlanOne {
   id: string
@@ -481,9 +516,9 @@ export function makeRepeat(id: string, notices: YearNotice[], title = ''): PlanR
   const late = withTitle.filter((x) => gap(x) === 1).length
   const lag = withTitle.length && late * 2 > withTitle.length ? 1 : 0
   const byTitle = withTitle.length * 10 >= notices.length * 6 && withTitle.every((x) => gap(x) <= 1)
-  const months = schoolMonths(notices.map((n) => n.month))
   // 날짜가 달을 걸친 것(6월분을 7월 1일에)은 제목의 달로 되돌린다
-  const fixed = byTitle ? schoolMonths(named.map((x) => (x.t.month ? ((x.t.month - 1 + lag) % 12) + 1 : x.n.month))) : months
+  const monthOf = (x: (typeof named)[number]): number => (byTitle && x.t.month ? ((x.t.month - 1 + lag) % 12) + 1 : x.n.month)
+  const fixed = schoolMonths(named.map(monthOf))
   const days = notices.filter((n) => n.ymd).map((n) => Number(n.ymd.slice(8, 10)))
   const count = { 초: days.filter((d) => d <= 10), 중: days.filter((d) => d > 10 && d <= 20), 말: days.filter((d) => d > 20) }
   const when = days.length ? (['말', '초', '중'] as const).reduce((a, b) => (count[b].length > count[a].length ? b : a)) : '말'
@@ -494,6 +529,8 @@ export function makeRepeat(id: string, notices: YearNotice[], title = ''): PlanR
     on: true,
     sure: days.length > 0,
     notices,
+    at: Object.fromEntries(named.map((x) => [x.n.id, monthOf(x)])),
+    hand: [],
     repeat: { key: plainKey(name), title: name, when, day: when === '말' ? 0 : middle(count[when]), months: fixed, lag, share: named.some((x) => x.t.share), steps: innerSteps(name) }
   }
 }
@@ -553,12 +590,22 @@ export function joinOnes(p: YearPlan, ids: string[]): YearPlan {
   return { ...p, repeats: [made, ...p.repeats], ones: p.ones.filter((o) => !got.includes(o)) }
 }
 
-/** 되풀이에서 공문 하나만 빼기 */
+/** 하는 달을 사람이 켜고 끈다. 적어도 한 달은 남긴다 */
+export function toggleMonth(r: PlanRepeat, m: number): PlanRepeat {
+  const on = !r.repeat.months.includes(m)
+  const months = on ? schoolMonths([...r.repeat.months, m]) : r.repeat.months.filter((x) => x !== m)
+  return months.length ? { ...r, hand: on ? [...r.hand, m] : r.hand.filter((x) => x !== m), repeat: { ...r.repeat, months } } : r
+}
+
+/** 되풀이에서 공문 하나만 빼기 — 그 달의 다른 공문이 없으면 달도 함께 (낱낱의 업무로 가므로 두 번 들어가지 않게) */
 export function dropFromRepeat(p: YearPlan, id: string, noticeId: string): YearPlan {
   const r = p.repeats.find((x) => x.id === id)
   const n = r?.notices.find((x) => x.id === noticeId)
   if (!r || !n || r.notices.length < 2) return p
-  return sortPlan({ ...p, repeats: p.repeats.map((x) => (x === r ? { ...r, notices: r.notices.filter((y) => y !== n) } : x)), ones: [...p.ones, ...singles([n])] })
+  const notices = r.notices.filter((y) => y !== n)
+  const gone = r.at[n.id]
+  const left = notices.some((y) => r.at[y.id] === gone) || r.hand.includes(gone) ? r.repeat.months : r.repeat.months.filter((m) => m !== gone)
+  return sortPlan({ ...p, repeats: p.repeats.map((x) => (x === r ? { ...r, notices, repeat: { ...r.repeat, months: left.length ? left : r.repeat.months } } : x)), ones: [...p.ones, ...singles([n])] })
 }
 
 /** 날짜를 모르던 것 · 달을 잘못 짚은 것의 달을 정한다 */

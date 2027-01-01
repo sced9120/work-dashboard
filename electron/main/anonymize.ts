@@ -658,10 +658,10 @@ export function maskStrict(text: string, pairs: AliasPair[], forced?: Set<string
  *  - 찾는 차례: 앱의 명단(roster) · 사용자가 더한 말(more) → 번호 · 주소 규칙 → 이름 규칙 → 보조 탐지(addFound)
  *  - 같은 값은 늘 같은 가명('학생1', '연락처1'). 대응표는 이 객체 안(메모리)에만 있다
  *  - 글에 본디 '학생1' 이 있으면 그 번호는 쓰지 않는다. 이미 쓴 번호면 그 말도 다른 가명으로 바꿔 되돌릴 때 섞이지 않게 한다
- *  - 주민등록번호는 지운다(되돌리지 않는다)
+ *  - 주민등록번호는 확실할 때만 지운다(되돌리지 않는다). 그래 보이기만 하면 되돌릴 수 있는 '번호1' 로
  */
 
-export type VeilKind = '이름' | '학번' | '연락처' | '이메일' | '주소' | '계좌' | '생일' | '더한 말' | '그대로'
+export type VeilKind = '이름' | '번호' | '학번' | '연락처' | '이메일' | '주소' | '계좌' | '생일' | '더한 말' | '그대로'
 
 export interface VeilEntry extends AliasPair {
   kind: VeilKind
@@ -686,21 +686,66 @@ export interface VeilOptions {
   force?: boolean
 }
 
-const RRN = /(?<!\d)\d{6}\s*[-–—]\s*[1-8]\d{6}(?!\d)/g
+/** 탭 · 줄바꿈 너머는 다른 칸이다 — 잇지 않는다 */
+const RRN = /(?<!\d)(\d{6})( ?)[-–—] ?([1-8])\d{6}(?!\d)/g
 const RRN_GONE = '(주민등록번호 삭제)'
-/** 붙임표 없이 적은 주민등록번호 후보 — '0105064123456' · '010506 4123456' */
-const RRN_BARE = /(?<![\d-])(\d{2})(\d{2})(\d{2})[ \t]?([1-8])\d{6}(?![\d]|-\d)/g
-/** 이 말 뒤의 열세 자리는 주민등록번호가 아니다 (계좌는 계좌 가명으로 바뀐다) */
-const NOT_RRN_BEFORE = /(?:계좌(?:\s*번호)?|은행|농협|수협|신협|금고|우체국|뱅크|(?:문서|접수|관리|물품|사업자|법인|승인|주문|송장|생산|품목|자산|도서|시리얼)\s*(?:등록\s*)?번호|바코드|ISBN)[^\n\d]{0,10}$/
+/** 뒤에 세는 말이 오면 번호가 아니라 수다 ('1500000원') */
+const NOT_UNIT = '(?![ \\t]?(?:천|만|억)?(?:원|개|명|건|부|회|점|매|권|장|대|톤|kg|g|%)(?![가-힣]{2}))'
+/** '주민등록번호: 010506 4123456' — 표지 바로 뒤의 것만 지운다. 표지와 번호 사이에는 괄호 설명 · 이름 하나까지 */
+const RRN_LABELLED = new RegExp(
+  '((?:주민(?:[ \\t]?등록)?|외국인[ \\t]?등록)[ \\t]?번호(?:[ \\t]*\\([^()\\n]{0,12}\\))?[^\\d가-힣A-Za-z]{0,6}(?:(?:은|는)[ \\t]|[가-힣]{2,4}[ \\t:]+)?[ \\t"(]{0,3})\\d{6} {0,2}[1-8]\\d{6}(?![\\d]|-\\d)' + NOT_UNIT,
+  'g'
+)
+const RRN_HEAD = /^["* \t]*(?:주민(?:\s?등록)?|외국인\s?등록)\s?번호["* \t]*(?:\([^()]*\))?["* \t]*$/
+/** 붙여 적은 열세 자리 — 앞이 날짜이고 일곱째가 1~8 이면 주민등록번호일 수 있다 */
+const RRN_BARE = new RegExp('(?<![\\d-])\\d{6}[1-8]\\d{6}(?![\\d]|-\\d)' + NOT_UNIT, 'g')
+/** 같은 줄 앞쪽에 이 말이 있으면 계좌 */
+const ACCOUNT_BEFORE = /(?:계좌|입금|예금주|은행|농협|수협|신협|금고|우체국|뱅크)[^\n\d]{0,30}$/
+/** 이 말 뒤의 열세 자리는 물건 · 문서의 번호다 */
+const NOT_RRN_BEFORE = /(?:(?:문서|접수|관리|물품|사업자|법인|승인|주문|송장|생산|품목|자산|도서|시리얼)\s*(?:등록\s*)?번호|바코드|ISBN)[^\n\d]{0,10}$/
 
-/** 앞 여섯 자리가 진짜 날짜인 것만 지운다 */
-function dropBareRrn(text: string): string {
-  return text.replace(RRN_BARE, (m: string, y: string, mo: string, d: string, code: string, at: number) => {
-    const year = ('3478'.includes(code) ? 2000 : 1900) + Number(y)
-    const day = new Date(year, Number(mo) - 1, Number(d))
-    if (day.getMonth() !== Number(mo) - 1 || day.getDate() !== Number(d) || day.getTime() > Date.now()) return m
-    return NOT_RRN_BEFORE.test(text.slice(Math.max(0, at - 24), at)) ? m : RRN_GONE
+/** 앞 여섯 자리가 진짜 태어난 날일 수 있나. code 는 일곱째 숫자(성별 · 세기) */
+function bornOn(six: string, code: string): boolean {
+  const mo = Number(six.slice(2, 4)) - 1
+  const day = new Date(('3478'.includes(code) ? 2000 : 1900) + Number(six.slice(0, 2)), mo, Number(six.slice(4)))
+  return day.getMonth() === mo && day.getDate() === Number(six.slice(4)) && day.getTime() <= Date.now()
+}
+
+/** 표에서 '주민등록번호' 칸 아래의 것 — 다른 칸은 건드리지 않는다 */
+function dropRrnCells(text: string): string {
+  let sep = ''
+  let at = -1
+  return text
+    .split('\n')
+    .map((line) => {
+      const s = line.includes('\t') ? '\t' : line.includes('|') ? '|' : ','
+      const head = line.split(s).findIndex((c) => RRN_HEAD.test(c.replace(/\r$/, '')))
+      if (head >= 0) {
+        sep = s
+        at = head
+        return line
+      }
+      if (at < 0) return line
+      const cells = line.split(sep)
+      if (!line.trim() || cells.length <= at) {
+        at = -1
+        return line
+      }
+      cells[at] = cells[at].replace(/^(["* \t]*)\d{6} ?[1-8]\d{6}(?=["* \t\r]*$)/, `$1${RRN_GONE}`)
+      return cells.join(sep)
+    })
+    .join('\n')
+}
+
+/** 확실한 주민등록번호만 지운다 — 붙임표로 적은 것 · 표지 바로 뒤 · 그 이름의 칸 */
+function dropRrn(text: string): string {
+  let out = text.replace(RRN, (m: string, six: string, gap: string, code: string, at: number) => {
+    // 띄어 쓴 줄표는 다른 숫자 둘일 수도 있다
+    if (gap && (!bornOn(six, code) || /^[ \t]?(?:천|만|억)?(?:원|개|명|건)/.test(text.slice(at + m.length)))) return m
+    return RRN_GONE
   })
+  if (/주민|외국인/.test(out)) out = dropRrnCells(out.replace(RRN_LABELLED, `$1${RRN_GONE}`))
+  return out
 }
 
 /** 이름으로 흔한 두 글자 — 표지가 없어도 '성 + 이것' 이면 이름으로 본다 */
@@ -792,6 +837,18 @@ export const isNameLike = (n: string): boolean => /^[가-힣]{2,4}$/.test(n) && 
 
 const notName = (n: string): boolean => NOT_NAMES.has(n) || NOT_NAME_TAIL.test(n) || ROLE_TAIL.test(n) || looksLikeVerb(n) || /[○*]/.test(n)
 
+/** '○○○ 외 2명' 의 ○○○ 이 사람 이름인가 — '가나고' · '강남구' · '임원단' · '지역민' 은 곳이나 무리다 */
+function namedBeforeOthers(n: string): boolean {
+  const k = surnameOf(n)
+  const given = n.slice(k)
+  if (!k || notName(n) || NOT_NAMES.has(n.slice(0, 2))) return false
+  if (GIVEN_NAMES.has(given)) return true
+  if (REAL_REGION.has(n) || REAL_REGION.has(`${n.slice(0, 2)}시`) || REAL_REGION.has(`${n.slice(0, 2)}군`) || /^(?:경기|강원|전라|경상|제주|한국)/.test(n)) return false
+  // 학교 · 행정 구역 · 무리 · 하는 일의 끝 글자
+  if (/[고초중대교시군구읍면동단부반과팀회실청원사자관가장생진직객층급]$/.test(n) || /(?:우미|인력|교수|들|[지시도군구국주농어]민)$/.test(n)) return false
+  return k === 2 || [...given].every((c) => NAME_SYL.has(c) || c === '감')
+}
+
 /** findNameCandidates 가 놓치는 꼴 — 표지 없는 이름, 표의 이름 칸, 외국 이름, 말머리 */
 export function findMoreNames(text: string): string[] {
   const out = new Set<string>()
@@ -805,9 +862,7 @@ export function findMoreNames(text: string): string[] {
   for (const m of text.matchAll(new RegExp(`(?<![가-힣])(${full})${PERSON_TAIL}`, 'g'))) if (nameShaped(m[1])) out.add(m[1])
   // '강감찬 외 2명' — 사람을 늘어놓고 줄인 꼴. '조리원 외 3명' 같은 일의 이름은 아니다
   for (const m of text.matchAll(new RegExp(`(?<![가-힣])(${full})[ \\t]*외[ \\t]*\\d+[ \\t]*(?:명|인)(?![가-힣])`, 'g'))) {
-    const n = m[1]
-    if (surnameOf(n) && !notName(n) && !NOT_NAMES.has(n.slice(0, 2)) && !/(?:원|사|자|관|가|장|생|진|직|우미|인력|임원|교수)$/.test(n)) out.add(n)
-    else if (nameShaped(n) && GIVEN_NAMES.has(n.slice(surnameOf(n)))) out.add(n)
+    if (namedBeforeOthers(m[1])) out.add(m[1])
   }
   // 줄 머리의 '이름:' · 줄 끝의 '이름 드림'
   for (const m of text.matchAll(new RegExp(`^[ \\t\\-·•*]*(${full})[ \\t]*[:：]`, 'gm'))) if (nameShaped(m[1])) out.add(m[1])
@@ -824,31 +879,45 @@ export function findMoreNames(text: string): string[] {
 
 /** 되돌릴 수 있는 번호 · 주소 — label 은 가명의 머리말 */
 const VALUE_RULES: { kind: VeilKind; role: string; re: RegExp; group?: number }[] = [
-  { kind: '이메일', role: '이메일', re: /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g },
+  { kind: '이메일', role: '이메일', re: /[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)+/g },
   { kind: '계좌', role: '계좌', re: /(?:계좌(?:\s*번호)?|입금처?|[가-힣]{0,4}은행|농협|수협|신협|새마을금고|우체국|카카오뱅크|토스뱅크|케이뱅크)[ \t]*[:：]?[ \t]*(?:[가-힣]{2,6}(?:은행|뱅크|협|금고|국)?[ \t]*)?(\d{2,6}(?:[- ]\d{2,7}){1,3}|\d{10,14})(?![\d-])/g, group: 1 },
   { kind: '연락처', role: '연락처', re: /(?<![\d-])(?:\+82[-.\s]?1[016-9]|01[016-9])[-.\s)]?\s?\d{3,4}[-.\s]?\d{4}(?![\d-])/g },
   { kind: '연락처', role: '연락처', re: /(?<![\d-])\(?0(?:2|[3-7]\d)\)?[-.\s]\s?\d{3,4}[-.\s]\d{4}(?![\d-])/g },
   { kind: '생일', role: '생일', re: /(?:생년월일|생일)[ \t]*[:：]?[ \t]*(?:은|이)?[ \t]*((?:19|20)?\d{2}[ \t]*[.\-/년][ \t]*\d{1,2}[ \t]*[.\-/월][ \t]*\d{1,2}(?:[ \t]*일|\.)?)/g, group: 1 },
   { kind: '생일', role: '생일', re: /(?<!\d)((?:19|20)?\d{2}[ \t]*[.년][ \t]*\d{1,2}[ \t]*[.월][ \t]*\d{1,2}(?:[ \t]*일|\.)?)(?=[ \t]*생(?![가-힣]))/g, group: 1 },
   { kind: '주소', role: '주소', re: /(?:주소|거주지|사는 곳)(?:지)?[ \t]*(?:[:：]|는|은)?[ \t]*((?:[가-힣]+(?:특별시|광역시|특별자치시|특별자치도|도|시)[ \t]+)?[가-힣]+(?:시|군|구)[ \t]+[가-힣0-9][가-힣0-9 \t,()·-]{2,60}?\d+(?:-\d+)?(?:[ \t,]*(?:[가-힣0-9]+동|[가-힣0-9]+층|\d+호|\([가-힣0-9, ]+\)))*)/g, group: 1 },
-  { kind: '주소', role: '주소', re: /(?:[가-힣]+(?:시|도)[ \t]+)?(?:[가-힣]+(?:시|군|구)[ \t]+)?(?:[가-힣0-9]+(?:읍|면|동|로|길)[ \t]*(?:\d+(?:-\d+)?(?:번길)?[ \t]*(?:\d+(?:-\d+)?)?[ \t,]*)?)?(?:[가-힣]{2,12}(?:아파트|빌라|맨션|오피스텔)[ \t,]*)?(?:\d+|[가-힣])동[ \t]*\d+호/g },
+  { kind: '주소', role: '주소', re: /(?:[가-힣]{1,20}(?:시|도)[ \t]+)?(?:[가-힣]{1,20}(?:시|군|구)[ \t]+)?(?:[가-힣0-9]{1,20}(?:읍|면|동|로|길)[ \t]*(?:\d+(?:-\d+)?(?:번길)?[ \t]*(?:\d+(?:-\d+)?)?[ \t,]*)?)?(?:[가-힣]{2,12}(?:아파트|빌라|맨션|오피스텔)[ \t,]*)?(?:\d+|[가-힣])동[ \t]*\d+호/g },
   { kind: '학번', role: '학번', re: /학번[ \t]*[:：]?[ \t]*(\d{4,10})(?!\d)/g, group: 1 },
   { kind: '학번', role: '학번', re: /(?:\d[ \t]*학년[ \t]*)?(\d{1,2}[ \t]*반[ \t]*\d{1,2}[ \t]*번)(?![가-힣]*길)/g, group: 1 }
 ]
+/** 진짜 시 · 군 · 구 이름 */
+const REAL_REGION = new Set(
+  [
+    ['시', '서울 부산 대구 인천 광주 대전 울산 세종 수원 성남 의정부 안양 부천 광명 평택 동두천 안산 고양 과천 구리 남양주 오산 시흥 군포 의왕 하남 용인 파주 이천 안성 김포 화성 양주 포천 여주 춘천 원주 강릉 동해 태백 속초 삼척 청주 충주 제천 천안 공주 보령 아산 서산 논산 계룡 당진 전주 군산 익산 정읍 남원 김제 목포 여수 순천 나주 광양 포항 경주 김천 안동 구미 영주 영천 상주 문경 경산 창원 진주 통영 사천 김해 밀양 거제 양산 제주 서귀포'],
+    ['군', '기장 달성 군위 강화 옹진 울주 연천 가평 양평 홍천 횡성 영월 평창 정선 철원 화천 양구 인제 고성 양양 보은 옥천 영동 증평 진천 괴산 음성 단양 금산 부여 서천 청양 홍성 예산 태안 완주 진안 무주 장수 임실 순창 고창 부안 담양 곡성 구례 고흥 보성 화순 장흥 강진 해남 영암 무안 함평 영광 장성 완도 진도 신안 의성 청송 영양 영덕 청도 고령 성주 칠곡 예천 봉화 울진 울릉 의령 함안 창녕 남해 하동 산청 함양 거창 합천'],
+    ['구', '종로 용산 성동 광진 동대문 중랑 성북 강북 도봉 노원 은평 서대문 마포 양천 강서 구로 금천 영등포 동작 관악 서초 강남 송파 강동 중 동 서 남 북 영도 부산진 동래 해운대 사하 금정 연제 수영 사상 수성 달서 미추홀 연수 남동 부평 계양 광산 유성 대덕 장안 권선 팔달 영통 수정 중원 분당 만안 동안 상록 단원 덕양 일산동 일산서 처인 기흥 수지 소사 오정 원미 상당 서원 흥덕 청원 동남 서북 완산 덕진 의창 성산 마산합포 마산회원 진해']
+  ].flatMap(([tail, list]) => list.split(' ').map((n) => n + tail))
+)
+/** 집 이야기를 하는 줄 — 모르는 시 · 군 · 구라도 주소로 본다 */
+const HOME_TALK = /자택|거주|가정\s?방문|사는\s?곳|살고|삽니다|사시는|이사|전입|택배|배송/
+
 /**
- * '주소:' 표지가 없는 주소 — 시 · 군 · 구 바로 뒤의 '길 이름 + 번호' 나 '동 · 리 + 번지'.
- * 시 · 군 · 구로 끝나는 흔한 낱말('실시', '연구')과 뒤에 세는 말이 붙은 숫자('진로 3회')는 아니다.
+ * '주소:' 표지가 없는 주소 — 시 · 군 · 구에 바로 이어지는 '길 이름 + 번호', '동 + 번지', '읍 · 면 + 리 + 번지'.
+ * '우천시 실내로 1-2' 도 같은 꼴이라 낱말을 빼는 것만으로는 막지 못한다. 그래서 다음 가운데 하나가 있어야 한다:
+ * 시 · 도 이름이 앞에 있음, 행정 구역이 두 겹('한빛시 새봄구'), 진짜 시 · 군 · 구 이름, '12번길 3' · '번지', 집 이야기를 하는 줄.
  */
 const OPEN_ADDR = new RegExp(
-  '(?<![가-힣])(?:[가-힣]{2,7}(?:특별시|광역시|특별자치시|특별자치도|도)[ \\t]+|(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)[ \\t]+)?' +
-    '([가-힣]{1,6}[시군구])[ \\t]+(?:[가-힣]{1,6}[구읍면][ \\t]+)?' +
-    '(?:([가-힣][가-힣0-9]{0,9}(?:로|길))[ \\t]*(?:\\d+번?길[ \\t]*)?|(?:[가-힣]{1,6}[읍면][ \\t]+)?([가-힣]{1,5}\\d{0,2}(?:동|리|가))[ \\t]+(?:산[ \\t]?)?(?=\\d+(?:-\\d+|[ \\t]?번지)))' +
+  '(?<![가-힣\\d])((?:[가-힣]{2}(?:특별시|광역시|특별자치시|특별자치도)|경기도|강원도|충청[남북]도|전라[남북]도|경상[남북]도|제주도|서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)[ \\t]+)?' +
+    '([가-힣]{1,6}[시군구])[ \\t]+(?:([가-힣]{1,6}[군구])[ \\t]+)?(?:([가-힣]{1,6}[읍면])[ \\t]+)?' +
+    '(?:([가-힣][가-힣0-9]{0,9}(?:로|길))[ \\t]*(\\d+번?길[ \\t]*)?|([가-힣]{1,5}(?:\\d{0,2}(?:동|리)|\\d가))[ \\t]+(?:산[ \\t]?)?(?=\\d+(?:-\\d+|[ \\t]?번지)))' +
     '\\d{1,5}(?:-\\d{1,4})?(?:[ \\t]?번지)?(?![\\d.:~%]|,\\d|[ \\t]?(?:명|인(?![가-힣])|학년|반(?![가-힣])|번(?!지)|차|월|일|주|개|건|회|위|팀|조|곳|급|부(?![가-힣])|장|쪽|점|분|시(?![가-힣])|년|세(?![가-힣])|원|대(?![가-힣])|배|권|종|단계|시간))' +
     '(?:[ \\t,]*(?:\\([가-힣0-9, ]+\\)|[가-힣]{2,12}(?:아파트|빌라|맨션|오피스텔)|[가-힣0-9]{1,4}동(?![가-힣])|\\d{1,2}층|\\d+호))*',
   'g'
 )
-const NOT_REGION = /^(?:실시|다시|일시|즉시|필시|역시|수시|임시|동시|표시|게시|제시|응시|당시|잠시|예시|지시|명시|감시|무시|상시|평시|공시|고시|중시|혹시|몇시|연구|요구|도구|기구|친구|입구|출구|복구|가구|야구|축구|농구|배구|탁구|당구|피구|족구|누구|청구|지구|강구|촉구|추구|탐구|학군|직군|장군|국군|교과군|학년군|[가-힣]+(?:연구|탐구|요구|기구|도구|실시|표시|게시|제시|교과군|학년군))$/
-const NOT_ROAD = /^(?:진로|경로|통로|도로|서로|바로|새로|따로|별로|그대로|스스로|실제로|대체로|주로|으로|[가-힣]*(?:으로|대로|별로|학교로|교실로|회로|부로|순서로|결과로))$/
+const NOT_REGION = /^(?:[가-힣]*(?:우천|비상|필요|결재|사용|참여|참석|발생|운영|신청|제출|작성|위반|결석|등교|하교|이동|변경|종료|시작|차|교)시|실시|다시|일시|즉시|필시|역시|수시|임시|동시|표시|게시|제시|응시|당시|잠시|예시|지시|명시|감시|무시|상시|평시|공시|고시|중시|혹시|몇시|연구|요구|도구|기구|친구|입구|출구|복구|가구|야구|축구|농구|배구|탁구|당구|피구|족구|누구|청구|지구|강구|촉구|추구|탐구|학군|직군|장군|국군|교과군|학년군|[가-힣]+(?:연구|탐구|요구|기구|도구|실시|표시|게시|제시|교과군|학년군))$/
+const NOT_TOWN = /^(?:방면|측면|표면|화면|도면|지면|전면|정면|후면|양면|단면|서면|대면|반면|이면|내면|외면|장면|국면|[가-힣]+(?:하면|되면|으면|이면))$/
+const NOT_ROAD = /^(?:추가로|버스로|지하철로|택시로|차례로|번갈아로|진로|경로|통로|도로|서로|바로|새로|따로|별로|그대로|스스로|실제로|대체로|주로|으로|[가-힣]*(?:으로|대로|별로|학교로|교실로|회로|부로|순서로|결과로))$/
+const NOT_DONG = /(?:활|이|행|운|자|노|공|변|감|작|구|연|협|아|합|수|능|충|소|선|유|진|파|제|출|가|발|기)동$/
 /** 누구나 아는 곳 — 공문 바닥글('우 47606 …')과 행사 장소. 집이라고 적혀 있으면 아니다 */
 const PUBLIC_PLACE = /(?:우[)\s]*\d{5}[)\s]*|(?:장소|위치|소재지)[^\n]{0,20})$/
 
@@ -857,8 +926,11 @@ function openAddresses(text: string): { v: string; at: number }[] {
   const out: { v: string; at: number }[] = []
   for (const m of text.matchAll(OPEN_ADDR)) {
     // '해운대로' 처럼 진짜 길 이름도 '대로' 로 끝난다 — 세 글자가 넘으면 길로 본다
-    const road = m[2] ?? ''
-    if (NOT_REGION.test(m[1]) || (road && NOT_ROAD.test(road) && !/[가-힣]{2,}대로$/.test(road)) || /^(?:그대로|이대로|저대로|마음대로|계획대로|순서대로)$/.test(road)) continue
+    const [, province, region, inner, town, road = '', lane, dong = ''] = m
+    if (NOT_REGION.test(region) || (inner && NOT_REGION.test(inner)) || NOT_TOWN.test(town ?? '') || (!province && !REAL_REGION.has(region) && NOT_DONG.test(dong)) || (/리$/.test(dong) && !town) || (road && NOT_ROAD.test(road) && !/[가-힣]{2,}대로$/.test(road)) || /^(?:그대로|이대로|저대로|마음대로|계획대로|순서대로)$/.test(road)) continue
+    const end = text.indexOf('\n', m.index)
+    const whole = text.slice(text.lastIndexOf('\n', m.index) + 1, end < 0 ? undefined : end)
+    if (!(province || inner || town || lane || /번지/.test(m[0]) || REAL_REGION.has(region) || HOME_TALK.test(whole))) continue
     const line = text.slice(text.lastIndexOf('\n', m.index) + 1, m.index)
     if (PUBLIC_PLACE.test(line) && !/자택|거주|가정|집/.test(line)) continue
     out.push({ v: m[0].trim(), at: m.index })
@@ -1047,7 +1119,7 @@ export class Veil {
 
   /** 글에 본디 있는 '학생1' — 아직 안 쓴 번호면 비워 두고, 이미 쓴 번호면 그 말도 가명으로 바꾼다 */
   reserve(text: string): void {
-    const stems = new Set(['학생', '사람', '선생님', '학번', '연락처', '이메일', '주소', '계좌', '생일', '가린말'])
+    const stems = new Set(['학생', '사람', '선생님', '번호', '학번', '연락처', '이메일', '주소', '계좌', '생일', '가린말'])
     for (const a of this.taken) {
       const r = splitAlias(a)
       if (r) stems.add(r.stem)
@@ -1132,6 +1204,14 @@ export class Veil {
         else this.put(v, this.next(rule.role), rule.kind, false)
       }
     }
+    // 주민등록번호 같지만 표지가 없는 열세 자리 — 지우면 자료가 상하므로 되돌릴 수 있게
+    const rest = dropRrn(text)
+    for (const m of rest.matchAll(RRN_BARE)) {
+      const before = rest.slice(Math.max(0, m.index - 40), m.index)
+      if (this.byReal.has(m[0]) || this.skip(m[0]) || !bornOn(m[0].slice(0, 6), m[0][6])) continue
+      if (ACCOUNT_BEFORE.test(before)) this.put(m[0], this.next('계좌'), '계좌', false)
+      else if (!NOT_RRN_BEFORE.test(before)) this.put(m[0], this.next('번호'), '번호', false)
+    }
     for (const { v } of openAddresses(text)) {
       if (this.byReal.has(v) || this.skip(v)) continue
       // 표지가 있어 이미 가린 주소의 토막 · 학교처럼 공개된 주소
@@ -1159,7 +1239,7 @@ export class Veil {
 
   /** 이미 아는 것만 바꾼다 (찾지는 않는다). AI 가 쓴 글 · 다 짠 지시문처럼 가명이 섞인 글에 쓴다 */
   apply(text: string): string {
-    let out = dropBareRrn(text.replace(RRN, RRN_GONE))
+    let out = dropRrn(text)
     const re = this.regexp()
     if (re) {
       out = out.replace(re, (m: string, ...rest: unknown[]) => {

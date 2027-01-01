@@ -21,6 +21,11 @@ eq(Y.pathDay('', '체육대회(2025.5.3.) 안내.hwp').ymd, '', '제목 속 행�
 eq(Y.pathDay('3학년', 'a.hwp').month, 0, '"3학년" 은 3월이 아님')
 eq(Y.pathDay('12월분 지급', 'a.hwp').month, 0, '"12월분" 은 그 달 폴더가 아님')
 
+for (const [n, m, y] of [['2025.12 봉사비.hwp', 12, 2025], ['2025-11 월말보고.hwp', 11, 2025], ['202512 봉사비.hwp', 12, 2025], ['2026.1 봉사비.hwp', 1, 2025], ['2025 1-2학년 체험학습.hwp', 0, 0], ['2025-1-2학년 체험학습.hwp', 0, 0], ['2025-1학기 계획.hwp', 0, 0], ['2025.1.2학년 안내.hwp', 0, 0], ['2025 12 학급 안내.hwp', 0, 0]]) { const d = Y.pathDay('', n); eq([d.ymd, d.month, d.year], ['', m, y], n) }
+for (const [n, d] of [['20250305 안내.hwp', '2025-03-05'], ['2025.3.5. 안내.hwp', '2025-03-05'], ['2025-03-05_안내.hwp', '2025-03-05'], ['(2025.12.01) 안내.hwp', '2025-12-01'], ['2025 03 05 안내.hwp', '2025-03-05']]) eq(Y.pathDay('', n).ymd, d, n)
+eq([Y.pathDay('2025년 공문/2025학년도/1월', 'a.hwp').year, Y.pathDay('2025학년도/2026년 1월', 'a.hwp').year, Y.pathDay('2025학년도/2026.1', 'a.hwp').year, Y.pathDay('2026학년도', '202601 가.hwp').year], [2025, 2025, 2025, 2026], '적혀 있는 학년도가 이김')
+eq([Y.pathDay('2025 1-2학년', 'a.hwp').ymd, Y.pathDay('2025.11', 'a.hwp').ymd, Y.pathDay('2025.11.03', 'a.hwp').ymd], ['', '', '2025-11-03'], '폴더 이름도 같은 규칙')
+
 console.log('\n2. 묶기 — 번호 · 학년도')
 let g = Y.noticesOf([body(12, '현장체험학습 계획', '2024-04-02'), body(12, '배움터지킴이 위촉', '2025-03-05'), att(12, '현장체험학습 계획 안전 점검표'), att(12, '배움터지킴이 위촉 동의서')])
 eq(g.notices.map((n) => [n.title, n.year, n.files.length]).sort((a, b) => a[1] - b[1]), [['현장체험학습 계획', 2024, 2], ['배움터지킴이 위촉', 2025, 2]], '한 폴더에 섞인 같은 번호(해가 다름)를 가름')
@@ -33,7 +38,23 @@ eq(g.notices.length, 1, '두 폴더에 복사해 둔 같은 공문은 하나')
 g = Y.noticesOf([{ path: 'x', name: '붙임1 서식.hwp', dir: 'a', text: '' }, { path: 'y', name: '운영 계획.hwp', dir: 'a', text: '' }, { path: 'z', name: '운영 결과.hwp', dir: 'a', text: '' }])
 eq([g.notices.length, g.loose], [2, ['붙임1 서식.hwp']], '어느 공문의 붙임인지 모르면 따로 알림')
 
+g = Y.noticesOf([body(5, '축제 계획', '2025-05-02'), att(5, '점검표', { text: footer(5, '2024-05-02') }), att(5, '배치도')])
+eq(g.notices.map((n) => [n.year, n.files.length]).sort(), [[2024, 1], [2025, 2]], '본문이 하나여도 시행 줄이 다른 해인 첨부는 붙이지 않음')
+g = Y.noticesOf([body(5, '축제 계획', '2025-05-02'), att(5, '지난해 결과', { text: '작성일 2024. 5. 2.' })])
+eq(g.notices.map((n) => n.files.length), [2], '첨부 속의 지난해 날짜만으로는 가르지 않음')
+
 console.log('\n3. 반복 찾기')
+{
+  const p0 = Y.makePlan(Y.noticesOf([['3', '2025-03-28'], ['4', '2025-04-28'], ['10', '2025-10-28']].map(([m, d], i) => body(300 + i, `${m}월 급식비 정산`, d))).notices)
+  const r0 = p0.repeats[0]
+  const oct = r0.notices.find((n) => n.month === 10).id
+  const p1 = Y.dropFromRepeat(p0, r0.id, oct)
+  eq([p1.repeats[0].repeat.months, p1.ones.map((o) => o.month)], [[3, 4], [10]], '10월 공문을 빼면 되풀이에서 10월도 빠짐')
+  const hand = Y.toggleMonth ? Y.toggleMonth(Y.toggleMonth(r0, 10), 10) : r0
+  eq(Y.dropFromRepeat({ ...p0, repeats: [hand] }, r0.id, oct).repeats[0].repeat.months, [3, 4, 10], '손으로 켠 달은 지킴')
+  const two = { ...p0, repeats: [Y.makeRepeat(r0.id, [...r0.notices, { ...r0.notices.find((n) => n.month === 10), id: 'z' }])] }
+  eq(Y.dropFromRepeat(two, r0.id, oct).repeats[0].repeat.months, [3, 4, 10], '그 달의 다른 공문이 있으면 그대로')
+}
 for (const [t, k] of [['2025학년도 3월분 배움터지킴이 봉사비 지급', '배움터지킴이봉사비지급'], ['배움터지킴이 봉사비 지급(4월)', '배움터지킴이봉사비지급'], ['제3회 학교운영위원회 개최', '학교운영위원회개최'], ['2025. 5월 급식비 정산의 건', '급식비정산'], ['3학년 진로 체험 안내', '3학년진로체험안내'], ['안전 점검 결과 제출(3.1.~3.31.)', '안전점검결과제출']]) eq(Y.plainKey(t), k, t)
 const pay = [['3', '2025-03-31'], ['4', '2025-04-30'], ['5', '2025-05-30'], ['6', '2025-07-01'], ['7', '2025-07-31'], ['9', '2025-09-30'], ['10', '2025-10-31'], ['11', '2025-11-28'], ['12', '2025-12-30']].map(([m, d], i) => body(100 + i, `${m}월분 배움터지킴이 봉사비 지급`, d))
 const files = [...pay, body(20, '학생회 임원 선거 계획', '2024-03-12'), body(21, '학생회 임원 선거 계획', '2025-03-10'), body(30, '학교 축제 계획', '2025-10-02'), { path: 'u', name: '제목만 있는 문서.hwp', dir: '공문', text: '내용' }, { path: 'v', name: '5월 안전교육 자료.hwp', dir: '공문', text: '내용' }]

@@ -196,6 +196,17 @@ export function subBadge(l: SubSettings | null | undefined, p: string): string {
   return subOn(l, p) ? '구독 로그인' : ''
 }
 
+/** 저장된 PATH 를 다시 읽은 결과를 앞서 안 것에 더한다 — 이번에 답이 늦어 빈 것이 와도 잊지 않는다 */
+export const addDirs = (have: string[], got: string[]): string[] => [...new Set([...have, ...got])]
+
+/** 프로그램을 돌릴 환경 — 새로 안 폴더를 PATH 뒤에 붙인다(오르빗을 켠 뒤에 설치한 것끼리도 서로 찾게) */
+export function withDirs(env: Record<string, string | undefined>, dirs: string[], sep: string): Record<string, string | undefined> {
+  const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
+  const now = (env[key] ?? '').split(sep).filter(Boolean)
+  const more = dirs.filter((d) => !now.some((n) => n.toLowerCase() === d.toLowerCase()))
+  return more.length ? { ...env, [key]: [...now, ...more].join(sep) } : env
+}
+
 /** `reg query … /v Path` 의 글에서 폴더들 — %이름% 은 env 로 푼다 */
 export function savedPathDirs(text: string, env: Record<string, string | undefined>): string[] {
   const names = new Map(Object.entries(env).map(([k, v]) => [k.toUpperCase(), v]))

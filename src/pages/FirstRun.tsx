@@ -10,6 +10,7 @@ import type { SetupStepId } from '../../shared/setup'
 import { DEFAULT_JOB, SETUP_STEPS, doneSteps, stepAfter } from '../../shared/setup'
 import type { SubProvider } from '../../shared/subscription'
 import { subOn } from '../../shared/subscription'
+import { mergeSaved } from '../../shared/subguide'
 import type { LocalSettings, Provider } from '../../shared/types'
 import { OrbitMark } from '../components/Brand'
 import HelpPicker from '../components/HelpPicker'
@@ -597,7 +598,7 @@ function StepAi({ next, skip, back }: StepProps): JSX.Element {
           <SubGuide
             provider={guide}
             onSaved={(patch) => {
-              setLocal((l) => (l ? { ...l, ...patch } : l))
+              setLocal((l) => (l ? mergeSaved(l, patch) : l))
               setOther(subOn(patch, guide))
             }}
             onClose={() => setGuide(null)}
