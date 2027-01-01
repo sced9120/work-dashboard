@@ -10942,3 +10942,40 @@ button.link { padding-block: 3px; margin-block: -3px; }
 /* 세특 작성실 — 붙여 넣는 방법 고르기 */
 .stk-pasteopts { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
 .stk-pasteopts .btn { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; height: auto; padding: 10px 14px; text-align: left; white-space: normal; }
+
+/* 설정 — 구독 로그인: 모델 이름 넘기기 설명 표 (? 에 마우스를 올리거나 초점) */
+:root .sub-pass { position: relative; display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+:root .sub-pass > label { display: flex; align-items: center; gap: 8px; margin: 0; }
+.sub-tip > button {
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 700;
+  line-height: 1;
+  cursor: help;
+}
+.sub-tip > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sub-tip-box {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  z-index: 30;
+  width: min(620px, 100%);
+  padding: 16px 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 12px 32px -8px color-mix(in srgb, #000 40%, transparent);
+  font-size: 17px;
+  line-height: 1.5;
+  visibility: hidden;
+}
+.sub-tip:hover .sub-tip-box, .sub-tip > button:focus + .sub-tip-box { visibility: visible; }
+.sub-tip-box > span { display: block; margin-top: 10px; }
+:root .sub-tip-box table { width: 100%; border-collapse: collapse; }
+:root .sub-tip-box th, :root .sub-tip-box td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; font-size: 17px; }

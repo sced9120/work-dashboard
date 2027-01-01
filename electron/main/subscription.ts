@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { SubProvider, SubStatus } from '../../shared/subscription'
-import { SUB_INFO, safeModelArg } from '../../shared/subscription'
+import { SUB_CLAUDE_MODELS, SUB_GEMINI_MODELS, SUB_INFO, parseAgyModels, safeModelArg } from '../../shared/subscription'
 
 /**
  * 구독 로그인 — 이 PC 의 공식 프로그램(codex · claude · agy)을 불러 AI 를 쓴다.
@@ -167,6 +167,33 @@ export async function subStatus(p: SubProvider): Promise<SubStatus> {
   return { provider: p, installed: true, path: bin, loggedIn: false, detail: '아직 로그인하지 않았습니다.' }
 }
 
+/* ---------- 구독에서 쓸 수 있는 모델 ---------- */
+
+/** agy 목록은 오래 들고 있고(6시간), 실패하면 잠시(5분) 다시 묻지 않는다 */
+const LIST_KEEP = 6 * 60 * 60 * 1000
+const LIST_RETRY = 5 * 60 * 1000
+let agyList: string[] = [...SUB_GEMINI_MODELS]
+let agyUntil = 0
+let agyAsking: Promise<string[]> | null = null
+
+async function askAgyModels(): Promise<string[]> {
+  const bin = findBin(BINS.gemini)
+  const r = bin ? await runShort(bin, ['models'], 15000) : null
+  const list = r?.code === 0 ? parseAgyModels(r.out) : []
+  if (list.length) agyList = list
+  agyUntil = Date.now() + (list.length ? LIST_KEEP : LIST_RETRY)
+  return agyList
+}
+
+/** 그 구독으로 고를 수 있는 모델. Codex 는 목록을 알려 주지 않아 빈 목록(화면이 지금 목록을 쓴다) */
+export async function subModels(p: SubProvider): Promise<string[]> {
+  if (p === 'claude') return [...SUB_CLAUDE_MODELS]
+  if (p === 'openai') return []
+  if (Date.now() < agyUntil) return agyList
+  agyAsking ??= askAgyModels().finally(() => (agyAsking = null))
+  return agyAsking
+}
+
 /** 로그인 창 열기 — 공식 프로그램의 로그인을 터미널 창에서 직접 하게 한다(브라우저가 열려 계정을 고른다) */
 export function subLogin(p: SubProvider): { ok: boolean; error?: string } {
   const bin = findBin(BINS[p])
@@ -254,9 +281,15 @@ function tidyError(p: SubProvider, raw: string): string {
   const info = SUB_INFO[p]
   if (/not (logged|signed)|log ?in|sign ?in|unauthor|401|credential|auth/i.test(s) && !/model/i.test(s)) return `${info.cli} 에 로그인되어 있지 않습니다. 설정 → AI 연결에서 [로그인] 을 눌러 주세요.`
   if (/rate.?limit|quota|usage limit|429|exhaust|too many/i.test(s)) return `${info.cli} 구독 사용량 한도에 걸렸습니다. 한도가 풀린 뒤 다시 하거나 다른 서비스를 골라 주세요.`
-  if (/model/i.test(s) && /(not found|unknown|invalid|unsupported|not supported|does not exist|not available)/i.test(s)) return `${info.cli} 가 이 모델을 모릅니다. 설정 → AI 연결에서 [모델은 프로그램 기본값 사용] 을 켜 주세요. (${s.slice(0, 160)})`
+  if (/model/i.test(s) && /(not found|unknown|invalid|unsupported|not supported|does not exist|not available)/i.test(s)) return `${info.cli} 가 이 모델을 모릅니다. 설정 → AI 연결에서 "아래 [기본 모델] 이름을 그대로 넘기기" 를 끄고 [저장] 을 눌러 주세요. (${s.slice(0, 160)})`
   return `${info.cli} 오류: ${s.slice(0, 400) || '알 수 없는 오류'}`
 }
+
+/** agy 가 --model 로 넘긴 이름을 모른다고 거절함 — 답을 시작하기 전이라 모델 없이 다시 물어도 된다 */
+class ModelRefused extends Error {}
+
+/** agy 1.6: 'invalid model selection (--model "…"): model … is not recognized as a known model …' */
+const AGY_MODEL_REFUSED = /invalid model selection|model\b.{0,120}\bis not recognized/i
 
 /** 한 줄씩 JSON 으로 읽는 도우미 */
 function lineReader(onLine: (line: string) => void): { push: (chunk: string) => void; end: () => void } {
@@ -284,6 +317,19 @@ function lineReader(onLine: (line: string) => void): { push: (chunk: string) => 
  * 프로그램이 없거나 로그인이 안 됐으면 알아듣기 쉬운 글로 던진다.
  */
 export async function runSub(r: SubRun): Promise<{ text: string; stopped: boolean }> {
+  const until = Date.now() + (r.timeoutMs ?? 10 * 60 * 1000)
+  try {
+    return await runOnce(r, until)
+  } catch (e) {
+    // 앱의 모델 이름을 agy 가 모르면 프로그램의 기본 모델로 한 번만 더
+    if (!(e instanceof ModelRefused)) throw e
+    if (r.signal?.aborted) return { text: '', stopped: true }
+    return runOnce({ ...r, model: '' }, until)
+  }
+}
+
+/** 프로그램을 한 번 돌린다. until 은 기다릴 수 있는 마지막 때(ms) */
+async function runOnce(r: SubRun, until: number): Promise<{ text: string; stopped: boolean }> {
   const bin = findBin(BINS[r.provider])
   const info = SUB_INFO[r.provider]
   if (!bin) throw new Error(`${info.cli} 가 이 PC 에 없습니다. 설정 → AI 연결에서 설치 방법을 확인해 주세요.`)
@@ -345,7 +391,7 @@ export async function runSub(r: SubRun): Promise<{ text: string; stopped: boolea
     timer = setTimeout(() => {
       killTree(child)
       settle(() => reject(new Error(`${info.cli} 가 오래 답하지 않아 멈췄습니다.`)))
-    }, r.timeoutMs ?? 10 * 60 * 1000)
+    }, Math.max(0, until - Date.now()))
     if (r.signal?.aborted) onAbort()
     else r.signal?.addEventListener('abort', onAbort)
 
@@ -408,6 +454,7 @@ export async function runSub(r: SubRun): Promise<{ text: string; stopped: boolea
       settle(() => {
         const text = (final || shown).trim()
         if (stopped) return resolve({ text, stopped: true })
+        if (r.provider === 'gemini' && model && !text && code !== 0 && AGY_MODEL_REFUSED.test(errText || stderr)) return reject(new ModelRefused(tidyError(r.provider, errText || stderr)))
         if (errText) return reject(new Error(tidyError(r.provider, errText)))
         if (!text) return reject(new Error(code === 0 ? `${info.cli} 가 빈 답을 보냈습니다.` : tidyError(r.provider, stderr || `종료 코드 ${code}`)))
         resolve({ text, stopped: false })
@@ -417,6 +464,8 @@ export async function runSub(r: SubRun): Promise<{ text: string; stopped: boolea
     // 질문 보내기
     try {
       if (r.provider === 'gemini') {
+        // 모델을 거절하면 질문을 다 읽기 전에 끝날 수 있다 — 그때의 쓰기 오류는 close 에서 정리된다
+        child.stdin?.on('error', () => undefined)
         // agy 는 표준입력으로 JSON 한 줄을 받는다. 닫지 않고 두면 계속 기다리므로 result 를 받으면 닫는다
         child.stdin?.write(JSON.stringify({ event: 'user', message: { content: prompt } }) + '\n')
       } else {

@@ -10,16 +10,16 @@ import type {
   ModelChoice,
   Provider
 } from '../../shared/types'
-import { MODEL_UPGRADES, isAutoModel } from '../../shared/types'
+import { DEFAULT_MODELS, MODEL_UPGRADES, isAutoModel } from '../../shared/types'
 
 /** 자동 모델 이름은 업무 도우미 전용 — 설정의 기본 모델로는 받지 않는다 */
 const concrete = (m: string | undefined, d: string): string => (m && !isAutoModel(m) ? m : d)
 
 /**
  * 모델 기본값을 몇 번째로 바꿨는지. 저장된 값이 이보다 낮으면 예전 기본 모델을 같은 등급의 새 모델로 한 번 바꾼다.
- * 2 = v3.3.1 (GPT-6 · Claude 5.5). 저장할 때 늘 이 값을 적으므로, 그 뒤에 사람이 고른 예전 모델은 건드리지 않는다.
+ * 2 = v3.3.1 (GPT-6 · Claude 5.5) · 4 = v3.9.14 (GPT-6.2 · Claude 5.6 · K-EXAONE, Gemini 도 함께). 저장할 때 늘 이 값을 적으므로, 그 뒤에 사람이 고른 예전 모델은 건드리지 않는다.
  */
-const MODELS_REV = 3
+const MODELS_REV = 4
 
 /**
  * API 키는 인수인계 DB가 아니라 이 PC에만 저장한다.
@@ -39,10 +39,10 @@ const DEFAULTS: LocalSettings = {
   vertex_express_key: '',
   claude_key: '',
   exaone_key: '',
-  openai_model: 'gpt-6.1-sol',
-  gemini_model: 'gemini-3.8-flash',
-  claude_model: 'claude-sonnet-5-5',
-  exaone_model: 'k-exaone_v2.5',
+  openai_model: DEFAULT_MODELS.openai,
+  gemini_model: DEFAULT_MODELS.gemini,
+  claude_model: DEFAULT_MODELS.claude,
+  exaone_model: DEFAULT_MODELS.exaone,
   feature_models: {},
   custom_models: {},
   hidden_models: {},
@@ -75,6 +75,8 @@ interface StoredShape {
   feature_models?: Record<string, { provider?: string; model?: string }>
   sub_login?: Record<string, unknown>
   sub_use_model?: boolean
+  sub_models?: Record<string, unknown>
+  sub_feature_models?: Record<string, { provider?: string; model?: string }>
   custom_models?: Record<string, unknown>
   hidden_models?: Record<string, unknown>
   notify_deadlines?: boolean
@@ -92,6 +94,17 @@ interface StoredShape {
 function coerceSubLogin(raw: Record<string, unknown> | undefined): NonNullable<LocalSettings['sub_login']> {
   const out: NonNullable<LocalSettings['sub_login']> = {}
   if (raw && typeof raw === 'object') for (const p of ['openai', 'claude', 'gemini'] as const) if (raw[p] === true) out[p] = true
+  return out
+}
+
+/** 구독용 기본 모델 — 알려진 서비스의 이름만 남긴다 */
+function coerceSubModels(raw: Record<string, unknown> | undefined): NonNullable<LocalSettings['sub_models']> {
+  const out: NonNullable<LocalSettings['sub_models']> = {}
+  if (raw && typeof raw === 'object')
+    for (const p of ['openai', 'claude', 'gemini'] as const) {
+      const m = raw[p]
+      if (typeof m === 'string' && m.trim()) out[p] = m.trim().slice(0, 100)
+    }
   return out
 }
 
@@ -186,12 +199,15 @@ export function loadLocalSettings(): LocalSettings {
 function upgradeModels(raw: StoredShape): StoredShape {
   if ((raw.models_rev ?? 0) >= MODELS_REV) return raw
   const up = (m: string | undefined): string | undefined => (m && MODEL_UPGRADES[m]) || m
-  const feature = raw.feature_models && typeof raw.feature_models === 'object' ? raw.feature_models : undefined
+  const upAll = (f: StoredShape['feature_models']): StoredShape['feature_models'] =>
+    f && typeof f === 'object' ? Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v && typeof v === 'object' ? { ...v, model: up(v.model) } : v])) : undefined
   return {
     ...raw,
     openai_model: up(raw.openai_model),
+    gemini_model: up(raw.gemini_model),
     claude_model: up(raw.claude_model),
-    ...(feature ? { feature_models: Object.fromEntries(Object.entries(feature).map(([k, v]) => [k, v && typeof v === 'object' ? { ...v, model: up(v.model) } : v])) } : {})
+    exaone_model: up(raw.exaone_model),
+    feature_models: upAll(raw.feature_models)
   }
 }
 
@@ -230,6 +246,8 @@ function readLocalSettings(): LocalSettings {
     feature_models: coerceFeatureModels(raw.feature_models),
     sub_login: coerceSubLogin(raw.sub_login),
     sub_use_model: raw.sub_use_model === true,
+    sub_models: coerceSubModels(raw.sub_models),
+    sub_feature_models: coerceFeatureModels(raw.sub_feature_models),
     custom_models: coerceModelList(raw.custom_models),
     hidden_models: coerceModelList(raw.hidden_models),
     notify_deadlines: raw.notify_deadlines ?? DEFAULTS.notify_deadlines,
@@ -274,6 +292,8 @@ export function saveLocalSettings(next: LocalSettings): void {
     feature_models: next.feature_models ?? {},
     sub_login: coerceSubLogin(next.sub_login),
     sub_use_model: next.sub_use_model === true,
+    sub_models: coerceSubModels(next.sub_models),
+    sub_feature_models: coerceFeatureModels(next.sub_feature_models),
     custom_models: next.custom_models ?? {},
     hidden_models: next.hidden_models ?? {},
     notify_deadlines: next.notify_deadlines,

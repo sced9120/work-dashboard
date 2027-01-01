@@ -92,12 +92,55 @@ export default function SubLoginCard({ local, onChange }: Props): JSX.Element {
         )
       })}
 
-      <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
-        <input type="checkbox" checked={local.sub_use_model === true} onChange={(e) => onChange({ ...local, sub_use_model: e.target.checked })} />
-        아래 [기본 모델] 이름을 그대로 넘기기
-      </label>
+      <div className="sub-pass">
+        <label>
+          <input type="checkbox" checked={local.sub_use_model === true} onChange={(e) => onChange({ ...local, sub_use_model: e.target.checked })} />
+          아래 [기본 모델] 이름을 그대로 넘기기
+        </label>
+        <span className="sub-tip">
+          <button type="button" aria-label="모델 이름을 넘기면 어떻게 되는지 보기" aria-describedby="sub-pass-tip" onKeyDown={(e) => e.key === 'Escape' && e.currentTarget.blur()}>
+            ?
+          </button>
+          <span className="sub-tip-box" role="tooltip" id="sub-pass-tip">
+            <table>
+              <thead>
+                <tr>
+                  <th>이 확인란</th>
+                  <th>고른 모델</th>
+                  <th>실제로 답하는 모델</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>켜짐</td>
+                  <td>Gemini Neon</td>
+                  <td>
+                    <b>Gemini Neon</b>
+                  </td>
+                </tr>
+                <tr>
+                  <td>켜짐</td>
+                  <td>구독에 없는 모델</td>
+                  <td>
+                    <b>구독 프로그램의 기본 모델</b>
+                  </td>
+                </tr>
+                <tr>
+                  <td>꺼짐 (권장)</td>
+                  <td>Neon 을 골라도</td>
+                  <td>
+                    <b>구독 프로그램의 기본 모델</b>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <span>Gemini 의 기본 모델은 agy 가 정합니다(보통 Gemini Neon).</span>
+            <span>Pro 구독에서는 Gemini Carbon 을 쓸 수 없습니다.</span>
+          </span>
+        </span>
+      </div>
       <div className="hint">
-        끄면(권장) 각 공식 프로그램이 구독에 맞는 모델을 알아서 고릅니다. 켜면 모델 이름이 그 프로그램에 없을 때 오류가 날 수 있습니다.
+        끄면(권장) 각 공식 프로그램이 구독에 맞는 모델을 알아서 고릅니다. 켜면 고른 모델로 답합니다.
         <b> 바꾼 값은 아래 [저장] 을 눌러야 적용됩니다.</b>
       </div>
     </div>

@@ -7,6 +7,9 @@
  * 화면(렌더러)과 메인이 함께 쓰므로 Node · Electron 을 부르지 않는 순수한 규칙만 둔다.
  */
 
+import type { AiFeature, LocalSettings, ModelChoice, Provider } from './types'
+import { DEFAULT_MODELS } from './types'
+
 export type SubProvider = 'openai' | 'claude' | 'gemini'
 
 export const SUB_PROVIDERS: readonly SubProvider[] = ['gemini', 'openai', 'claude']
@@ -62,6 +65,77 @@ export function subOn(l: SubSettings | null | undefined, p: string): boolean {
 export function safeModelArg(model: string | null | undefined): string {
   const m = (model ?? '').trim()
   return /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$/.test(m) ? m : ''
+}
+
+/* ---------- 구독에서 쓸 수 있는 모델 (3.9.14~) ---------- */
+
+/** agy 에 물어보지 못했을 때의 Gemini 목록. 앞의 것이 기본 */
+export const SUB_GEMINI_MODELS = ['gemini-4-neon', 'gemini-helium', 'gemini-4-hydrogen'] as const
+/** Claude Code 의 공식 별칭 — 그 등급의 최신 모델로 알아서 이어진다 */
+export const SUB_CLAUDE_MODELS = ['opus', 'sonnet', 'haiku', 'fable'] as const
+
+/**
+ * `agy models` 가 적은 글 → 기본 이름들(적힌 차례 · 중복 없음). 한 줄이 "gemini-4-neon-high<탭>Gemini Neon (High)" 모양이다.
+ * 생각 정도(-high …)는 떼고 Gemini 만 남긴다. Carbon 은 목록에 나와도 Pro 구독에서는 쓸 수 없어 뺀다.
+ */
+export function parseAgyModels(text: string): string[] {
+  const out: string[] = []
+  for (const line of String(text ?? '').replace(/\u001b\[[0-9;]*m/g, '').split(/\r?\n/)) {
+    const id = line.trim().split(/\s+/)[0].toLowerCase()
+    if (!/^gemini-[a-z0-9][a-z0-9.-]{0,60}$/.test(id) || /orchestrator|carbon/.test(id)) continue
+    const base = id.replace(/-(minimal|low|medium|high|xhigh|max)$/, '')
+    if (!out.includes(base)) out.push(base)
+  }
+  return out
+}
+
+type Models = Pick<LocalSettings, 'provider' | 'openai_model' | 'gemini_model' | 'claude_model' | 'exaone_model' | 'feature_models' | 'sub_login' | 'sub_models' | 'sub_feature_models'>
+
+const claudeAlias = (m: string): string => /(opus|sonnet|haiku|fable)/i.exec(m)?.[1].toLowerCase() ?? ''
+
+/** 구독 프로그램만 아는 이름인가 — API · Vertex 로 보내면 안 된다 */
+function subOnlyName(p: Provider, m: string): boolean {
+  if (p === 'claude') return (SUB_CLAUDE_MODELS as readonly string[]).includes(m)
+  return p === 'gemini' && /-(low|medium|high|xhigh)$/.test(m)
+}
+
+/** 서비스의 기본 모델. 구독을 켠 서비스는 구독용 기본 모델. api 면 구독을 켰어도 API 용(사진 · PDF 를 읽는 기능) */
+export function defaultModelOf(l: Models, p: Provider, api = false): string {
+  const own = p === 'openai' ? l.openai_model : p === 'claude' ? l.claude_model : p === 'exaone' ? l.exaone_model : l.gemini_model
+  if (!api && isSubProvider(p) && subOn(l, p)) {
+    const sub = l.sub_models?.[p]
+    if (sub) return sub
+    if (p === 'gemini') return SUB_GEMINI_MODELS[0]
+    if (p === 'claude') return claudeAlias(own ?? '') || 'sonnet'
+  }
+  return own && !subOnlyName(p, own) ? own : DEFAULT_MODELS[p]
+}
+
+/**
+ * 고른 모델을 지금 연결(구독 · API)에 맞춘다. 구독을 켜고 끄는 사이 열려 있던 화면이 들고 있던 이름이나
+ * 예전에 저장한 이름이 다른 쪽으로 새지 않게, 맞지 않으면 그 서비스의 기본 모델로 바꾼다.
+ */
+export function fitChoice(l: Models, c: ModelChoice, api = false): ModelChoice {
+  const { provider: p, model } = c
+  if (api || !subOn(l, p)) return { provider: p, model: c.sub || subOnlyName(p, model) ? defaultModelOf(l, p, api) : model }
+  if (c.sub || p === 'openai') return { provider: p, model, sub: true }
+  return { provider: p, model: (p === 'claude' && claudeAlias(model)) || defaultModelOf(l, p), sub: true }
+}
+
+/** 이 기능에 저장해 둔 선택 — 구독에서 고른 것이 있고 그 구독을 쓰고 있으면 그것, 아니면 API 용 선택. 없으면 null */
+export function savedChoice(l: Models, feature: AiFeature, api = false): ModelChoice | null {
+  const s = l.sub_feature_models?.[feature]
+  if (!api && s?.model && subOn(l, s.provider)) return { provider: s.provider, model: s.model, sub: true }
+  const f = l.feature_models?.[feature]
+  return f?.model ? fitChoice(l, f, api) : null
+}
+
+/** 화면에서 고른 것을 저장할 모양으로. 구독에서 고른 것은 API 용 선택을 덮어쓰지 않는다 */
+export function withChoice<T extends Models>(l: T, feature: AiFeature, c: ModelChoice): T {
+  const sub = { ...(l.sub_feature_models ?? {}) }
+  if (c.sub) return { ...l, sub_feature_models: { ...sub, [feature]: { provider: c.provider, model: c.model } } }
+  delete sub[feature]
+  return { ...l, sub_feature_models: sub, feature_models: { ...(l.feature_models ?? {}), [feature]: { provider: c.provider, model: c.model } } }
 }
 
 /** 글로 묻는 기능에서 OpenAI · Claude 를 쓸 수 있는가 — 키가 있거나 구독 로그인을 켰거나 */

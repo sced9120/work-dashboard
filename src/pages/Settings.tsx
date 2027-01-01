@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import BusyButton from '../components/BusyButton'
 import type { LocalSettings, Provider } from '../../shared/types'
 import {
+  DEFAULT_MODELS,
   addModel as addToLists,
   isBuiltinModel,
   modelsFor,
@@ -19,7 +20,8 @@ import NeisSettings from '../components/NeisSettings'
 import ThemeSettings from '../components/ThemeSettings'
 import ShellSettings from '../components/ShellSettings'
 import SubLoginCard from '../components/SubLoginCard'
-import { subOn } from '../../shared/subscription'
+import { defaultModelOf, subOn } from '../../shared/subscription'
+import { LOCAL_SAVED, subListOf, useGeminiSubModels } from '../lib/subModels'
 import MenuSettings from '../components/MenuSettings'
 import FeedbackCard from '../components/FeedbackCard'
 import Icon, { type IconName } from '../components/Icon'
@@ -42,10 +44,10 @@ const DEFAULT_LOCAL: LocalSettings = {
   vertex_location: 'global',
   claude_key: '',
   exaone_key: '',
-  openai_model: 'gpt-6.1-sol',
-  gemini_model: 'gemini-3.8-flash',
-  claude_model: 'claude-sonnet-5-5',
-  exaone_model: 'k-exaone_v2.5',
+  openai_model: DEFAULT_MODELS.openai,
+  gemini_model: DEFAULT_MODELS.gemini,
+  claude_model: DEFAULT_MODELS.claude,
+  exaone_model: DEFAULT_MODELS.exaone,
   feature_models: {},
   custom_models: {},
   hidden_models: {},
@@ -161,9 +163,10 @@ export default function Settings({ onProfileChanged }: Props): JSX.Element {
     // Settings 는 feature_models 를 다루지 않는다. 다른 화면(ModelPicker)이
     // 그 사이 저장했을 값을 덮어쓰지 않도록, 직전 값을 그대로 다시 실어 보낸다.
     const latest = await window.api.local.load()
-    await window.api.local.save({ ...local, feature_models: latest.feature_models, neis_key: latest.neis_key, gcal_url: latest.gcal_url, relay_url: latest.relay_url, relay_key: latest.relay_key })
+    await window.api.local.save({ ...local, feature_models: latest.feature_models, sub_feature_models: latest.sub_feature_models, neis_key: latest.neis_key, gcal_url: latest.gcal_url, relay_url: latest.relay_url, relay_key: latest.relay_key })
     const now = await window.api.local.load()
     setLocal((l) => ({ ...l, vertex_express_key: undefined, vertex_express_key_set: now.vertex_express_key_set, vertex_sa_set: now.vertex_sa_set }))
+    window.dispatchEvent(new Event(LOCAL_SAVED))
     toast('저장했습니다.', 'ok')
   }
 
@@ -201,33 +204,36 @@ export default function Settings({ onProfileChanged }: Props): JSX.Element {
     // Settings 는 feature_models 를 다루지 않는다. 다른 화면(ModelPicker)이
     // 그 사이 저장했을 값을 덮어쓰지 않도록, 직전 값을 그대로 다시 실어 보낸다.
     const latest = await window.api.local.load()
-    await window.api.local.save({ ...local, feature_models: latest.feature_models, neis_key: latest.neis_key, gcal_url: latest.gcal_url, relay_url: latest.relay_url, relay_key: latest.relay_key })
+    await window.api.local.save({ ...local, feature_models: latest.feature_models, sub_feature_models: latest.sub_feature_models, neis_key: latest.neis_key, gcal_url: latest.gcal_url, relay_url: latest.relay_url, relay_key: latest.relay_key })
     const now = await window.api.local.load()
     setLocal((l) => ({ ...l, vertex_express_key: undefined, vertex_express_key_set: now.vertex_express_key_set, vertex_sa_set: now.vertex_sa_set }))
+    window.dispatchEvent(new Event(LOCAL_SAVED))
     setTestMsg(await window.api.ai.test())
     setTesting(false)
   }
 
   const models = modelsFor(local.provider, local.custom_models, local.hidden_models)
-  const currentModel =
-    local.provider === 'openai'
-      ? local.openai_model
-      : local.provider === 'claude'
-        ? local.claude_model
-        : local.provider === 'exaone'
-          ? local.exaone_model
-          : local.gemini_model
+  /** 지금 고른 서비스를 구독으로 쓰는가 — 기본 모델을 API 용과 따로 고르고 따로 둔다 */
+  const viaSub = subOn(local, local.provider)
+  const geminiSubOn = subOn(local, 'gemini')
+  const geminiSub = useGeminiSubModels(geminiSubOn)
+  const subList = viaSub ? subListOf(local.provider, geminiSub) : null
+  const choices = subList ?? models
+  const currentModel = defaultModelOf(local, local.provider)
 
-  const setModel = (value: string): void =>
-    setLocal((l) =>
-      l.provider === 'openai'
+  /** 기본 모델을 바꾼 설정 */
+  const withModel = (l: LocalSettings, value: string): LocalSettings =>
+    subOn(l, l.provider)
+      ? { ...l, sub_models: { ...(l.sub_models ?? {}), [l.provider]: value } }
+      : l.provider === 'openai'
         ? { ...l, openai_model: value }
         : l.provider === 'claude'
           ? { ...l, claude_model: value }
           : l.provider === 'exaone'
             ? { ...l, exaone_model: value }
             : { ...l, gemini_model: value }
-    )
+
+  const setModel = (value: string): void => setLocal((l) => withModel(l, value))
 
   const setKey = (value: string): void =>
     setLocal((l) =>
@@ -256,25 +262,21 @@ export default function Settings({ onProfileChanged }: Props): JSX.Element {
   const applyLists = async (
     lists: { custom: LocalSettings['custom_models']; hidden: LocalSettings['hidden_models'] }
   ): Promise<void> => {
-    const next: LocalSettings = { ...local, custom_models: lists.custom, hidden_models: lists.hidden }
+    let next: LocalSettings = { ...local, custom_models: lists.custom, hidden_models: lists.hidden }
 
     // 쓰고 있던 모델이 목록에서 사라졌다면 남은 것 중 첫 번째로 되돌린다.
     const remaining = modelsFor(local.provider, lists.custom, lists.hidden)
     if (currentModel && !remaining.includes(currentModel)) {
-      const fallback = remaining[0] ?? ''
-      if (local.provider === 'openai') next.openai_model = fallback
-      else if (local.provider === 'claude') next.claude_model = fallback
-      else if (local.provider === 'exaone') next.exaone_model = fallback
-      else next.gemini_model = fallback
+      next = withModel(next, remaining[0] ?? '')
     }
 
     setLocal(next)
     const latest = await window.api.local.load()
-    await window.api.local.save({ ...next, feature_models: latest.feature_models, neis_key: latest.neis_key, gcal_url: latest.gcal_url, relay_url: latest.relay_url, relay_key: latest.relay_key })
+    await window.api.local.save({ ...next, feature_models: latest.feature_models, sub_feature_models: latest.sub_feature_models, neis_key: latest.neis_key, gcal_url: latest.gcal_url, relay_url: latest.relay_url, relay_key: latest.relay_key })
   }
 
   const lists = { custom: local.custom_models ?? {}, hidden: local.hidden_models ?? {} }
-  const hiddenCount = (local.hidden_models?.[local.provider] ?? []).length
+  const hiddenCount = (local.hidden_models?.[local.provider] ?? []).filter((m) => isBuiltinModel(local.provider, m)).length
 
   /** 목록에 모델 이름을 더한다. 저장까지 바로 해서 다른 화면에 즉시 반영된다. */
   const addModel = async (): Promise<void> => {
@@ -512,7 +514,12 @@ export default function Settings({ onProfileChanged }: Props): JSX.Element {
                       </button>
                     ))}
                   </div>
-                  {!cloudGemini && (
+                  {local.provider === 'gemini' && geminiSubOn && (
+                    <div className="hint">
+                      구독 로그인으로 쓰는 동안에는 API 키 · Vertex AI 칸을 숨깁니다. 넣어 둔 값은 지워지지 않고, 사진 · 스캔 PDF 를 읽는 기능은 그 값을 그대로 씁니다. 고치려면 위의 구독 확인란을 잠시 꺼 주세요.
+                    </div>
+                  )}
+                  {!cloudGemini && !(local.provider === 'gemini' && geminiSubOn) && (
                     <div className="hint">
                       {providerInfo.keyHint}{' '}
                       <button className="link" onClick={() => void window.api.shell.open(providerInfo.keyUrl)}>
@@ -522,7 +529,7 @@ export default function Settings({ onProfileChanged }: Props): JSX.Element {
                   )}
                 </div>
 
-                {local.provider === 'gemini' && (
+                {local.provider === 'gemini' && !geminiSubOn && (
                   <div className="field">
                     <label>연결 방식</label>
                     <div className="row">
@@ -547,7 +554,7 @@ export default function Settings({ onProfileChanged }: Props): JSX.Element {
                   </div>
                 )}
 
-                {local.provider === 'gemini' && gMode === 'vertex' && (
+                {local.provider === 'gemini' && !geminiSubOn && gMode === 'vertex' && (
                   <div className="field">
                     <label>서비스 계정 (Google Cloud)</label>
                     <div className="row" style={{ marginBottom: 8 }}>
@@ -616,7 +623,7 @@ export default function Settings({ onProfileChanged }: Props): JSX.Element {
                   </div>
                 )}
 
-                {local.provider === 'gemini' && gMode === 'express' && (
+                {local.provider === 'gemini' && !geminiSubOn && gMode === 'express' && (
                   <div className="field">
                     <label>Vertex AI Express 키</label>
                     <div className="row">
@@ -637,7 +644,7 @@ export default function Settings({ onProfileChanged }: Props): JSX.Element {
                   </div>
                 )}
 
-                {(local.provider !== 'gemini' || gMode === 'key') && (
+                {(local.provider !== 'gemini' || (!geminiSubOn && gMode === 'key')) && (
                   <div className="field">
                     <label>{providerInfo.label} API 키</label>
                     <input
@@ -650,22 +657,23 @@ export default function Settings({ onProfileChanged }: Props): JSX.Element {
                 )}
 
                 <div className="field">
-                  <label>기본 모델</label>
+                  <label>기본 모델{viaSub ? ' (구독)' : ''}</label>
                   <select value={currentModel} onChange={(e) => setModel(e.target.value)}>
-                    {models.map((m) => (
+                    {choices.map((m) => (
                       <option key={m} value={m}>
                         {m}
-                        {isBuiltinModel(local.provider, m) ? '' : '  (직접 추가)'}
+                        {subList || isBuiltinModel(local.provider, m) ? '' : '  (직접 추가)'}
                       </option>
                     ))}
                     {/* 목록에 없는 값이 저장돼 있으면 그것도 보여 준다 */}
-                    {currentModel && !models.includes(currentModel) && (
+                    {currentModel && !choices.includes(currentModel) && (
                       <option value={currentModel}>{currentModel}</option>
                     )}
                   </select>
                   <div className="hint">
                     각 AI 화면에서 따로 고르지 않았을 때 쓰는 모델입니다. 화면마다 다른 모델을 쓰고 싶으면
                     그 화면 위쪽의 [모델] 고르개에서 바꾸면 됩니다.
+                    {viaSub && ' 구독에서 쓸 모델이며, API 키로 쓸 때의 기본 모델과 따로 저장됩니다. 위의 [기본 모델] 이름을 그대로 넘기기를 켜야 이 모델로 답합니다.'}
                   </div>
                 </div>
 
@@ -693,7 +701,8 @@ export default function Settings({ onProfileChanged }: Props): JSX.Element {
                   </div>
                 </div>
 
-                <div className="field">
+                {/* 구독에서 쓸 수 있는 모델은 공식 프로그램이 정한다 — API 용 목록은 구독을 끄면 다시 보인다 */}
+                <div className="field" hidden={!!subList}>
                   <label>모델 목록 관리 — {providerInfo.label}</label>
                   <div className="row">
                     <input

@@ -24,7 +24,7 @@ import { frameOutline, readFrame } from './hwpgen'
 import type { Deck } from '../../shared/slides'
 import { normalizeDeck } from '../../shared/slides'
 import { httpFetch } from './http'
-import { AUTO_MODELS, isAutoModel } from '../../shared/types'
+import { AUTO_MODELS, DEFAULT_MODELS, isAutoModel } from '../../shared/types'
 import { OPENAI_FALLBACK, GPT_CHEAP, autoLabel, decideGemini, decideOpenaiLocal, parseRoute, routeFromParsed, routerInput, routerPrompt, scoreTurns } from '../../shared/autoroute'
 import type { Effort, OpenaiRoute, ScoreMeta, ThinkingLevel } from '../../shared/autoroute'
 import { geminiModeOf, isModernGemini } from '../../shared/gemini'
@@ -35,7 +35,7 @@ import { EXAONE_NO_LIST, VERTEX_NO_LIST, listRequestFor, parseModelList } from '
 import { geminiCredential, geminiFetch, geminiMissingText, vertexErrorText } from './vertex'
 import { runSub } from './subscription'
 import type { SubTurn } from './subscription'
-import { subOn, isSubProvider } from '../../shared/subscription'
+import { defaultModelOf, fitChoice, isSubProvider, savedChoice, subOn } from '../../shared/subscription'
 import { SETEUK_CHAT_KNOWLEDGE, wantsSeteukKnowledge } from '../../shared/seteukKnowledge'
 import { readSse } from './sse'
 import type { ChatSendTurn, ChatStreamReply, ChatStreamRequest } from '../../shared/chat'
@@ -674,13 +674,8 @@ async function describeHttpError(res: Response, who: string, mode: 'key' | 'vert
   }
 }
 
-/** 서비스별 기본 모델. */
-function defaultModelFor(settings: LocalSettings, p: Provider): string {
-  if (p === 'openai') return settings.openai_model
-  if (p === 'claude') return settings.claude_model
-  if (p === 'exaone') return settings.exaone_model || 'k-exaone_v2.5'
-  return settings.gemini_model
-}
+/** 서비스별 기본 모델 — 구독을 켠 서비스는 구독용 */
+const defaultModelFor = (settings: LocalSettings, p: Provider): string => defaultModelOf(settings, p)
 
 /**
  * 기능별로 어떤 (서비스·모델) 을 쓸지 최종 결정한다.
@@ -695,9 +690,10 @@ function resolveChoice(
   keepAuto = false
 ): ModelChoice {
   const pick = (): ModelChoice => {
-    const from = override ?? settings.feature_models?.[feature]
-    if (from && from.model) return { provider: from.provider, model: from.model }
-    if (from?.provider) return { provider: from.provider, model: defaultModelFor(settings, from.provider) }
+    if (override?.model) return fitChoice(settings, override)
+    if (override?.provider) return { provider: override.provider, model: defaultModelFor(settings, override.provider) }
+    const saved = override ? null : savedChoice(settings, feature)
+    if (saved) return saved
     return { provider: settings.provider, model: defaultModelFor(settings, settings.provider) }
   }
   const fin = (c: ModelChoice): ModelChoice => (!keepAuto && isAutoModel(c.model) ? { provider: c.provider, model: concreteDefault(settings, c.provider) } : c)
@@ -712,7 +708,7 @@ function resolveChoice(
 function concreteDefault(settings: LocalSettings, p: Provider): string {
   const d = defaultModelFor(settings, p)
   if (d && !isAutoModel(d)) return d
-  return p === 'openai' ? 'gpt-6.1-sol' : p === 'gemini' ? 'gemini-3.8-flash' : d
+  return DEFAULT_MODELS[p]
 }
 
 /** 구독 로그인(공식 프로그램)으로 쓰는 서비스는 키 대신 이 값이 '키' 자리를 채운다 */
@@ -2361,7 +2357,7 @@ export async function testConnection(
       : await callModel(settings, 'chat', choice, '연결 확인용 요청입니다. {"tasks":[]} 라고만 답하세요.')
     return {
       ok: true,
-      message: `연결에 성공했습니다. (${choice.model}) 응답: ${reply.trim().slice(0, 60)}`
+      message: `연결에 성공했습니다. (${subOn(settings, choice.provider) ? `구독 로그인${settings.sub_use_model ? ` · ${choice.model}` : ''}` : choice.model}) 응답: ${reply.trim().slice(0, 60)}`
     }
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : String(e) }

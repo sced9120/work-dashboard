@@ -428,6 +428,8 @@ const api = {
   /** 구독 로그인 — 이 PC 의 공식 프로그램(codex · claude · agy)에 로그인해 둔 구독으로 AI 를 쓴다 */
   sub: {
     status: (p: SubProvider): Promise<SubStatus | null> => ipcRenderer.invoke('sub:status', p),
+    /** 그 구독으로 고를 수 있는 모델 (Codex 는 빈 목록) */
+    models: (p: SubProvider): Promise<string[]> => ipcRenderer.invoke('sub:models', p),
     login: (p: SubProvider): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('sub:login', p)
   },
   local: {

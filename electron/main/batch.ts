@@ -19,8 +19,9 @@ import { inflateSync, unzipSync } from 'fflate'
 import type { BatchFolder, BatchOptions, BatchProgress, BatchRequest, BatchResult, BatchRow, RawEntry } from '../../shared/batch'
 import { BATCH_MAX_DEPTH, BATCH_MAX_FILES, batchKindOf, batchSystem, batchTable, groupStudents, lengthOk, parseBatchAnswer, seteukFixText, seteukLength, toCsv } from '../../shared/batch'
 import { geminiModeOf, isModernGemini } from '../../shared/gemini'
+import { defaultModelOf, fitChoice, savedChoice } from '../../shared/subscription'
 import type { LocalSettings, ModelChoice, Provider } from '../../shared/types'
-import { isAutoModel } from '../../shared/types'
+import { DEFAULT_MODELS, isAutoModel } from '../../shared/types'
 import { extractFile } from './extract'
 import { httpFetch } from './http'
 import { tablesToXlsx } from './ocr'
@@ -343,18 +344,19 @@ function ask(c: ModelChoice, key: string, system: string, pieces: Piece[], json:
 
 // K-EXAONE 은 글만 읽어 학생 결과물(사진 · PDF)을 못 본다 — 폴더째 정리에서는 쓰지 않는다
 const keyOf = (s: LocalSettings, p: Provider): string => (p === 'exaone' ? '' : (p === 'openai' ? s.openai_key : p === 'claude' ? s.claude_key : geminiCredential(s)) ?? '').trim()
-const defaultOf = (s: LocalSettings, p: Provider): string => (p === 'openai' ? s.openai_model : p === 'claude' ? s.claude_model : s.gemini_model)
+// 사진 · PDF 를 읽는 일이라 구독을 켰어도 늘 API 로 간다 — 구독용 모델 이름이 섞이지 않게 API 쪽으로 맞춘다
+const defaultOf = (s: LocalSettings, p: Provider): string => defaultModelOf(s, p, true)
 
 /** 고른 모델 → 없으면 이 기능에 저장한 것 → 기본 서비스 → 키가 있는 서비스 */
 function resolve(s: LocalSettings, want: ModelChoice | null): { choice: ModelChoice; key: string } | null {
   const tries: ModelChoice[] = []
-  if (want?.provider && want.model) tries.push(want)
-  const saved = s.feature_models?.batch
-  if (saved?.model) tries.push(saved)
+  if (want?.provider && want.model) tries.push(fitChoice(s, want, true))
+  const saved = savedChoice(s, 'batch', true)
+  if (saved) tries.push(saved)
   for (const p of [s.provider, 'gemini', 'openai', 'claude'] as Provider[]) tries.push({ provider: p, model: defaultOf(s, p) })
   for (const c0 of tries) {
     // 자동 모델 이름은 업무 도우미 전용 — 여기서는 그 서비스의 기본 모델로
-    const c = isAutoModel(c0.model) ? { provider: c0.provider, model: isAutoModel(defaultOf(s, c0.provider)) ? (c0.provider === 'openai' ? 'gpt-6.1-sol' : 'gemini-3.8-flash') : defaultOf(s, c0.provider) } : c0
+    const c = isAutoModel(c0.model) ? { provider: c0.provider, model: isAutoModel(defaultOf(s, c0.provider)) ? DEFAULT_MODELS[c0.provider] : defaultOf(s, c0.provider) } : c0
     const key = keyOf(s, c.provider)
     if (key && c.model) return { choice: c, key }
   }

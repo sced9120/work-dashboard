@@ -6,8 +6,9 @@ import type {
   Provider
 } from '../../shared/types'
 import { AUTO_MODELS, addModel, isAutoModel, modelsFor } from '../../shared/types'
-import { geminiReady } from '../../shared/gemini'
-import { keyReady } from '../../shared/subscription'
+import { geminiApiReady, geminiReady } from '../../shared/gemini'
+import { defaultModelOf, keyReady, savedChoice, subOn, withChoice } from '../../shared/subscription'
+import { LOCAL_SAVED, useGeminiSubModels, subListOf } from '../lib/subModels'
 
 interface Props {
   feature: AiFeature
@@ -26,20 +27,16 @@ const PROVIDER_LABEL: Record<Provider, string> = {
   exaone: 'K-EXAONE (LG)'
 }
 
+/** 사진 · PDF 를 읽는 기능은 구독 로그인으로 못 한다 — 구독을 켰어도 API 키와 API 모델만 본다 */
+const apiOnly = (feature: AiFeature): boolean => feature === 'batch'
+
 /** 서비스에 키가 있는지 */
-function hasKey(s: LocalSettings, p: Provider): boolean {
+function hasKey(s: LocalSettings, p: Provider, feature: AiFeature): boolean {
+  if (apiOnly(feature)) return p === 'openai' ? !!s.openai_key?.trim() : p === 'claude' ? !!s.claude_key?.trim() : p === 'gemini' && geminiApiReady(s)
   if (p === 'openai') return keyReady(s, 'openai')
   if (p === 'claude') return keyReady(s, 'claude')
   if (p === 'exaone') return !!s.exaone_key
   return geminiReady(s)
-}
-
-/** 서비스별 저장된 기본 모델 */
-function defaultModel(s: LocalSettings, p: Provider): string {
-  if (p === 'openai') return s.openai_model
-  if (p === 'claude') return s.claude_model
-  if (p === 'exaone') return s.exaone_model
-  return s.gemini_model
 }
 
 const ORDER: Provider[] = ['gemini', 'openai', 'claude', 'exaone']
@@ -56,13 +53,14 @@ const AUTO_TIP = '쉬운 질문은 작은 모델로, 어려운 일은 큰 모델
 const TEXT_ONLY: Provider[] = ['exaone']
 const canUse = (feature: AiFeature, p: Provider): boolean => feature !== 'batch' || !TEXT_ONLY.includes(p)
 
-function initialChoice(s0: LocalSettings, feature: AiFeature): ModelChoice {
-  const s = feature === 'batch' ? { ...s0, exaone_key: '' } : s0
-  const saved = s.feature_models?.[feature]
-  if (saved?.model && hasKey(s, saved.provider)) return saved
+function initialChoice(s: LocalSettings, feature: AiFeature): ModelChoice {
+  const api = apiOnly(feature)
+  const has = (p: Provider): boolean => hasKey(s, p, feature)
+  const saved = savedChoice(s, feature, api)
+  if (saved && has(saved.provider)) return saved
   const wanted = saved?.provider ?? s.provider
-  const p = hasKey(s, wanted) ? wanted : hasKey(s, s.provider) ? s.provider : (ORDER.find((x) => hasKey(s, x)) ?? wanted)
-  return { provider: p, model: defaultModel(s, p) }
+  const p = has(wanted) ? wanted : has(s.provider) ? s.provider : (ORDER.find(has) ?? wanted)
+  return { provider: p, model: defaultModelOf(s, p, api), ...(!api && subOn(s, p) ? { sub: true } : {}) }
 }
 
 const OPT_SEP = '⦙' // 사용자가 모델 이름에 안 쓸 만한 구분자
@@ -83,21 +81,30 @@ export default function ModelPicker({
   const [customOpen, setCustomOpen] = useState(false)
   const [custom, setCustom] = useState('')
 
+  /** 이 서비스를 구독으로 쓰는가 — 그러면 구독에서 쓸 수 있는 모델만 보인다 */
+  const viaSub = (p: Provider): boolean => !apiOnly(feature) && subOn(settings, p)
+  const geminiSub = useGeminiSubModels(viaSub('gemini'))
+
   useEffect(() => {
-    void (async () => {
+    const read = async (): Promise<void> => {
       const s = await window.api.local.load()
       setSettings(s)
       const c = initialChoice(s, feature)
       setChoice(c)
       onReady?.(c)
-    })()
+    }
+    void read()
+    // 열어 둔 화면도 설정에서 구독 · 모델을 바꾸면 따라간다
+    const again = (): void => void read()
+    window.addEventListener(LOCAL_SAVED, again)
+    return () => window.removeEventListener(LOCAL_SAVED, again)
     // feature 은 마운트당 한 번만 읽는다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [feature])
 
   const availableProviders = useMemo<Provider[]>(() => {
     if (!settings) return []
-    return ORDER.filter((p) => hasKey(settings, p) && canUse(feature, p))
+    return ORDER.filter((p) => hasKey(settings, p, feature) && canUse(feature, p))
   }, [settings, feature])
 
   const applyChoice = async (
@@ -110,15 +117,18 @@ export default function ModelPicker({
     onReady?.(next)
     // 다른 화면에서 그 사이 바뀌었을 수 있으니, 저장 직전 최신값 위에 얹는다.
     const latest = await window.api.local.load()
-    const merged: LocalSettings = {
-      ...latest,
-      custom_models: lists?.custom ?? latest.custom_models,
-      hidden_models: lists?.hidden ?? latest.hidden_models,
-      feature_models: { ...(latest.feature_models ?? {}), [feature]: next }
-    }
+    const merged = withChoice<LocalSettings>(
+      { ...latest, custom_models: lists?.custom ?? latest.custom_models, hidden_models: lists?.hidden ?? latest.hidden_models },
+      feature,
+      next
+    )
     setSettings(merged)
     await window.api.local.save(merged)
   }
+
+  const mark = (c: ModelChoice): ModelChoice => ({ provider: c.provider, model: c.model, ...(viaSub(c.provider) ? { sub: true } : {}) })
+  const listOf = (p: Provider): string[] =>
+    (viaSub(p) ? subListOf(p, geminiSub) : null) ?? modelsFor(p, settings?.custom_models, settings?.hidden_models)
 
   const onSelectChange = (raw: string): void => {
     if (!settings) return
@@ -130,20 +140,26 @@ export default function ModelPicker({
     const [provider, model] = raw.split(OPT_SEP) as [Provider, string]
     if (!provider || !model) return
     setCustomOpen(false)
-    void applyChoice({ provider, model })
+    void applyChoice(mark({ provider, model }))
   }
 
   /** 직접 입력한 모델은 목록에도 넣어 둔다. 다음부터는 드롭다운에서 바로 고른다. */
   const commitCustom = (): void => {
     const m = custom.trim()
     if (!m || !choice || !settings) return
+    // 구독에서만 통하는 이름일 수 있어 API 용 목록에는 넣지 않는다 (Codex 는 API 와 같은 목록을 쓴다)
+    if (viaSub(choice.provider) && subListOf(choice.provider, geminiSub)) {
+      void applyChoice(mark({ provider: choice.provider, model: m }))
+      setCustomOpen(false)
+      return
+    }
     const nextLists = addModel(
       { custom: settings.custom_models ?? {}, hidden: settings.hidden_models ?? {} },
       choice.provider,
       m
     )
     setSettings({ ...settings, custom_models: nextLists.custom, hidden_models: nextLists.hidden })
-    void applyChoice({ provider: choice.provider, model: m }, nextLists)
+    void applyChoice(mark({ provider: choice.provider, model: m }), nextLists)
     setCustomOpen(false)
   }
 
@@ -160,7 +176,7 @@ export default function ModelPicker({
   const selectValue = `${choice.provider}${OPT_SEP}${choice.model}`
   // 현재 모델이 목록에 없으면 select 에 표시할 임시 옵션을 넣어 준다.
   const extraOption =
-    !modelsFor(choice.provider, settings.custom_models, settings.hidden_models).includes(choice.model) &&
+    !listOf(choice.provider).includes(choice.model) &&
     !(feature === 'chat' && isAutoModel(choice.model))
       ? choice.model
       : null
@@ -177,13 +193,13 @@ export default function ModelPicker({
           {/* 키를 넣은 서비스의 모델만 보인다 */}
           {availableProviders.map((p) => {
             return (
-              <optgroup key={p} label={PROVIDER_LABEL[p]}>
-                {feature === 'chat' && (p === 'openai' || p === 'gemini') && (
+              <optgroup key={p} label={viaSub(p) ? `${PROVIDER_LABEL[p]} · 구독` : PROVIDER_LABEL[p]}>
+                {feature === 'chat' && (p === 'openai' || (p === 'gemini' && !viaSub(p))) && (
                   <option value={`${p}${OPT_SEP}${AUTO_MODELS[p]}`} title={AUTO_TIP}>
                     {AUTO_LABEL[p]}
                   </option>
                 )}
-                {modelsFor(p, settings.custom_models, settings.hidden_models).map((m) => (
+                {listOf(p).map((m) => (
                   <option key={m} value={`${p}${OPT_SEP}${m}`}>
                     {m}
                   </option>
@@ -218,7 +234,7 @@ export default function ModelPicker({
             onKeyDown={(e) => {
               if (e.key === 'Enter') commitCustom()
             }}
-            placeholder="예: gpt-6.1-sol · claude-opus-5-5 · gemini-3.8-flash"
+            placeholder="예: gpt-6.2-sol · claude-opus-5-6 · gemini-3.8-flash"
             className="model-picker-input"
           />
           <button className="btn btn-sm btn-primary" onClick={commitCustom} disabled={!custom.trim()}>

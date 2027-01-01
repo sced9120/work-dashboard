@@ -70,6 +70,8 @@ export type AiFeature = 'analyze' | 'summary' | 'scenario' | 'chat' | 'batch' | 
 export interface ModelChoice {
   provider: Provider
   model: string
+  /** 구독 로그인의 모델 목록에서 고른 이름 — 구독을 끈 뒤 API 호출로 새지 않게 표시해 둔다 (3.9.14~) */
+  sub?: boolean
 }
 
 export type FeatureModels = Partial<Record<AiFeature, ModelChoice>>
@@ -109,6 +111,9 @@ export interface LocalSettings {
   sub_login?: Partial<Record<'openai' | 'claude' | 'gemini', boolean>>
   /** 구독 로그인에서 설정의 모델 이름을 프로그램에 그대로 넘길지(켜면) — 끄면 프로그램이 알아서 고른다(기본) */
   sub_use_model?: boolean
+  /** 구독 로그인으로 쓸 때의 기본 모델 · 화면별 선택 (3.9.14~) — API · Vertex 가 쓰는 아래 *_model · feature_models 와 섞이지 않게 따로 둔다 */
+  sub_models?: Partial<Record<'openai' | 'claude' | 'gemini', string>>
+  sub_feature_models?: FeatureModels
   /** LG AI연구원 K-EXAONE (docs.exaone.ai, 무료 · 글만) */
   exaone_key: string
   /** 서비스별 기본 모델. 기능별로 따로 고르지 않았을 때 이 값을 쓴다. */
@@ -606,25 +611,35 @@ export interface PickedFile {
   name: string
 }
 
-/** 기본 목록 — 새로 나온 것을 앞에 둔다. GPT-6 (2026.9): sol 이 주력, luna 가 싼 등급(스캔 문서 → 엑셀의 OpenAI 권장) */
-export const OPENAI_MODELS = ['gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-astra', 'gpt-6-luna', 'gpt-5.6-terra', 'gpt-5.6-luna'] as const
-/** gemini-4-* 는 공식 모델 안내에 올라 있으나 안정(stable)/미리보기(preview) 표시는 없다(2026-11 확인) — 쓰기 전에 안내를 보세요. 앞의 3.x 는 안정 */
-export const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-4-argon', 'gemini-4-carbon'] as const
-/** LG AI연구원 K-EXAONE 2.5 (2026.11 무료 공개). 글만 읽는다 — 사진 · 스캔 PDF 는 못 읽음 */
-export const EXAONE_MODELS = ['k-exaone_v2.5'] as const
-export const CLAUDE_MODELS = ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-1', 'claude-sonnet-5', 'claude-opus-5', 'claude-haiku-4-5'] as const
+/** 기본 목록 (2027-01-01 공식 안내 확인) — 새로 나온 것을 앞에 둔다. sol 이 주력, luna 가 싼 등급(스캔 문서 → 엑셀의 OpenAI 권장) */
+export const OPENAI_MODELS = ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'] as const
+export const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-4-neon', 'gemini-4-carbon', 'gemini-helium', 'gemini-4-hydrogen'] as const
+/** LG AI연구원 K-EXAONE. 글만 읽는다 — 사진 · 스캔 PDF 는 못 읽음 */
+export const EXAONE_MODELS = ['k-exaone'] as const
+export const CLAUDE_MODELS = ['claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'] as const
+
+/** 처음 값 — 서비스마다 따로 고르지 않았을 때 쓰는 모델 */
+export const DEFAULT_MODELS: Record<Provider, string> = { gemini: 'gemini-3.8-flash', openai: 'gpt-6.2-sol', claude: 'claude-sonnet-5-6', exaone: 'k-exaone' }
 
 /**
- * 예전 기본 목록의 모델 → 같은 등급의 새 모델 (v3.3.1). 이 PC 의 설정을 한 번만 바꾼다(secrets.ts 의 models_rev).
+ * 예전 기본 목록의 모델 → 같은 등급의 새 모델 (v3.3.1 · 3.9.14). 이 PC 의 설정을 한 번만 바꾼다(secrets.ts 의 models_rev).
  * 바뀐 뒤에 사람이 다시 예전 모델을 고르면 그대로 둔다.
  */
 export const MODEL_UPGRADES: Record<string, string> = {
-  'gpt-5.6-terra': 'gpt-6.1-sol',
-  'gpt-6-sol': 'gpt-6.1-sol',
+  'gpt-6-astra': 'gpt-6.3-astra',
+  'gpt-6-sol': 'gpt-6.2-sol',
+  'gpt-6.1-sol': 'gpt-6.2-sol',
+  'gpt-5.6-terra': 'gpt-6.1-terra',
   'gpt-5.6-luna': 'gpt-6-luna',
-  'claude-opus-5': 'claude-opus-5-5',
-  'claude-sonnet-5': 'claude-sonnet-5-5',
-  'claude-haiku-4-5': 'claude-haiku-5-5'
+  'claude-fable-5-1': 'claude-fable-5-2',
+  'claude-opus-5': 'claude-opus-5-6',
+  'claude-opus-5-5': 'claude-opus-5-6',
+  'claude-sonnet-5': 'claude-sonnet-5-6',
+  'claude-sonnet-5-5': 'claude-sonnet-5-6',
+  'claude-haiku-4-5': 'claude-haiku-5-5',
+  // 지원이 끝남
+  'gemini-4-argon': 'gemini-3.8-flash',
+  'k-exaone_v2.5': 'k-exaone'
 }
 
 /**
