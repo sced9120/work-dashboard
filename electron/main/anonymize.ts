@@ -145,6 +145,8 @@ const NOT_NAMES = new Set([
   // '인원 학생', '신청서 학생' 처럼 학생 · 교사 앞에 오는 말
   ...'인원 도장 민원 안내문 이동 임명 여부 신청서 설문 전입 전출 정보 상태 주장 반응 사진 하교 등교 강사 한명 전원 공지 원서 우대 선발 배정 배치 장학금 수상 이력 경력 남학생 고충 제보 문의 표창 석식 변경 명의 유무 정원 경비 방과후 위치 요구 번호 전화번호 생년월일 계좌번호 동의서'.split(' '),
   // 성으로 시작해 이름처럼 보이는 흔한 낱말
+  '오늘',
+  '나이스',
   '방지',
   '정리',
   '조사',
@@ -686,6 +688,20 @@ export interface VeilOptions {
 
 const RRN = /(?<!\d)\d{6}\s*[-–—]\s*[1-8]\d{6}(?!\d)/g
 const RRN_GONE = '(주민등록번호 삭제)'
+/** 붙임표 없이 적은 주민등록번호 후보 — '0105064123456' · '010506 4123456' */
+const RRN_BARE = /(?<![\d-])(\d{2})(\d{2})(\d{2})[ \t]?([1-8])\d{6}(?![\d]|-\d)/g
+/** 이 말 뒤의 열세 자리는 주민등록번호가 아니다 (계좌는 계좌 가명으로 바뀐다) */
+const NOT_RRN_BEFORE = /(?:계좌(?:\s*번호)?|은행|농협|수협|신협|금고|우체국|뱅크|(?:문서|접수|관리|물품|사업자|법인|승인|주문|송장|생산|품목|자산|도서|시리얼)\s*(?:등록\s*)?번호|바코드|ISBN)[^\n\d]{0,10}$/
+
+/** 앞 여섯 자리가 진짜 날짜인 것만 지운다 */
+function dropBareRrn(text: string): string {
+  return text.replace(RRN_BARE, (m: string, y: string, mo: string, d: string, code: string, at: number) => {
+    const year = ('3478'.includes(code) ? 2000 : 1900) + Number(y)
+    const day = new Date(year, Number(mo) - 1, Number(d))
+    if (day.getMonth() !== Number(mo) - 1 || day.getDate() !== Number(d) || day.getTime() > Date.now()) return m
+    return NOT_RRN_BEFORE.test(text.slice(Math.max(0, at - 24), at)) ? m : RRN_GONE
+  })
+}
 
 /** 이름으로 흔한 두 글자 — 표지가 없어도 '성 + 이것' 이면 이름으로 본다 */
 const GIVEN_NAMES = new Set(
@@ -787,6 +803,12 @@ export function findMoreNames(text: string): string[] {
   }
   // '도경민에게', '차윤서 아버지'
   for (const m of text.matchAll(new RegExp(`(?<![가-힣])(${full})${PERSON_TAIL}`, 'g'))) if (nameShaped(m[1])) out.add(m[1])
+  // '강감찬 외 2명' — 사람을 늘어놓고 줄인 꼴. '조리원 외 3명' 같은 일의 이름은 아니다
+  for (const m of text.matchAll(new RegExp(`(?<![가-힣])(${full})[ \\t]*외[ \\t]*\\d+[ \\t]*(?:명|인)(?![가-힣])`, 'g'))) {
+    const n = m[1]
+    if (surnameOf(n) && !notName(n) && !NOT_NAMES.has(n.slice(0, 2)) && !/(?:원|사|자|관|가|장|생|진|직|우미|인력|임원|교수)$/.test(n)) out.add(n)
+    else if (nameShaped(n) && GIVEN_NAMES.has(n.slice(surnameOf(n)))) out.add(n)
+  }
   // 줄 머리의 '이름:' · 줄 끝의 '이름 드림'
   for (const m of text.matchAll(new RegExp(`^[ \\t\\-·•*]*(${full})[ \\t]*[:：]`, 'gm'))) if (nameShaped(m[1])) out.add(m[1])
   for (const m of text.matchAll(new RegExp(`(?<![가-힣])(${full})[ \\t]+(?:드림|올림|배상)(?![가-힣])`, 'g'))) if (nameShaped(m[1])) out.add(m[1])
@@ -813,6 +835,36 @@ const VALUE_RULES: { kind: VeilKind; role: string; re: RegExp; group?: number }[
   { kind: '학번', role: '학번', re: /학번[ \t]*[:：]?[ \t]*(\d{4,10})(?!\d)/g, group: 1 },
   { kind: '학번', role: '학번', re: /(?:\d[ \t]*학년[ \t]*)?(\d{1,2}[ \t]*반[ \t]*\d{1,2}[ \t]*번)(?![가-힣]*길)/g, group: 1 }
 ]
+/**
+ * '주소:' 표지가 없는 주소 — 시 · 군 · 구 바로 뒤의 '길 이름 + 번호' 나 '동 · 리 + 번지'.
+ * 시 · 군 · 구로 끝나는 흔한 낱말('실시', '연구')과 뒤에 세는 말이 붙은 숫자('진로 3회')는 아니다.
+ */
+const OPEN_ADDR = new RegExp(
+  '(?<![가-힣])(?:[가-힣]{2,7}(?:특별시|광역시|특별자치시|특별자치도|도)[ \\t]+|(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)[ \\t]+)?' +
+    '([가-힣]{1,6}[시군구])[ \\t]+(?:[가-힣]{1,6}[구읍면][ \\t]+)?' +
+    '(?:([가-힣][가-힣0-9]{0,9}(?:로|길))[ \\t]*(?:\\d+번?길[ \\t]*)?|(?:[가-힣]{1,6}[읍면][ \\t]+)?([가-힣]{1,5}\\d{0,2}(?:동|리|가))[ \\t]+(?:산[ \\t]?)?(?=\\d+(?:-\\d+|[ \\t]?번지)))' +
+    '\\d{1,5}(?:-\\d{1,4})?(?:[ \\t]?번지)?(?![\\d.:~%]|,\\d|[ \\t]?(?:명|인(?![가-힣])|학년|반(?![가-힣])|번(?!지)|차|월|일|주|개|건|회|위|팀|조|곳|급|부(?![가-힣])|장|쪽|점|분|시(?![가-힣])|년|세(?![가-힣])|원|대(?![가-힣])|배|권|종|단계|시간))' +
+    '(?:[ \\t,]*(?:\\([가-힣0-9, ]+\\)|[가-힣]{2,12}(?:아파트|빌라|맨션|오피스텔)|[가-힣0-9]{1,4}동(?![가-힣])|\\d{1,2}층|\\d+호))*',
+  'g'
+)
+const NOT_REGION = /^(?:실시|다시|일시|즉시|필시|역시|수시|임시|동시|표시|게시|제시|응시|당시|잠시|예시|지시|명시|감시|무시|상시|평시|공시|고시|중시|혹시|몇시|연구|요구|도구|기구|친구|입구|출구|복구|가구|야구|축구|농구|배구|탁구|당구|피구|족구|누구|청구|지구|강구|촉구|추구|탐구|학군|직군|장군|국군|교과군|학년군|[가-힣]+(?:연구|탐구|요구|기구|도구|실시|표시|게시|제시|교과군|학년군))$/
+const NOT_ROAD = /^(?:진로|경로|통로|도로|서로|바로|새로|따로|별로|그대로|스스로|실제로|대체로|주로|으로|[가-힣]*(?:으로|대로|별로|학교로|교실로|회로|부로|순서로|결과로))$/
+/** 누구나 아는 곳 — 공문 바닥글('우 47606 …')과 행사 장소. 집이라고 적혀 있으면 아니다 */
+const PUBLIC_PLACE = /(?:우[)\s]*\d{5}[)\s]*|(?:장소|위치|소재지)[^\n]{0,20})$/
+
+/** 표지 없는 주소의 [값, 자리] */
+function openAddresses(text: string): { v: string; at: number }[] {
+  const out: { v: string; at: number }[] = []
+  for (const m of text.matchAll(OPEN_ADDR)) {
+    // '해운대로' 처럼 진짜 길 이름도 '대로' 로 끝난다 — 세 글자가 넘으면 길로 본다
+    const road = m[2] ?? ''
+    if (NOT_REGION.test(m[1]) || (road && NOT_ROAD.test(road) && !/[가-힣]{2,}대로$/.test(road)) || /^(?:그대로|이대로|저대로|마음대로|계획대로|순서대로)$/.test(road)) continue
+    const line = text.slice(text.lastIndexOf('\n', m.index) + 1, m.index)
+    if (PUBLIC_PLACE.test(line) && !/자택|거주|가정|집/.test(line)) continue
+    out.push({ v: m[0].trim(), at: m.index })
+  }
+  return out
+}
 /** 공개된 기관 번호 — 이 말 바로 뒤의 일반 전화는 그대로 둔다 */
 const PUBLIC_PHONE = /(?:대표\s?(?:전화|번호)?|교무실|행정실|교장실|보건실|도서관|교환|팩스|전송|FAX|Fax|fax|고객센터|콜센터|민원실|교육청|교육지원청|(?:정책|교육|지원|생활|안전|행정|총무|재정|시설|인사|복지|문화|체육)[가-힣]*[과팀])[^\n\d]{0,12}$/
 
@@ -829,8 +881,8 @@ function splitAlias(alias: string): Role | null {
 }
 
 /** 숫자 뒤에 오면 사람이 아니라 수를 센 것 ('학생 3명') */
-const COUNT_TIGHT = /^(?:명|학년|반(?![가-힣]{2})|개월|차시|주차|%)/
-const COUNT_LOOSE = /^[ \t]?(?:명|인(?![가-힣])|학년|반|번|차|월|일|주|개|건|회|위|팀|조|곳|급|부(?![가-힣])|장|쪽|페이지|호|%|~|-\d|,\d|\.\d|:\d|단계|가지|종|점|분|시|년|세|살|원|대)/
+const COUNT_TIGHT = /^(?:명|학년|반(?![가-힣]{2})|개월|차시|주차|%|인(?:당|분|용|실|석|조|[ \t]?\d)|(?:부|권|장|개|회|매|대|병|점|벌|팀|조)(?:씩|당))/
+const COUNT_LOOSE = /^[ \t]?(?:명|인(?![가-힣])|인(?:당|분|용|실|석|조|[ \t]?\d)|부(?:씩|당|만)|학년|반|번|차|월|일|주|개|건|회|위|팀|조|곳|급|부(?![가-힣])|장|쪽|페이지|호|%|~|-\d|,\d|\.\d|:\d|단계|가지|종|점|분|시|년|세|살|원|대)/
 
 /** 조사 짝 — [받침 있을 때, 없을 때] */
 const JOSA: [string, string][] = [
@@ -933,7 +985,7 @@ export class Veil {
       if (n.length >= 2 && !this.keep.has(n) && !this.roster.has(n)) this.roster.set(n, r.role)
     }
     this.setRoster()
-    for (const p of opt.base ?? []) this.put(p.real.trim(), p.alias, '이름', true)
+    for (const p of opt.base ?? []) if (!this.keep.has(p.real.trim())) this.put(p.real.trim(), p.alias, '이름', true)
     this.addMore(opt.more ?? [])
   }
 
@@ -950,7 +1002,10 @@ export class Veil {
       if (n.length >= 2 && !this.roster.has(n)) this.roster.set(n, r.role)
     }
     for (const k of this.keep) this.roster.delete(k)
-    this.entries = this.entries.filter((e) => !this.keep.has(e.real) || e.kind === '그대로')
+    // 그 말에서 나온 것(성을 뺀 '지훈' · 띄어 쓴 '김 지훈')도 함께 뺀다.
+    // 번호는 taken · back 에 남겨 다시 쓰지 않는다 — 받는 중인 답의 가명이 다른 사람으로 되돌아가지 않게
+    const gone = new Set(this.entries.filter((e) => this.keep.has(e.real) && e.kind !== '그대로' && !e.given).map((e) => e.alias))
+    this.entries = this.entries.filter((e) => e.kind === '그대로' || (!this.keep.has(e.real) && !this.keep.has(e.real.replace(/ /g, '')) && !gone.has(e.alias)))
     this.byReal = new Map(this.entries.map((e) => [e.real, e]))
     this.re = null
     this.setRoster()
@@ -1018,8 +1073,8 @@ export class Veil {
 
   /** 이름 하나를 가명에 올린다 */
   private addName(name: string): void {
-    if (this.byReal.has(name) || this.skip(name) || /["\\\n]/.test(name)) return
     const bare = name.replace(/ /g, '')
+    if (this.byReal.has(name) || this.skip(name) || this.skip(bare) || /["\\\n]/.test(name)) return
     const same = bare !== name ? this.byReal.get(bare) : undefined
     const role = this.roster.get(name) ?? this.roster.get(bare)
     this.put(name, same?.alias ?? this.next(role ?? '사람'), '이름', !!role)
@@ -1077,6 +1132,12 @@ export class Veil {
         else this.put(v, this.next(rule.role), rule.kind, false)
       }
     }
+    for (const { v } of openAddresses(text)) {
+      if (this.byReal.has(v) || this.skip(v)) continue
+      // 표지가 있어 이미 가린 주소의 토막 · 학교처럼 공개된 주소
+      if (this.entries.some((e) => e.kind === '주소' && e.real.includes(v)) || [...this.keep].some((k) => k.length > 8 && (k.includes(v) || v.includes(k)))) continue
+      this.put(v, this.next('주소'), '주소', false)
+    }
     for (const n of [...findIdNumbers(text), ...tableCells(text).ids]) if (!this.byReal.has(n) && !this.skip(n)) this.put(n, this.next('학번'), '학번', false)
     if (this.opt.names !== false) for (const n of [...findNameCandidates(text), ...findMoreNames(text)]) this.addName(n)
   }
@@ -1098,7 +1159,7 @@ export class Veil {
 
   /** 이미 아는 것만 바꾼다 (찾지는 않는다). AI 가 쓴 글 · 다 짠 지시문처럼 가명이 섞인 글에 쓴다 */
   apply(text: string): string {
-    let out = text.replace(RRN, RRN_GONE)
+    let out = dropBareRrn(text.replace(RRN, RRN_GONE))
     const re = this.regexp()
     if (re) {
       out = out.replace(re, (m: string, ...rest: unknown[]) => {

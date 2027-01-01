@@ -18,6 +18,10 @@ export const PII_WAIT = 6000
 /** 한 번에 쌓아 두는 조각 수 (3만 자) */
 const MAX_QUEUE = 100
 const IDLE = 3 * 60 * 1000
+/** 한 조각에 이만큼 답이 없으면(처음에는 모델을 읽는 시간까지) 일꾼이 멈춘 것으로 보고 끝낸다 */
+const STUCK = 30 * 1000
+/** 두 번 멈추면 이번 실행에서는 쓰지 않는다 */
+const MAX_STUCK = 2
 
 const modelDir = (): string => process.env.WD_PII_DIR || (app.isPackaged ? path.join(process.resourcesPath, 'pii') : path.join(__dirname, '../../resources/pii'))
 // 설치본에서는 일꾼 파일을 꾸러미(asar) 밖에 둔다
@@ -31,20 +35,36 @@ let current: { key: string; id: number } | null = null
 let broken = false
 let seq = 0
 let idle: ReturnType<typeof setTimeout> | null = null
-let waiters: (() => void)[] = []
+let guard: ReturnType<typeof setTimeout> | null = null
+let stucks = 0
+/** 앞 요청이 끝까지 기다렸는데도 답이 없었다 — 답이 올 때까지 다음 요청은 기다리지 않는다 */
+let slow = false
+const waiters = new Set<() => void>()
 
-const wake = (): void => {
-  const list = waiters
-  waiters = []
-  list.forEach((f) => f())
+const wake = (): void => [...waiters].forEach((f) => f())
+
+/** 일꾼을 끝내고 하던 일을 비운다 */
+function drop(): void {
+  const w = worker
+  worker = null
+  queue = []
+  current = null
+  slow = false
+  if (guard) clearTimeout(guard)
+  guard = null
+  void w?.terminate()
 }
 
 function giveUp(): void {
   broken = true
-  queue = []
-  current = null
-  void worker?.terminate()
-  worker = null
+  drop()
+  wake()
+}
+
+function stuck(): void {
+  if (++stucks >= MAX_STUCK) return giveUp()
+  // 다음 요청이 새 일꾼으로 시작한다
+  drop()
   wake()
 }
 
@@ -59,15 +79,18 @@ function start(): Worker | null {
     worker = w
     w.unref()
     w.on('message', (m: { id: number; names: string[]; error?: string }) => {
-      if (!current || m.id !== current.id) return
+      if (worker !== w || !current || m.id !== current.id) return
       if (m.error) return giveUp()
       seen.set(current.key, m.names)
       if (seen.size > 5000) seen.delete(seen.keys().next().value!)
       current = null
+      slow = false
       wake()
       pump()
     })
-    w.on('error', giveUp)
+    w.on('error', () => {
+      if (worker === w) giveUp()
+    })
     w.on('exit', () => {
       if (worker === w) giveUp()
     })
@@ -81,6 +104,8 @@ function pump(): void {
   if (idle) clearTimeout(idle)
   idle = null
   if (current || broken) return
+  if (guard) clearTimeout(guard)
+  guard = null
   const next = queue.shift()
   if (!next) {
     // 한동안 쓰지 않으면 메모리를 돌려준다
@@ -95,6 +120,8 @@ function pump(): void {
   const w = start()
   if (!w) return
   current = { key: next.key, id: ++seq }
+  guard = setTimeout(stuck, STUCK)
+  guard.unref?.()
   w.postMessage({ id: current.id, text: next.text })
 }
 
@@ -127,16 +154,23 @@ export async function findNames(texts: string[], signal?: AbortSignal, wait = PI
     queue = [...missing, ...queue.filter((q) => !want.has(q.key))].slice(0, MAX_QUEUE)
     pump()
   }
-  const until = Date.now() + wait
+  const until = Date.now() + (slow ? 0 : wait)
+  const from = seq
   const left = (): boolean => parts.some((p) => !seen.has(p.key))
   while (left() && !broken && !signal?.aborted && Date.now() < until) {
     await new Promise<void>((resolve) => {
-      const t = setTimeout(resolve, until - Date.now())
-      waiters.push(() => {
+      const done = (): void => {
         clearTimeout(t)
+        waiters.delete(done)
+        signal?.removeEventListener('abort', done)
         resolve()
-      })
+      }
+      const t = setTimeout(done, until - Date.now())
+      waiters.add(done)
+      signal?.addEventListener('abort', done)
     })
   }
+  // 기다리는 동안 한 조각도 끝나지 않았다
+  if (left() && current && !signal?.aborted && seq === from) slow = true
   return { names: [...new Set(parts.flatMap((p) => seen.get(p.key) ?? []))], partial: !broken && (left() || all.length > MAX_QUEUE) }
 }

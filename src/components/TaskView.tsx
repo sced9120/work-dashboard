@@ -13,6 +13,7 @@ import type { TopicPins } from '../lib/topics'
 import { SAVE_LABEL, useWorkflowSave } from '../lib/useWorkflowSave'
 import { openBundle } from '../lib/originals'
 import GianmunCard from './GianmunCard'
+import RepeatCard from './RepeatCard'
 import Icon from './Icon'
 import StepChecklist, { dday, ddayTone, shortDate } from './StepChecklist'
 import TaskFlow from './TaskFlow'
@@ -335,6 +336,8 @@ export default function TaskView({ task, tasks, pins, backLabel, onBack, onOpen,
         </div>
       )}
 
+      {task.repeat && <RepeatCard taskId={id} repeat={task.repeat} onSaved={onChanged} />}
+
       <div className="card">
         <div className="tabs" role="tablist">
           {(['단계', '흐름도'] as const).map((t) => (
@@ -390,7 +393,7 @@ export default function TaskView({ task, tasks, pins, backLabel, onBack, onOpen,
             )}
           </>
         ) : (
-          <TaskFlow taskId={id} title={task.title} bundle={bundle} steps={steps} onOpenBundle={() => onBundle(bundle)} />
+          <TaskFlow taskId={id} title={task.title} bundle={bundle} steps={steps} repeat={task.repeat} onOpenBundle={() => onBundle(bundle)} />
         )}
       </div>
 

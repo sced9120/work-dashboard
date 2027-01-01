@@ -42,6 +42,7 @@ import {
   readConfig,
   readOptions,
   parallelWidth,
+  getSeteukConfig,
   setSeteukConfig,
   modeOfRec,
   readActs,
@@ -253,7 +254,18 @@ export function seteukMaskNames(): SeteukStudent[] {
   return out
 }
 
-export function maskSeteuk(text: string, roster: SeteukStudent[]): { masked: string; pairs: AliasPair[]; leaks: string[] } {
+/**
+ * 한 요청에 함께 나가는 글(규칙 · 관찰 기록 · 고쳐쓰기 …)이 같이 쓸 가명표.
+ * 이름은 명단 · 적어 준 이름만 찾고, 낱말 속에 남은 이름은 알리고 멈춘다.
+ * 명단의 학생은 [가리지 않을 말] 에 있어도 가린다.
+ */
+export function seteukVeil(roster: SeteukStudent[]): Veil {
+  const words = veilWords()
+  const names = new Set(roster.map((s) => s.name))
+  return new Veil({ base: roster.map((s, i) => ({ real: s.name, alias: `학생${i + 1}` })), names: false, force: false, more: words.more, keep: words.keep.filter((k) => !names.has(k)) })
+}
+
+export function maskSeteuk(text: string, roster: SeteukStudent[], veil: Veil = seteukVeil(roster)): { masked: string; pairs: AliasPair[]; leaks: string[] } {
   let prepared = text
   for (const s of roster) {
     if (s.name.length !== 3) continue
@@ -262,10 +274,8 @@ export function maskSeteuk(text: string, roster: SeteukStudent[]): { masked: str
     if (roster.filter((x) => x.name.length === 3 && x.name.slice(1) === given).length > 1) continue
     prepared = prepared.replace(new RegExp(`(?<![가-힣])${given}${GIVEN_TAIL}`, 'g'), s.name)
   }
-  const pairs: AliasPair[] = roster.map((s, i) => ({ real: s.name, alias: `학생${i + 1}` }))
-  // 번호 · 주소는 되돌릴 수 있는 가명으로 (3.9.15~). 이름은 명단 · 적어 준 이름만 — 낱말 속에 남은 이름은 예전처럼 알리고 멈춘다
-  const words = veilWords()
-  const veil = new Veil({ base: pairs, names: false, force: false, more: words.more, keep: words.keep })
+  // 번호 · 주소는 되돌릴 수 있는 가명으로 (3.9.15~)
+  veil.leaks.clear()
   const masked = veil.mask(prepared)
   return { masked, pairs: veil.pairs(), leaks: [...veil.leaks] }
 }
@@ -281,22 +291,34 @@ export function seteukSaveStyle(style: SeteukStyle): SeteukStyle {
 }
 
 /**
- * 그 활동의 규칙(시스템 프롬프트)과 문체. 예시 · 문체 글에 든 학생 이름도 가린다 —
+ * 그 활동의 규칙(시스템 프롬프트)과 문체. 선생님이 적은 글(활동 이름 · 개요 · 구성 · 요청 · 더할 지침 · 예시 · 문체)의 이름도 가린다 —
  * 규칙 글 자체는 건드리지 않는다(이름과 같은 낱말이 규칙에 있을 수 있어서).
  */
-function rulesFor(act: SeteukActivity, names: SeteukStudent[]): { system: string; style: SeteukStyle; leaks: string[] } {
+function rulesFor(act: SeteukActivity, names: SeteukStudent[], veil: Veil = seteukVeil(names)): { system: string; style: SeteukStyle; leaks: string[]; act: SeteukActivity } {
   seteukApplyConfig()
   const leaks: string[] = []
   // leaks 에는 '어느 글의 어느 이름'인지 사람이 읽을 말을 담는다 (3.7.6~)
   const hide = (t: string, where: string): string => {
-    const m = maskSeteuk(t, names)
+    const m = maskSeteuk(t, names, veil)
     for (const l of new Set(m.leaks)) leaks.push(`${where}의 '${l}'`)
     return m.masked
   }
   const raw = seteukStyle()
   const style: SeteukStyle = raw.on ? { on: true, samples: raw.samples.map((t, i) => hide(t, `문체 예시 ${i + 1}`)), card: hide(raw.card, '내 문체 카드') } : raw
-  const masked: SeteukActivity = { ...act, ...(act.customPrompt ? { customPrompt: hide(act.customPrompt, '직접 쓴 프롬프트') } : {}), examples: act.examples.map((e, i) => ({ note: hide(e.note, `예시 ${i + 1}의 입력 칸`), result: hide(e.result, `예시 ${i + 1}의 결과 칸`) })) }
-  return { system: buildSeteukPrompt(masked, { style }), style, leaks }
+  const masked: SeteukActivity = {
+    ...act,
+    name: hide(act.name, '활동 이름'),
+    subject: hide(act.subject ?? '', '과목 이름'),
+    desc: hide(act.desc ?? '', '활동 개요'),
+    structure: hide(act.structure ?? '', '세특 구성'),
+    request: hide(act.request ?? '', '선생님 요청사항'),
+    columns: (act.columns ?? []).map((c) => hide(c, '입력 항목 이름')),
+    ...(act.standards ? { standards: hide(act.standards, '성취기준') } : {}),
+    ...(act.customPrompt ? { customPrompt: hide(act.customPrompt, '직접 쓴 프롬프트') } : {}), examples: act.examples.map((e, i) => ({ note: hide(e.note, `예시 ${i + 1}의 입력 칸`), result: hide(e.result, `예시 ${i + 1}의 결과 칸`) }))
+  }
+  const cfg = getSeteukConfig()
+  const config = { ...cfg, extra: hide(cfg.extra, '더할 지침'), mine: cfg.mine.map((w) => ({ ...w, words: hide(w.words, '내 금지어') })) }
+  return { system: buildSeteukPrompt(masked, { style, config }), style, leaks, act: masked }
 }
 
 /** 가리지 못했을 때 덧붙이는 길 — 이름 앞에 한글이 붙으면('친구서가람') 가리지 못한다. 막는 것 자체는 안전하다 */
@@ -345,8 +367,8 @@ export function seteukSaveOptions(o: SeteukOptions): SeteukOptions {
 }
 
 /** 근거 확인 — 이름을 가린 관찰 기록과 초안을 보내고, 자료에 없는 구절을 돌려받는다 */
-async function groundOf(settings: LocalSettings, model: ModelChoice | undefined | null, note: string, draft: string, names: SeteukStudent[]): Promise<SeteukGround[]> {
-  const m = maskSeteuk(buildGroundUser(note, draft), names)
+async function groundOf(settings: LocalSettings, model: ModelChoice | undefined | null, note: string, draft: string, names: SeteukStudent[], veil?: Veil): Promise<SeteukGround[]> {
+  const m = maskSeteuk(buildGroundUser(note, draft), names, veil)
   if (m.leaks.length) throw new Error('이름을 다 가리지 못해 근거 확인을 보내지 않았습니다.')
   const list = parseGround(await askSeteuk(settings, model, SETEUK_GROUND_SYSTEM, m.masked, true))
   return list.map((g) => ({ quote: unmaskText(g.quote, m.pairs), why: unmaskText(g.why, m.pairs) }))
@@ -412,6 +434,14 @@ function reviewMaskNames(text: string, studentName: unknown): SeteukStudent[] {
   return out
 }
 
+/** 함께 나가는 두 글을 한 가명표로 가린다 */
+function maskTwo(first: string, second: string, names: SeteukStudent[]): { masked: string; second: string; pairs: AliasPair[]; leaks: string[] } {
+  const veil = seteukVeil(names)
+  const a = maskSeteuk(first, names, veil)
+  const b = maskSeteuk(second, names, veil)
+  return { masked: a.masked, second: b.masked, pairs: b.pairs, leaks: [...a.leaks, ...b.leaks] }
+}
+
 /**
  * 한 학생의 학생부를 읽고 상담 힌트를 받는다. 세 명단의 학생 이름 · 적어 준 이름 · 학생부 머리의 성명을 가려 보내고, 다 가리지 못하면 보내지 않는다.
  * 그 밖의 이름(다른 학교 · 다른 해 학생)은 가리지 못하므로 화면에서 미리 알린다.
@@ -422,10 +452,11 @@ export async function seteukReview(req: SeteukReviewRequest): Promise<SeteukRevi
   if (!grade) return { ok: false, error: '학년을 골라 주세요.' }
   if (text.length < REVIEW_MIN_CHARS) return { ok: false, error: '학생부 글이 너무 짧습니다. 세특 · 창체 글을 몇 영역 붙여 넣어 주세요.' }
   if (text.length > REVIEW_MAX_CHARS) return { ok: false, error: `학생부 글이 너무 깁니다(${REVIEW_MAX_CHARS.toLocaleString()}자까지). 한 학년이나 몇 영역씩 나눠 주세요.` }
-  const m = maskSeteuk(text, reviewMaskNames(text, req?.studentName))
+  // 진로 희망 칸에도 이름이 적힐 수 있다 — 학생부 글과 한꺼번에 가린 뒤 나눈다
+  const m = maskTwo(text, String(req.career ?? ''), reviewMaskNames(text, req?.studentName))
   if (m.leaks.length) return { ok: false, error: '학생 이름을 다 가리지 못해 보내지 않았습니다. 이름을 지우고 다시 해 주세요.' }
   const system = buildReviewSystem(grade)
-  const user = buildReviewUser(m.masked, grade, String(req.career ?? ''))
+  const user = buildReviewUser(m.masked, grade, m.second)
   if (req.dry) return { ok: true, text: `${system}\n\n${user}` }
   try {
     const raw = await askSeteuk(loadLocalSettings(), req.model, system, user)
@@ -449,10 +480,11 @@ export async function seteukMap(req: SeteukMapRequest): Promise<SeteukMapReply> 
   if (!grade) return { ok: false, error: '학년을 골라 주세요.' }
   if (text.length < REVIEW_MIN_CHARS) return { ok: false, error: '학생부 글이 너무 짧습니다. 세특 · 창체 글을 몇 영역 붙여 넣어 주세요.' }
   if (text.length > REVIEW_MAX_CHARS) return { ok: false, error: `학생부 글이 너무 깁니다(${REVIEW_MAX_CHARS.toLocaleString()}자까지). 한 학년이나 몇 영역씩 나눠 주세요.` }
-  const m = maskSeteuk(text, reviewMaskNames(text, req?.studentName))
+  // 진로 희망 칸에도 이름이 적힐 수 있다 — 학생부 글과 한꺼번에 가린 뒤 나눈다
+  const m = maskTwo(text, String(req.career ?? ''), reviewMaskNames(text, req?.studentName))
   if (m.leaks.length) return { ok: false, error: '학생 이름을 다 가리지 못해 보내지 않았습니다. 이름을 지우고 다시 해 주세요.' }
   const system = buildMapSystem()
-  const user = buildMapUser(m.masked, grade, String(req.career ?? ''))
+  const user = buildMapUser(m.masked, grade, m.second)
   if (req.dry) return { ok: true, text: `${system}
 
 ${user}` }
@@ -481,11 +513,11 @@ export async function seteukAdvice(actId: string, sid: string, model: ModelChoic
   const names = seteukMaskNames()
   // 글과 기록의 연락처1 이 서로 다른 번호가 되지 않게 한꺼번에 가린 뒤 나눈다
   const SPLIT = '\n\u2063\n'
-  const both = maskSeteuk(`${text}${SPLIT}${r?.note ?? ''}`, names)
-  const [mText, nText = ''] = both.masked.split(SPLIT)
+  const both = maskSeteuk(`${text}${SPLIT}${r?.note ?? ''}${SPLIT}${act.name}`, names)
+  const [mText, nText = '', mName = ''] = both.masked.split(SPLIT)
   if (both.leaks.length) return { ok: false, error: '학생 이름을 다 가리지 못해 보내지 않았습니다. 글에서 이름을 지우고 다시 해 주세요.' }
   const system = buildAdviceSystem()
-  const user = buildAdviceUser(mText, nText, recordOf(act.rec).name, act.name)
+  const user = buildAdviceUser(mText, nText, recordOf(act.rec).name, mName)
   if (dry) return { ok: true, text: `${system}\n\n${user}` }
   try {
     const raw = await askSeteuk(loadLocalSettings(), model, system, user)
@@ -516,7 +548,7 @@ export async function seteukSkillSave(win: BrowserWindow | null, actId: string):
   if (rules.leaks.length) return { ok: false, message: ruleLeakText(rules.leaks) }
   const n = seteukActs().filter((a) => a.rec === act.rec).findIndex((a) => a.id === act.id) + 1
   const name = skillName(act.rec, n)
-  const md = buildSkillMd({ name, activity: act.name, record: recordOf(act.rec).name, system: rules.system })
+  const md = buildSkillMd({ name, activity: rules.act.name, record: recordOf(act.rec).name, system: rules.system })
   const res = await dialog.showSaveDialog(win, { title: 'Claude 스킬로 저장', defaultPath: `${name}.zip`, filters: [{ name: 'zip', extensions: ['zip'] }] })
   if (res.canceled || !res.filePath) return { ok: false, message: '취소했습니다.' }
   try {
@@ -570,9 +602,10 @@ export function seteukRequest(actId: string, sid: string): { ok: boolean; text?:
   const note = rowsOf(act.id)[String(sid)]?.note ?? ''
   if (!note.trim()) return { ok: false, error: '관찰 기록을 먼저 적어 주세요.' }
   const names = seteukMaskNames()
-  const { masked, leaks } = maskSeteuk(note, names)
+  const veil = seteukVeil(names)
+  const { masked, leaks } = maskSeteuk(note, names, veil)
   if (leaks.length) return { ok: false, error: studentLeakText(seteukRosterOf(modeOfRec(act.rec)).find((s) => s.id === String(sid)), '관찰 기록 칸', leaks, '요청 글을 만들지 않았습니다') }
-  const rules = rulesFor(act, names)
+  const rules = rulesFor(act, names, veil)
   if (rules.leaks.length) return { ok: false, error: ruleLeakText(rules.leaks) }
   const grade = recordOf(act.rec).useGrade ? rowsOf(act.id)[String(sid)]?.grade : undefined
   return { ok: true, text: `${rules.system}\n\n${seteukUser(masked, rules.style, grade)}` }
@@ -602,7 +635,9 @@ export async function seteukWrite(req: SeteukWriteRequest, onProgress: (p: Seteu
   const empty = want.length - ids.length
   if (!ids.length) return { ok: false, error: '관찰 기록이 적힌 학생이 없습니다.', ...none, empty }
 
-  const rules = rulesFor(act, names)
+  // 규칙과 학생마다의 글이 한 가명표를 쓴다 — 규칙의 연락처1 과 기록의 연락처1 이 다른 번호가 되지 않게
+  const veil = seteukVeil(names)
+  const rules = rulesFor(act, names, veil)
   if (rules.leaks.length) return { ok: false, error: ruleLeakText(rules.leaks), ...none, empty }
   const job = String(req.job)
   const state = { stop: false, ctrl: new AbortController() }
@@ -619,7 +654,7 @@ export async function seteukWrite(req: SeteukWriteRequest, onProgress: (p: Seteu
       if (state.stop) return
       const note = rowsOf(act.id)[id]?.note ?? ''
       const grade = recordOf(act.rec).useGrade ? rowsOf(act.id)[id]?.grade : undefined
-      const { masked, pairs, leaks } = maskSeteuk(note, names)
+      const { masked, pairs, leaks } = maskSeteuk(note, names, veil)
       let error = ''
       let row: SeteukRow | undefined
       if (leaks.length) error = studentLeakText(roster.find((s) => s.id === id), '관찰 기록 칸', leaks)
@@ -631,7 +666,7 @@ export async function seteukWrite(req: SeteukWriteRequest, onProgress: (p: Seteu
           // 자동 고쳐쓰기 — '고침'이 나온 학생만 걸린 점을 짚어 한 번 더. 나아진 경우에만 바꾼다
           const v1 = validateSeteuk(text, limit)
           if (opts.autoRepair && needsRepair(v1) && !state.stop) {
-            const ask = maskSeteuk(buildRepairUser(note, text, v1.issues, limit), names)
+            const ask = maskSeteuk(buildRepairUser(note, text, v1.issues, limit), names, veil)
             if (!ask.leaks.length) {
               try {
                 const t2 = cleanSeteuk(unmaskText(await askSeteuk(settings, req.model, system, ask.masked + styleTail(rules.style), false, state.ctrl.signal), ask.pairs))
@@ -647,7 +682,7 @@ export async function seteukWrite(req: SeteukWriteRequest, onProgress: (p: Seteu
           let ground: SeteukGround[] | undefined
           if (opts.ground && !state.stop) {
             try {
-              ground = await groundOf(settings, req.model, note, text, names)
+              ground = await groundOf(settings, req.model, note, text, names, veil)
             } catch {
               ground = undefined
             }

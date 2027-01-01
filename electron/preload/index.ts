@@ -99,6 +99,7 @@ import type {
   HwpForm
 } from '../../shared/hwpform'
 import type { Deck, DesignSource } from '../../shared/slides'
+import type { ListSheet, SeenBefore, YearFolder } from '../../shared/yearplan'
 import type { GianmunDraftReply, GianmunDraftRequest, GianmunSaveReply } from '../../shared/gianmun'
 
 export interface ActionResult {
@@ -132,6 +133,8 @@ const api = {
   work: {
     meta: (taskId: number): Promise<WorkMeta> => ipcRenderer.invoke('work:meta', taskId),
     undo: (taskId: number, keep: boolean): Promise<TaskStep[]> => ipcRenderer.invoke('work:undo', taskId, keep),
+    /** 되풀이 업무의 한 번 할 때 차례 */
+    repeatSteps: (taskId: number, steps: string[]): Promise<void> => ipcRenderer.invoke('work:repeatSteps', taskId, steps),
     problem: (): Promise<string> => ipcRenderer.invoke('work:problem'),
     files: (taskId: number): Promise<TaskFile[]> => ipcRenderer.invoke('work:files', taskId),
     addDoc: (taskId: number, docId: number, name: string): Promise<TaskFile[]> => ipcRenderer.invoke('work:addDoc', taskId, docId, name),
@@ -140,6 +143,13 @@ const api = {
     addMade: (taskId: number, file: string, stepId?: number): Promise<TaskFile[]> => ipcRenderer.invoke('work:addMade', taskId, file, stepId),
     removeFile: (id: number): Promise<void> => ipcRenderer.invoke('work:removeFile', id),
     openFile: (id: number): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke('work:openFile', id)
+  },
+  /** 전임자 공문 폴더 · 공문 목록으로 한 해 흐름 만들기 (3.9.15~) */
+  year: {
+    pickFolder: (): Promise<YearFolder | null> => ipcRenderer.invoke('year:pickFolder'),
+    pickList: (): Promise<{ name: string; sheets: ListSheet[]; error: string } | null> => ipcRenderer.invoke('year:pickList'),
+    /** 이미 넣은 공문 */
+    seen: (): Promise<SeenBefore> => ipcRenderer.invoke('year:seen')
   },
   /** 업무 묶음 */
   bundles: {
@@ -398,7 +408,7 @@ const api = {
       ipcRenderer.invoke('privacy:mask', text, pairs),
     scrub: (text: string): Promise<ScrubResult> => ipcRenderer.invoke('privacy:scrub', text),
     /** 보내기 전 확인 — 무엇이 어떤 가명으로 나가는지 */
-    peek: (texts: string[], chatId?: string): Promise<VeilPeek> => ipcRenderer.invoke('privacy:peek', texts, chatId),
+    peek: (texts: string[], chatId?: string, more?: string[]): Promise<VeilPeek> => ipcRenderer.invoke('privacy:peek', texts, chatId, more),
     words: (): Promise<VeilWords> => ipcRenderer.invoke('privacy:words'),
     setWords: (w: VeilWords): Promise<VeilWords> => ipcRenderer.invoke('privacy:setWords', w)
   },
@@ -509,7 +519,7 @@ const api = {
       ipcRenderer.on('ai:chatStep', handler)
       return () => ipcRenderer.removeListener('ai:chatStep', handler)
     },
-    test: (): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke('ai:test'),
+    test: (provider?: string): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke('ai:test', provider),
     /** [최신 목록 불러오기] — 이 서비스가 내 키로 쓸 수 있다고 알려 주는 모델 이름들 */
     listModels: (provider: import('../../shared/types').Provider): Promise<{ ok: boolean; models?: string[]; error?: string }> => ipcRenderer.invoke('ai:listModels', provider),
     onProgress: (cb: (msg: string) => void): (() => void) => {
@@ -767,7 +777,7 @@ const api = {
     /** 등록한 양식을 틀로 설계도 짜기 · 한글로 짜기 (학교 문서 만들기, 3.8.6~) */
     formDraft: (args: { req: StudioFormRequest; model?: ModelChoice }): Promise<StudioFormDraft> => ipcRenderer.invoke('studio:formDraft', args),
     formBuild: (args: { formId: number; plan: string; title: string }): Promise<StudioBuild> => ipcRenderer.invoke('studio:formBuild', args),
-    visual: (args: { spec: string; pages: StudioPicture[]; model?: ModelChoice }): Promise<StudioVisual> => ipcRenderer.invoke('studio:visual', args),
+    visual: (args: { spec: string; pages: StudioPicture[]; names?: string[]; model?: ModelChoice }): Promise<StudioVisual> => ipcRenderer.invoke('studio:visual', args),
     cancel: (): Promise<void> => ipcRenderer.invoke('studio:cancel'),
     save: (format: 'hwp' | 'hwpx'): Promise<ActionResult> => ipcRenderer.invoke('studio:save', format),
     onProgress: (cb: (line: string) => void): (() => void) => {

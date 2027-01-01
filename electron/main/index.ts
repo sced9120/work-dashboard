@@ -142,6 +142,7 @@ import type {
   TemplateInput
 } from '../../shared/types'
 import { SUPPORTED_EXTENSIONS } from '../../shared/types'
+import { pickYearFolder, pickYearList } from './yearImport'
 import type { StepInput, StepPatch } from '../../shared/work'
 import { asksDue } from '../../shared/work'
 import { dueForChat } from './dueForChat'
@@ -286,7 +287,7 @@ function readmeText(job: string): string {
    한글에서 열어 인쇄하셔도 됩니다.
 
 2. 인수인계 파일 (.db)
-   업무데스크 오르빗(옛 이름 업무 인수인계 대시보드) 프로그램에서 여는 파일입니다.
+   업무데스크 오르빗(일정 · 기한 · 학교 문서 · 한 해 업무 흐름을 함께 쓰는 교사용 프로그램)에서 여는 파일입니다.
    공문 원문, 업무와 단계, 흐름도, 서식이 모두 들어 있어
    검색하고 이어서 쓸 수 있습니다.
 
@@ -313,6 +314,16 @@ function registerIpc(): void {
     db.addTasks(list)
   )
   ipcMain.handle('tasks:copy', (_e, id: number, year: number) => db.copyTask(Number(id), Number(year)))
+
+  /* ---------- 전임자 공문으로 한 해 흐름 (3.9.15~) ---------- */
+  ipcMain.handle('year:pickFolder', async () => {
+    const got = await pickYearFolder(mainWindow)
+    for (const f of got?.files ?? []) pickedPaths.add(path.resolve(f.path))
+    return got
+  })
+  ipcMain.handle('year:pickList', () => pickYearList(mainWindow))
+  ipcMain.handle('year:seen', () => db.seenBefore())
+  ipcMain.handle('work:repeatSteps', (_e, taskId: number, steps: string[]) => db.setRepeatSteps(Number(taskId), Array.isArray(steps) ? steps.map(String) : []))
 
   /* ---------- 업무의 단계 · 자료 · 묶음 (3.9.6~) ---------- */
   ipcMain.handle('steps:list', (_e, taskId: number) => db.listSteps(Number(taskId)))
@@ -610,7 +621,8 @@ function registerIpc(): void {
   // 필요 없는 글에 쓴다.
   ipcMain.handle('privacy:scrub', (_e, text: string) => scrubPersonal(text))
   // 보내기 전 확인 (3.9.15~) — 무엇이 어떤 가명으로 나가는지. 더 가릴 말 · 가리지 않을 말은 모든 화면이 함께 쓴다
-  ipcMain.handle('privacy:peek', (_e, texts: unknown, chatId?: unknown) => veilPeek(Array.isArray(texts) ? texts.slice(0, 60).map(String) : [], typeof chatId === 'string' ? chatId : ''))
+  ipcMain.handle('privacy:peek', (_e, texts: unknown, chatId?: unknown, more?: unknown) =>
+    veilPeek(Array.isArray(texts) ? texts.slice(0, 120).map(String) : [], typeof chatId === 'string' ? chatId : '', Array.isArray(more) ? more.map(String) : []))
   ipcMain.handle('privacy:words', () => veilWords())
   ipcMain.handle('privacy:setWords', (_e, w: { more?: unknown; keep?: unknown }) => {
     const keep = cleanWords(w?.keep)
@@ -1093,8 +1105,8 @@ function registerIpc(): void {
     studioDraft(loadLocalSettings(), args.model, args.req, db.getSetting('school_name', ''), (s) => send('studio:progress', s), studioStart())
   )
   ipcMain.handle('studio:build', (_e, spec: string) => studioBuild(String(spec), studioStart()))
-  ipcMain.handle('studio:visual', (_e, args: { spec: string; pages: StudioPicture[]; model?: ModelChoice }) =>
-    studioVisual(loadLocalSettings(), args.model, args.spec, args.pages, studioStart())
+  ipcMain.handle('studio:visual', (_e, args: { spec: string; pages: StudioPicture[]; names?: string[]; model?: ModelChoice }) =>
+    studioVisual(loadLocalSettings(), args.model, args.spec, args.pages, (args.names ?? []).map(String), studioStart())
   )
   // 학교 문서 만들기 ② 양식 등록 — 등록한 양식을 틀로 설계도를 짜고(양식 엔진) 한글로 짠다 (3.8.6~)
   ipcMain.handle('studio:formDraft', (_e, args: { req: StudioFormRequest; model?: ModelChoice }) => {
@@ -1285,7 +1297,11 @@ function registerIpc(): void {
     ) =>
       answerFromSources(loadLocalSettings(), args.jobTitle, args.query, args.sources, args.model)
   )
-  ipcMain.handle('ai:test', () => testConnection(loadLocalSettings()))
+  ipcMain.handle('ai:test', (_e, p?: string) => {
+    const s = loadLocalSettings()
+    // 구독 연결 안내는 기본 서비스가 아니어도 그 서비스를 확인한다
+    return testConnection(p && isSubProvider(p) ? { ...s, provider: p } : s)
+  })
   /* 구독 로그인 — 공식 프로그램(codex · claude · agy) 상태 보기 · 로그인 창 열기 */
   ipcMain.handle('sub:status', (_e, p: string) => (isSubProvider(p) ? subStatus(p) : null))
   ipcMain.handle('sub:models', (_e, p: string) => (isSubProvider(p) ? subModels(p) : []))
@@ -1311,7 +1327,7 @@ function registerIpc(): void {
       const q = typeof req.query === 'string' && req.query ? req.query : (lastUser?.content ?? '')
       // 과정 줄 — 지금 하는 일을 화면에 알린다 (3.8.6~)
       const step = (s: WorkStep): void => send('ai:chatStep', { reqId, ...s })
-      let sources: { label: string; text: string; room?: number; open?: boolean }[] = []
+      let sources: { label: string; text: string; room?: number; open?: boolean; guide?: boolean }[] = []
       let origins: db.ChatFound[] = []
       let helps: ReturnType<typeof helpForChat> = []
       let forms: string[] = []
@@ -1334,7 +1350,7 @@ function registerIpc(): void {
         // 이 학교의 급식 · 학사일정 · 내 시간표 — 질문에 맞을 때만
         const school = q ? await schoolContext(q, today).catch(() => []) : []
         if (school.length) step({ id: 'school', label: '학교 급식 · 학사일정 · 시간표 확인함', state: 'done', detail: school.map((s) => s.label).join(' · ').slice(0, 80) })
-        sources = [...school.map((s) => ({ ...s, open: true })), ...(due ? [due.source] : []), ...found, ...helps.map((h) => ({ label: h.label, text: h.text, room: 2500, open: true }))]
+        sources = [...school.map((s) => ({ ...s, open: true })), ...(due ? [due.source] : []), ...found, ...helps.map((h) => ({ label: h.label, text: h.text, room: 2500, open: true, guide: true }))]
         // 도우미가 "이 양식에 맞춰" 부탁을 받을 수 있게 쓸 수 있는 양식 이름을 알려 준다
         forms = [...db.listHwpForms().map((f) => f.name), ...(req.formFiles ?? []).map((n) => `${n} (이 대화에 올린 파일)`)]
       }

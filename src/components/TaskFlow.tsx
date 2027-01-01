@@ -5,6 +5,7 @@ import { renderSteps, taskFlowKey, type TaskStep } from '../../shared/work'
 import { useConfirm } from '../lib/confirm'
 import { flowKey, wfKey } from '../lib/topicStore'
 import { SAVE_LABEL, useWorkflowSave } from '../lib/useWorkflowSave'
+import { drawRepeat, type Repeat } from '../../shared/repeat'
 import { drawSteps, parseWorkflow } from '../lib/workflow'
 import WorkflowEditor from './WorkflowEditor'
 
@@ -13,6 +14,8 @@ interface Props {
   title: string
   bundle: string
   steps: TaskStep[]
+  /** 되풀이 업무면 달마다의 단계 대신 한 번 할 때의 차례를 그린다 */
+  repeat?: Repeat
   onOpenBundle: () => void
 }
 
@@ -25,13 +28,13 @@ function readHand(raw: string): { wf: Workflow; sig: string } | null {
 }
 
 /** 단계를 그림으로. 손대지 않으면 단계를 따라 저절로 바뀌고, 고치면 고친 그림이 남는다 */
-export default function TaskFlow({ taskId, title, bundle, steps, onOpenBundle }: Props): JSX.Element {
+export default function TaskFlow({ taskId, title, bundle, steps, repeat, onOpenBundle }: Props): JSX.Element {
   const ask = useConfirm()
   const [hand, setHand] = useState<{ wf: Workflow; sig: string } | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [shared, setShared] = useState<{ wf: Workflow; text: string }>({ wf: BLANK_WORKFLOW, text: '' })
-  const sig = renderSteps(steps)
-  const auto = useMemo(() => drawSteps(steps), [steps])
+  const sig = repeat ? repeat.steps.join('\n') : renderSteps(steps)
+  const auto = useMemo(() => (repeat ? drawRepeat(repeat) : drawSteps(steps)), [steps, repeat])
 
   const save = useWorkflowSave<{ wf: Workflow; sig: string } | null>(async (key, v) => {
     await window.api.setting.set(key, v?.wf.nodes.length ? JSON.stringify({ ...v.wf, sig: v.sig }) : '')
@@ -94,7 +97,9 @@ export default function TaskFlow({ taskId, title, bundle, steps, onOpenBundle }:
         </div>
       ) : (
         <p className="small muted" style={{ marginTop: 0 }}>
-          {steps.length
+          {repeat
+            ? '달마다 되풀이되는 일이라 하나로 그렸습니다. 위의 [차례 고치기] 에서 단계를 바꾸면 그림도 바뀝니다.'
+            : steps.length
             ? '단계를 그대로 그린 것이라 단계를 고치면 그림도 바뀝니다. 갈림길(해당되면 / 아니면)이 있을 때만 여기서 고치세요.'
             : '단계를 적으면 흐름도가 저절로 그려집니다. 단계 없이 바로 그려도 됩니다.'}
         </p>

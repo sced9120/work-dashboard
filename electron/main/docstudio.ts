@@ -22,7 +22,7 @@ import type { DocBlock, StudioBuild, StudioDraft, StudioFormDraft, StudioRequest
 import { formContent, itemsOfPlan, planOfItems, planProblems, reviewText } from '../../shared/docmerge'
 import { askStudio, composeFromForm, studioProvider, type StudioImage } from './ai'
 import { buildAliases, findIdNumbers, findNameCandidates } from './anonymize'
-import { openVeil, scout } from './veil'
+import { VEIL_NOTE, openVeil, scout } from './veil'
 import { buildFromFrame, readFrame } from './hwpgen'
 import { extractFile } from './extract'
 import { buildHwpx, type ImageAsset } from './hwpxbuild'
@@ -254,7 +254,8 @@ export async function draftDoc(
     const texts = held.filter((h) => h.kind === 'text')
     const forms = held.filter((h) => h.kind === 'form')
     const pics = held.filter((h) => h.kind === 'image')
-    const all = [req.ask, req.hint ?? '', ...texts.map((t) => t.text), ...forms.map((f) => f.text)]
+    // 파일 이름 · 학교 이름도 함께 나간다 — 본문에 없는 이름이 파일 이름에만 있을 수 있다
+    const all = [req.ask, req.hint ?? '', schoolName, ...held.map((h) => h.name), ...texts.map((t) => t.text), ...forms.map((f) => f.text)]
     const veil = openVeil({ more: req.names ?? [] })
     await scout(veil, all, signal)
     all.forEach((t) => veil.learn(t))
@@ -262,6 +263,7 @@ export async function draftDoc(
     all.forEach(m)
     if (veil.leaks.size) throw new Error(veil.leakText())
     if (veil.summary()) step(`${veil.summary()} 을(를) 가명으로 바꿔 보냅니다.`)
+    const role = veil.pairs().length ? `${ROLE}\n- ${VEIL_NOTE}` : ROLE
 
     const images: StudioImage[] = []
     const provider = studioProvider(settings, override)
@@ -292,7 +294,7 @@ export async function draftDoc(
         const ans = await askStudio(
           settings,
           override,
-          ROLE,
+          role,
           `다음은 "${m(t.name)}" 의 일부입니다. 이번 문서("${m(req.ask)}")를 쓰는 데 필요한 사실만 뽑아 주세요.
 날짜 · 숫자 · 기관명 · 전화번호 · 법령 조항 · 절차 · 서식 이름은 원문 그대로. 설명 없이 - 목록으로만, 2500자 안으로.
 
@@ -316,7 +318,7 @@ ${body.slice(i, i + 24000)}`,
     const outline = await askStudio(
       settings,
       override,
-      ROLE,
+      role,
       `${basis}
 
 이 문서의 차례를 세워 주세요. 형식:
@@ -342,7 +344,7 @@ ${body.slice(i, i + 24000)}`,
       const ans = await askStudio(
         settings,
         override,
-        `${ROLE}\n\n${SPEC_GUIDE}`,
+        `${role}\n\n${SPEC_GUIDE}`,
         `${basis}
 
 ## 전체 차례
@@ -369,7 +371,7 @@ ${groups[g].map((h) => `# ${h}`).join('\n')}
     const check = await askStudio(
       settings,
       override,
-      `${ROLE}\n\n${SPEC_GUIDE}`,
+      `${role}\n\n${SPEC_GUIDE}`,
       `${basis}
 
 ## 설계도
@@ -416,19 +418,21 @@ export async function visualCheck(
   override: ModelChoice | null | undefined,
   spec: string,
   pages: StudioImage[],
+  /** 선생님이 적은 '더 가릴 이름' */
+  names: string[] = [],
   signal?: AbortSignal
 ): Promise<StudioVisual> {
   try {
     if (studioProvider(settings, override) === 'exaone') throw new Error('K-EXAONE 은 그림을 읽지 못합니다. 다른 모델을 골라 주세요.')
     if (!pages.length) throw new Error('볼 쪽 그림이 없습니다.')
-    const veil = openVeil()
+    const veil = openVeil({ more: names })
     await scout(veil, [spec], signal)
     const masked = veil.mask(spec)
     if (veil.leaks.size) throw new Error(veil.leakText())
     const ans = await askStudio(
       settings,
       override,
-      `당신은 학교 공문서의 편집 디자이너입니다. 한글로 짠 문서의 쪽 그림과 그 설계도를 받습니다.\n\n${SPEC_GUIDE}`,
+      `당신은 학교 공문서의 편집 디자이너입니다. 한글로 짠 문서의 쪽 그림과 그 설계도를 받습니다.${veil.pairs().length ? `\n${VEIL_NOTE}` : ''}\n\n${SPEC_GUIDE}`,
       `## 설계도
 ${masked}
 

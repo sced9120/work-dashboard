@@ -88,7 +88,7 @@ export const WIDGETS: Record<WidgetId, WidgetDef> = {
   help: { icon: 'compass', title: '내 업무 도움자료', desc: '고른 내 업무의 교육청 자료 폴더', wide: false, rank: 8, page: '도움자료', h: 240 },
   lastyear: { icon: 'past', title: '작년 이맘때', desc: '지난 학년도 이맘때 했던 일', wide: true, rank: 9, page: '로드맵', h: 220 },
   // 메모 카드 한 장이 100px 쯤 — 줄여도 두 장은 보이고 나머지는 스크롤
-  notices: { icon: 'pin', title: '메모 · 공지', desc: '다음 담당자에게 남길 메모', wide: false, rank: 10, h: 300, minH: 280 },
+  notices: { icon: 'pin', title: '메모 · 공지', desc: '자주 볼 메모와 안내', wide: false, rank: 10, h: 300, minH: 280 },
   quick: { icon: 'rocket', title: '빠른 이동', desc: '자주 가는 화면 버튼', wide: false, rank: 11, h: 260 },
   weather: { icon: 'weather', title: '날씨', desc: '학교가 있는 곳(또는 고른 곳)의 지금 날씨 · 미세먼지 · 시간별', wide: false, rank: 1.5, h: 230 },
   dday: { icon: 'dday', title: 'D-Day', desc: '시험 · 방학식 · 수능처럼 기다리는 날까지 남은 날', wide: false, rank: 1.6, h: 220 }

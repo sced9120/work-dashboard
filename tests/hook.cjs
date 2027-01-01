@@ -6,6 +6,8 @@ const os = require('os')
 const fs = require('fs')
 
 // WD_IT_DATA 를 주면 그 폴더로 켠다(껐다 켜기 시험). 지우는 것은 준 쪽이 한다
+// 구독 프로그램을 찾을 때 윈도우에 저장된 PATH 까지 뒤져 진짜 agy · codex · claude 를 부르지 않게
+process.env.ORBIT_NO_SAVED_PATH = '1'
 const USER_DATA = process.env.WD_IT_DATA || fs.mkdtempSync(path.join(os.tmpdir(), 'wd-it-'))
 const handlers = new Map()
 /** 화면으로 보낸 소식 (webContents.send) — 받는 중 글 · 진행 표시 시험에 쓴다 */

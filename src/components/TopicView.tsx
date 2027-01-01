@@ -13,6 +13,7 @@ import {
   type TopicPins,
   type TopicRenames
 } from '../lib/topics'
+import { againText, monthsText } from '../../shared/repeat'
 import { flowKey, hideKey, parseIds, wfKey, type Orphan } from '../lib/topicStore'
 import { SAVE_LABEL, useWorkflowSave } from '../lib/useWorkflowSave'
 import { parseWorkflow, stepsOf } from '../lib/workflow'
@@ -63,7 +64,8 @@ function draftFlow(topic: string, list: Task[]): string {
     lines.push(`- ${t.title}`)
 
     // 절차가 적혀 있으면 한 단계씩 들여 붙인다
-    for (const s of stepsOf(t.workflow).slice(0, 6)) lines.push(`    · ${s}`)
+    for (const s of (t.repeat ? t.repeat.steps : stepsOf(t.workflow)).slice(0, 6)) lines.push(`    · ${s}`)
+    if (t.repeat) lines.push(`    ↺ ${againText(t.repeat)} (${monthsText(t.repeat.months)})`)
 
     if (t.key_points?.trim()) {
       lines.push(`    ${t.key_points.trim().split(/\r?\n/)[0]}`)

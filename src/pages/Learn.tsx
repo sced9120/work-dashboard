@@ -23,7 +23,8 @@ import {
   startJob,
   useLearnJob
 } from '../lib/learnJob'
-import { takeUpload } from '../lib/learnNav'
+import { takeUpload, takeYearImport } from '../lib/learnNav'
+import { getYearJob } from '../lib/yearJob'
 import { saveDrafts } from '../lib/saveDrafts'
 import { loadTopicData } from '../lib/topicStore'
 import { todayStr } from '../lib/util'
@@ -33,6 +34,7 @@ import PrivacyBox from '../components/PrivacyBox'
 import { shortDate } from '../components/StepChecklist'
 import YearPicker from '../components/YearPicker'
 import StoredDocsLearn from '../components/StoredDocsLearn'
+import YearImport from '../components/YearImport'
 import { requestRoadmapTasks } from '../lib/roadmapNav'
 import { requestSettingsSection } from '../lib/settingsNav'
 
@@ -105,7 +107,7 @@ export default function Learn({ jobTitle, onGo }: Props): JSX.Element {
   const [yearPicked, setYearPicked] = useState(false)
   const [model, setModel] = useState<ModelChoice | null>(null)
   /** 파일을 새로 올릴지, 이미 보관한 공문을 학습할지 */
-  const [source, setSource] = useState<'파일' | '보관함'>('파일')
+  const [source, setSource] = useState<'파일' | '한 해' | '보관함'>(() => (getYearJob().phase === '고르기' ? '파일' : '한 해'))
   /** 설정에 적어 둔 업무분장. 있으면 뽑아낸 것을 내 일과 남의 일로 갈라 준다. */
   const [roster, setRoster] = useState('')
   const [school, setSchool] = useState('')
@@ -149,6 +151,10 @@ export default function Learn({ jobTitle, onGo }: Props): JSX.Element {
   // 오늘 · 내 업무의 [공문 · 기안문 올리기] 로 왔으면 파일 고르기를 바로 띄운다
   useEffect(() => {
     const on = (): void => {
+      if (takeYearImport()) {
+        setSource('한 해')
+        setOpenAt(null)
+      }
       if (!takeUpload()) return
       setSource('파일')
       setOpenAt(null)
@@ -439,6 +445,12 @@ export default function Learn({ jobTitle, onGo }: Props): JSX.Element {
           </span>{' '}
           파일 올리기
         </button>
+        <button className={`viewswitch-btn ${source === '한 해' ? 'active' : ''}`} onClick={() => setSource('한 해')} title="전임자의 공문 폴더나 공문 목록 엑셀로 한 해 업무 흐름을 만듭니다">
+          <span className="viewswitch-icon">
+            <Icon name="bars" size={16} />
+          </span>{' '}
+          전임자 공문으로 1년 흐름
+        </button>
         <button className={`viewswitch-btn ${source === '보관함' ? 'active' : ''}`} onClick={() => setSource('보관함')} title="이미 보관해 둔 공문을 파일 고르기 없이 학습시킵니다">
           <span className="viewswitch-icon">
             <Icon name="box" size={16} />
@@ -447,7 +459,9 @@ export default function Learn({ jobTitle, onGo }: Props): JSX.Element {
         </button>
       </div>
 
-      {source === '파일' ? (
+      {source === '한 해' ? (
+        <YearImport onGo={onGo} />
+      ) : source === '파일' ? (
         <>
           <div className="card">
             <div className="card-title">
@@ -641,7 +655,7 @@ export default function Learn({ jobTitle, onGo }: Props): JSX.Element {
         </div>
       )}
 
-      {drafts.length > 0 && (
+      {source !== '한 해' && drafts.length > 0 && (
         <div className="card">
           <div className="card-title">
             <span>찾은 업무 확인하고 등록하기</span>

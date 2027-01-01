@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { LocalSettings } from '../../shared/types'
 import type { SubProvider, SubStatus } from '../../shared/subscription'
 import { SUB_FILE_NOTE, SUB_INFO, SUB_PROVIDERS, subOn } from '../../shared/subscription'
+import { needsGuide } from '../../shared/subguide'
 import { useToast } from '../lib/toast'
+import SubGuide from './SubGuide'
 
 /**
  * 설정 → AI 연결의 [구독 로그인] 카드 (3.9.0~).
@@ -21,18 +23,35 @@ export default function SubLoginCard({ local, onChange }: Props): JSX.Element {
   const toast = useToast()
   const [status, setStatus] = useState<Partial<Record<SubProvider, SubStatus | 'loading'>>>({})
 
-  const check = useCallback(async (p: SubProvider): Promise<void> => {
+  /** 연결 안내 팝업을 연 서비스 */
+  const [guide, setGuide] = useState<SubProvider | null>(null)
+
+  const check = useCallback(async (p: SubProvider): Promise<SubStatus | null> => {
     setStatus((s) => ({ ...s, [p]: 'loading' }))
     const st = await window.api.sub.status(p)
     setStatus((s) => ({ ...s, [p]: st ?? undefined }))
+    return st
   }, [])
+
+  // 팝업이 저장한 값을 지금 화면의 값 위에 얹는다 (아직 저장하지 않은 다른 칸을 지우지 않게)
+  const now = useRef(local)
+  now.current = local
+  const latest = useRef(onChange)
+  latest.current = onChange
 
   // 처음 열 때 세 가지 모두 한 번 본다 (프로그램이 없으면 곧바로 끝난다)
   useEffect(() => {
     SUB_PROVIDERS.forEach((p) => void check(p))
   }, [check])
 
-  const toggle = (p: SubProvider, on: boolean): void => onChange({ ...local, sub_login: { ...(local.sub_login ?? {}), [p]: on } })
+  const toggle = async (p: SubProvider, on: boolean): Promise<void> => {
+    onChange({ ...local, sub_login: { ...(local.sub_login ?? {}), [p]: on } })
+    if (!on) return
+    // 켰는데 프로그램이 없거나 로그인 전이면 안내를 저절로 연다
+    const seen = status[p]
+    const st = seen && seen !== 'loading' ? seen : await check(p)
+    if (needsGuide(st)) setGuide(p)
+  }
 
   const login = async (p: SubProvider): Promise<void> => {
     const r = await window.api.sub.login(p)
@@ -60,7 +79,7 @@ export default function SubLoginCard({ local, onChange }: Props): JSX.Element {
           <div key={p} className="sub-row" style={{ border: '1px solid var(--line, #d8dde6)', borderRadius: 10, padding: '10px 12px', marginBottom: 8 }}>
             <div className="row" style={{ alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0, fontWeight: 600 }}>
-                <input type="checkbox" checked={on} onChange={(e) => toggle(p, e.target.checked)} />
+                <input type="checkbox" checked={on} onChange={(e) => void toggle(p, e.target.checked)} />
                 {NAME[p]} — {info.plan}으로 쓰기
               </label>
               {loading && <span className="badge">확인 중…</span>}
@@ -71,16 +90,11 @@ export default function SubLoginCard({ local, onChange }: Props): JSX.Element {
             </div>
             <div className="hint" style={{ marginTop: 6 }}>
               {s ? s.detail : loading ? '' : `${info.cli} 상태를 보지 못했습니다.`}
-              {s && !s.installed && (
-                <>
-                  {' '}설치: <code>{info.install}</code>{' '}
-                  <button className="link" onClick={() => void window.api.shell.open(info.installUrl)}>
-                    안내 페이지 ↗
-                  </button>
-                </>
-              )}
             </div>
             <div className="row" style={{ marginTop: 6, gap: 6 }}>
+              <button className={`btn btn-sm ${needsGuide(s) ? 'btn-primary' : ''}`} onClick={() => setGuide(p)}>
+                연결 방법 보기
+              </button>
               {s?.installed && (
                 <button className="btn btn-sm" onClick={() => void login(p)}>
                   {s.loggedIn ? '다른 계정으로 로그인' : '로그인'}
@@ -93,6 +107,17 @@ export default function SubLoginCard({ local, onChange }: Props): JSX.Element {
           </div>
         )
       })}
+
+      {guide && (
+        <SubGuide
+          provider={guide}
+          onSaved={(patch) => latest.current({ ...now.current, ...patch })}
+          onClose={() => {
+            void check(guide)
+            setGuide(null)
+          }}
+        />
+      )}
 
       <div className="sub-pass">
         <label>

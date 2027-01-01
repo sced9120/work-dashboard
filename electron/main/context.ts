@@ -226,7 +226,7 @@ export function attendanceContext(q: string, today: string): ContextSource | nul
   const named = roster.students.filter((s) => s.name.length >= 2 && q.includes(s.name)).map((s) => `${s.name} = ${s.no}번`)
   const text = [
     `우리 반 ${roster.cls || ''} 출결 기록 (${roster.students.length}명, 학생은 번호로 적습니다 — 이름은 이 PC 에만 있으니 번호로 답하세요)`,
-    named.length ? `질문에 나온 학생: ${named.join(', ')}` : '',
+    named.length ? `질문에 적힌 학생: ${named.join(', ')}` : '',
     `오늘(${md(today)}): ${todays.length ? '\n' + todays.map(line).join('\n') : '기록 없음 — 모두 출석이거나 아직 넣지 않음'}`,
     recent.length ? `최근 30일:\n${recent.slice(0, 60).map(line).join('\n')}` : '최근 30일: 기록 없음',
     `챙길 것: 서류 아직 ${proof}건 · 나이스 아직 ${neis}건`,

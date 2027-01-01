@@ -14,30 +14,30 @@ export type SubProvider = 'openai' | 'claude' | 'gemini'
 
 export const SUB_PROVIDERS: readonly SubProvider[] = ['gemini', 'openai', 'claude']
 
-/** 서비스별 안내 — 어떤 구독이고 어떤 프로그램이 필요한지 */
+/** 서비스별 안내 — 어떤 구독이고 어떤 프로그램이 필요한지. install 은 윈도우 PowerShell 에 붙여 넣는 공식 설치 명령(Node.js 없이 된다) */
 export const SUB_INFO: Record<SubProvider, { plan: string; cli: string; bin: string; install: string; installUrl: string; login: string }> = {
   openai: {
     plan: 'ChatGPT Plus · Pro · Business 구독',
     cli: 'Codex',
     bin: 'codex',
-    install: 'npm install -g @openai/codex',
-    installUrl: 'https://developers.openai.com/codex/cli',
+    install: 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"',
+    installUrl: 'https://learn.chatgpt.com/docs/codex/cli',
     login: 'codex login'
   },
   claude: {
     plan: 'Claude Pro · Max 구독',
     cli: 'Claude Code',
     bin: 'claude',
-    install: 'npm install -g @anthropic-ai/claude-code',
-    installUrl: 'https://docs.claude.com/en/docs/claude-code/setup',
+    install: 'irm https://claude.ai/install.ps1 | iex',
+    installUrl: 'https://code.claude.com/docs/en/setup',
     login: 'claude auth login'
   },
   gemini: {
     plan: 'Google AI Pro · Ultra 구독',
     cli: 'Antigravity (agy)',
     bin: 'agy',
-    install: 'antigravity.google 에서 내려받아 설치',
-    installUrl: 'https://antigravity.google',
+    install: 'irm https://antigravity.google/cli/install.ps1 | iex',
+    installUrl: 'https://antigravity.google/docs/cli',
     login: 'agy login'
   }
 }
@@ -194,4 +194,13 @@ export interface SubStatus {
 /** 모델 고르개 · 안내가 쓰는 한 줄 */
 export function subBadge(l: SubSettings | null | undefined, p: string): string {
   return subOn(l, p) ? '구독 로그인' : ''
+}
+
+/** `reg query … /v Path` 의 글에서 폴더들 — %이름% 은 env 로 푼다 */
+export function savedPathDirs(text: string, env: Record<string, string | undefined>): string[] {
+  const names = new Map(Object.entries(env).map(([k, v]) => [k.toUpperCase(), v]))
+  return (/REG_(?:EXPAND_)?SZ[ \t]+(.+)/.exec(text)?.[1] ?? '')
+    .split(';')
+    .map((d) => d.trim().replace(/^"|"$/g, '').replace(/%([^%]+)%/g, (all, k: string) => names.get(k.toUpperCase()) ?? all))
+    .filter(Boolean)
 }

@@ -202,7 +202,11 @@ function TabView({ tab, hasKey, models, onGo }: { tab: OcrTab; hasKey: boolean |
               rows={3}
               placeholder="예: 학번 순으로 정렬해 주세요 / 영어 본문만 / 마지막 쪽 표는 빼 주세요"
               disabled={busy}
+              aria-describedby="ocr-note-hint"
             />
+            <div className="hint" id="ocr-note-hint">
+              여기 적은 글도 스캔 파일과 함께 그대로 AI 로 갑니다. 사진 속 이름은 가릴 수 없어, 이 칸의 이름도 가명으로 바꾸지 않습니다.
+            </div>
           </div>
           <div className="field">
             <label>모델</label>

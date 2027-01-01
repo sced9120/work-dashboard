@@ -285,7 +285,7 @@ export const TOURS: Record<PageId, Tour> = {
     page: '한해흐름',
     intro: '3월부터 이듬해 2월까지 업무를 한눈에',
     steps: [
-      { sel: H1, title: '한 해 흐름', body: '학년 초부터 학년 말까지 달마다 어떤 업무가 있는지 그림으로 봅니다. 업무를 등록하면 저절로 채워집니다.' },
+      { sel: H1, title: '한 해 흐름', body: '학년 초부터 학년 말까지 달마다 어떤 업무가 있는지 그림으로 봅니다. 업무를 등록하면 저절로 채워지고, [전임자 공문 넣기] 로 지난해 공문을 넣으면 1년 흐름을 미리 볼 수 있습니다.' },
       { sel: '.main .info-summary', title: '한 해 요약', body: '완료한 비율, 학기별 업무 수, 가장 바쁜 달이 나옵니다.', optional: true },
       { sel: '.main .info-month.now', title: '이번 달', body: '달마다 주별로 업무 묶음이 놓입니다. 묶음을 누르면 [참고 자료] 에서 그 묶음의 공문과 흐름도가 열립니다.', optional: true }
     ]

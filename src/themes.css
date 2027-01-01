@@ -11100,3 +11100,240 @@ button.link { padding-block: 3px; margin-block: -3px; }
 .chat-composer-wrap .pv {
   margin: 0 0 8px;
 }
+
+/* ---------- 전임자 공문으로 한 해 흐름 (3.9.15) ---------- */
+.yi-picks {
+  margin: 4px 0 8px;
+}
+.yi-progress .progress {
+  margin: 6px 0 4px;
+}
+.yi-now {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.yi-facts {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+.yi-failed {
+  margin-top: 10px;
+}
+.yi-failed summary {
+  cursor: pointer;
+}
+.yi-failed ul {
+  max-height: 180px;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+.year-import > .card {
+  margin-bottom: 12px;
+}
+.yi-repeat {
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.yi-repeat.off > :not(.yi-head) {
+  opacity: 0.5;
+}
+.yi-head {
+  flex-wrap: nowrap;
+  gap: 10px;
+}
+.yi-head .btn {
+  flex: none;
+}
+.yi-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.yi-grid {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) auto;
+  gap: 14px;
+  margin-top: 10px;
+}
+.yi-grid label > span,
+.yi-grid > div > span {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.yi-when {
+  gap: 6px;
+}
+.yi-day {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+}
+.yi-day input {
+  width: 74px;
+}
+.yi-months {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 10px;
+}
+.yi-chip {
+  min-width: 44px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.yi-chip.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 700;
+}
+.yi-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.yi-dues {
+  margin: 8px 0;
+}
+.yi-repeat summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+.yi-steps {
+  display: block;
+  margin-top: 8px;
+}
+.yi-sources {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.yi-tools {
+  margin-bottom: 6px;
+}
+.yi-block h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 14px 0 4px;
+  font-size: 14.5px;
+}
+.yi-block h3 .badge {
+  font-weight: 400;
+}
+.yi-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.yi-one {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+.yi-one.off > :not(:first-child) {
+  opacity: 0.5;
+}
+.yi-one input[type='text'],
+.yi-title {
+  flex: 1;
+  min-width: 0;
+}
+.yi-title {
+  overflow-wrap: anywhere;
+}
+.yi-one input[type='text']:not(:hover):not(:focus) {
+  border-color: transparent;
+  background: transparent;
+}
+.yi-date {
+  flex: none;
+  width: 38px;
+  text-align: right;
+}
+.yi-month {
+  flex: none;
+  width: auto;
+}
+.yi-pick {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+@media (max-width: 760px) {
+  .yi-grid {
+    grid-template-columns: 1fr;
+  }
+  .yi-one {
+    flex-wrap: wrap;
+  }
+  .yi-one input[type='text'] {
+    flex: 1 1 60%;
+  }
+}
+.info-loop {
+  border-style: dashed;
+}
+.info-loop-when {
+  color: var(--muted);
+  font-size: 12px;
+}
+.repeat-steps {
+  margin: 0 0 8px;
+  padding-left: 22px;
+}
+.repeat-steps .again {
+  list-style: none;
+  color: var(--muted);
+}
+
+/* ---------- 구독 연결 안내 (3.9.15) ---------- */
+:root .cw.sg { width: min(720px, 100%); height: min(640px, 100%); }
+.sg-body { line-height: 1.65; }
+/* 단계가 바뀌면 낭독기가 제목부터 읽게 초점만 준다 — 누르는 것이 아니라 테두리는 그리지 않는다 */
+:root .sg-body h3:focus, :root .sg-body h3:focus-visible { outline: none; box-shadow: none; }
+.sg-body .note { margin-bottom: 14px; }
+.sg-p { margin: 0 0 14px; }
+.sg-list { margin: 0 0 14px; padding-left: 22px; }
+.sg-list li + li { margin-top: 8px; }
+.sg-cmd { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0 4px; }
+.sg-cmd code { flex: 1 1 260px; min-width: 0; padding: 9px 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface-2); overflow-wrap: anywhere; user-select: text; }
+.sg-state { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 14px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+.sg-ok { font-weight: 700; }
+.sg-checks { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+:root .sg-checks label { display: flex; align-items: flex-start; gap: 10px; margin: 0; cursor: pointer; }
+.sg-checks input { margin-top: 5px; }
+.sg-checks small { display: block; color: var(--muted); font-size: 13px; }
+.sg-two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.sg-two .sg-list { margin-top: 6px; }
+.sg-help { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--border); }
+.sg-help details { margin-top: 6px; }
+.sg-help summary { cursor: pointer; padding: 4px 0; }
+.sg-help .sg-list { margin: 4px 0 8px; font-size: 14px; }
+@media (max-width: 760px) {
+  .sg .cw-steps li:not(.on) span { display: none; }
+  .sg-two { grid-template-columns: 1fr; gap: 4px; }
+}
+@media (max-height: 560px) {
+  :root .cw-back:has(.sg) { padding: 6px; }
+  .sg .cw-head, .sg .cw-foot { padding-block: 7px; }
+}

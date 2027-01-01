@@ -1,5 +1,6 @@
 import type { Task, WfEdge, WfNode, Workflow } from './types'
 import { BLANK_WORKFLOW } from './types'
+import { againText, repeatName } from './repeat'
 import { monthOf, monthOrder as schoolOrder, weekOf } from './schedule'
 
 /** 그림 워크플로우를 화면 없이 다루는 것들 — 상자 높이 · 자동 배치 · 두 그림 잇기 */
@@ -94,17 +95,20 @@ export function draftWorkflow(tasks: Task[]): Workflow {
   let y = below(prev)
 
   for (const t of sorted.slice(0, MAX_TASKS)) {
-    const head = put(`${t.task_date_display || '수시'}\n${t.title}`, 'step', 60, y, mainW, prev)
+    // 되풀이 업무는 달마다의 줄이 아니라 한 번 할 때의 차례로 (3.9.15~)
+    const again = t.repeat
+    const head = put(again ? repeatName(again) : `${t.task_date_display || '수시'}\n${t.title}`, 'step', 60, y, mainW, prev)
     prev = head
     y = below(head)
 
-    const steps = capSteps(stepsOf(t.workflow), one ? MAX_STEPS_ONE : MAX_STEPS)
+    const steps = again ? again.steps : capSteps(stepsOf(t.workflow), one ? MAX_STEPS_ONE : MAX_STEPS)
     let last = head
     let sy = one ? y : head.y
     for (const s of steps) {
       last = put(s, 'step', one ? 60 : STEP_X, sy, STEP_W, last)
       sy = below(last)
     }
+    if (again && last !== head) edges.push({ id: uid('e'), from: last.id, to: head.id, label: againText(again) })
     if (one) prev = last
     if (steps.length) y = Math.max(y, sy)
   }

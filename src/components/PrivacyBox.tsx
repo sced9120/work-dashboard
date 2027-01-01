@@ -13,13 +13,17 @@ interface Props {
   disabled?: boolean
   /** 켜짐 옆에 붙일 설명 */
   note?: string
+  /** 이 화면에서만 더 가릴 이름 */
+  names?: () => string[]
+  /** 여기서 미리 보이지 못하는 것 */
+  unseen?: string
 }
 
 /**
  * 개인정보 가리기 (3.9.15~) — AI 로 보내기 전에 무엇이 어떤 가명으로 나가는지 보고,
  * [더 가릴 말] · [가리지 않을 말] 을 더한다. 말 목록은 모든 화면이 함께 쓰고 이 PC 에만 있다.
  */
-export default function PrivacyBox({ texts, chatId, on = true, onToggle, disabled, note }: Props): JSX.Element {
+export default function PrivacyBox({ texts, chatId, on = true, onToggle, disabled, note, names, unseen }: Props): JSX.Element {
   const toast = useToast()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -33,7 +37,7 @@ export default function PrivacyBox({ texts, chatId, on = true, onToggle, disable
     const n = ++at.current
     setBusy(true)
     try {
-      const [p, w] = await Promise.all([window.api.privacy.peek(await texts(), chatId), window.api.privacy.words()])
+      const [p, w] = await Promise.all([window.api.privacy.peek(await texts(), chatId, names?.()), window.api.privacy.words()])
       if (n !== at.current) return
       setSeen(p)
       setWords(w)
@@ -177,6 +181,7 @@ export default function PrivacyBox({ texts, chatId, on = true, onToggle, disable
               <pre className="pv-text">{seen.text}</pre>
             </details>
           )}
+          {unseen && <div className="muted small">{unseen}</div>}
           <div className="muted small">찾지 못하는 이름도 있으니 보내기 전에 한 번 봐 주세요. 사진 · 스캔 PDF 속 글자는 가리지 못합니다. 가명 대응표는 이 PC 의 메모리에만 있습니다.</div>
         </div>
       )}

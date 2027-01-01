@@ -13,12 +13,14 @@
  * 달라지므로, 열 때 단계에 옮겨 담고 바뀌기 전 단계를 before 에 남긴다.
  */
 import type { Database } from 'sql.js'
-import type { Task, TaskInput } from '../../shared/types'
+import { schoolYearOf, type Task, type TaskInput } from '../../shared/types'
 import type { DatedStep, StepCount, StepInput, StepPatch, TaskFile, TaskStep, WorkMeta } from '../../shared/work'
 import { carrySteps, cleanLine, isYmd, matchSteps, renderSteps, shiftTitleYear, splitSteps } from '../../shared/work'
 import type { TopicPins, TopicRenames } from '../../shared/topics'
 import { assignBundles, freezeBundles, parsePins, parseRenames } from '../../shared/topics'
 import { combineWorkflows, parseWorkflow } from '../../shared/workflow'
+import { readRepeat, repeatMonthOf, repeatSteps, repeatWhen, type Repeat } from '../../shared/repeat'
+import type { SeenBefore } from '../../shared/yearplan'
 
 export const WORK_VERSION_KEY = 'work_schema'
 const WORK_VERSION = '1'
@@ -454,6 +456,54 @@ export function undoMerge(d: Database, taskId: number, keep: boolean): TaskStep[
   })
 }
 
+/* ---------- 되풀이 업무 · 전임자 공문에서 넣은 것 (3.9.15~) ---------- */
+
+/** 되풀이 업무의 시기 · 달 · 차례. 예전 판은 모르는 이름이라 지나치고, 달마다의 단계만 보인다 */
+const REPEAT = 'rep:'
+/** 어느 공문을 이미 넣었는지 — 공문 열쇠 → 업무 id */
+const IMPORT_KEY = 'year_import'
+
+/** 업무마다의 되풀이와, 체크한 달 */
+export function repeats(d: Database): Map<number, Repeat & { doneMonths: number[] }> {
+  const out = new Map<number, Repeat & { doneMonths: number[] }>()
+  for (const r of namesWith(d, REPEAT)) {
+    const v = readRepeat(r.value)
+    if (v) out.set(Number(r.name), { ...v, doneMonths: [] })
+  }
+  if (out.size) {
+    for (const s of all(d, "SELECT task_id, origin FROM task_steps WHERE done=1 AND origin LIKE '반복 %'")) {
+      const m = repeatMonthOf(text(s.origin))
+      if (m) out.get(Number(s.task_id))?.doneMonths.push(m)
+    }
+  }
+  return out
+}
+
+/** 한 번 할 때의 차례만 고친다 — 달마다의 단계 · 날짜 · 체크는 그대로 */
+export function setRepeatSteps(d: Database, taskId: number, steps: string[]): void {
+  const now = readRepeat(get(d, REPEAT + taskId))
+  if (now) put(d, REPEAT + taskId, JSON.stringify(readRepeat({ ...now, steps })))
+}
+
+function imported(d: Database): Record<string, number> {
+  try {
+    const v = JSON.parse(get(d, IMPORT_KEY) || '{}') as unknown
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, number>) : {}
+  } catch {
+    return {}
+  }
+}
+
+/** 이미 넣은 공문 — 그 업무를 지웠으면 다시 넣을 수 있다 */
+export function seenBefore(d: Database): SeenBefore {
+  const ids = new Set(all(d, 'SELECT id FROM tasks').map((r) => Number(r.id)))
+  return {
+    keys: Object.entries(imported(d)).filter(([, id]) => ids.has(id)).map(([k]) => k),
+    repeats: [...repeats(d)].filter(([id]) => ids.has(id)).map(([, r]) => ({ key: r.key, title: r.title })),
+    files: [...new Set(all(d, "SELECT filename FROM tasks WHERE filename<>''").map((r) => text(r.filename)))]
+  }
+}
+
 /* ---------- 업무 ---------- */
 
 const TASK_COLS = ['title', 'task_date_display', 'task_date_raw', 'task_type', 'workflow', 'draft_full', 'key_points', 'filename', 'is_completed', 'document_id', 'school_year'] as const
@@ -461,8 +511,11 @@ const TASK_COLS = ['title', 'task_date_display', 'task_date_raw', 'task_type', '
 /** 업무를 넣는다. 단계를 함께 주면 그 단계로, 아니면 절차 글을 나눠 단계를 만든다. 묶음은 모두 넣은 뒤 한꺼번에 정한다. */
 export function addTasks(d: Database, list: TaskInput[]): number[] {
   return atomic(d, () => {
+    const from: Record<string, number> = {}
     const made = list.map((t) => {
-      const steps = (t.steps ?? []).filter((s) => cleanLine(s?.title))
+      const repeat = readRepeat(t.repeat)
+      const given = repeat ? repeatSteps(repeat, t.school_year || schoolYearOf(stamp().slice(0, 10)), stamp().slice(0, 10)) : (t.steps ?? [])
+      const steps = given.filter((s) => cleanLine(s?.title))
       const flow = steps.length ? renderSteps(steps) : (t.workflow ?? '')
       const row: Row = { ...t, workflow: flow, is_completed: t.is_completed ?? 0, document_id: t.document_id ?? 0, school_year: t.school_year ?? 0 }
       run(d, `INSERT INTO tasks (${TASK_COLS.join(', ')}) VALUES (${TASK_COLS.map(() => '?').join(',')})`, TASK_COLS.map((c) => row[c] ?? ''))
@@ -471,8 +524,11 @@ export function addTasks(d: Database, list: TaskInput[]): number[] {
         run(d, 'INSERT OR REPLACE INTO task_meta (task_id, synced, orig) VALUES (?,?,?)', [id, flow, t.workflow ?? ''])
         steps.forEach((s, i) => insertStep(d, id, i, s))
       } else syncTask(d, id, flow)
+      if (repeat) put(d, REPEAT + id, JSON.stringify(repeat))
+      for (const k of t.import_keys ?? []) from[k] = id
       return id
     })
+    if (Object.keys(from).length) put(d, IMPORT_KEY, JSON.stringify({ ...imported(d), ...from }))
     const pins = parsePins(get(d, PIN_KEY))
     list.forEach((t, i) => {
       const b = cleanLine(t.bundle)
@@ -508,10 +564,11 @@ export function copyTask(d: Database, id: number, year: number): number {
     const { pins } = ensurePins(d, taskRows(d))
     const inTitle = Number(/(20\d{2})\s*학년도/.exec(text(t.title))?.[1] ?? 0)
     const by = year - (inTitle || t.school_year || year)
+    const repeat = readRepeat(get(d, REPEAT + id))
     return addTasks(d, [
       {
         title: shiftTitleYear(text(t.title), by),
-        task_date_display: text(t.task_date_display),
+        task_date_display: repeat ? repeatWhen(repeat) : text(t.task_date_display),
         task_date_raw: '',
         task_type: '지난 업무에서',
         workflow: '',
@@ -522,7 +579,8 @@ export function copyTask(d: Database, id: number, year: number): number {
         document_id: 0,
         school_year: year,
         bundle: pins[String(id)],
-        steps: carrySteps(openSteps(d, id).steps)
+        // 되풀이 업무는 새 학년도의 날짜로 달마다 다시 만든다
+        ...(repeat ? { repeat } : { steps: carrySteps(openSteps(d, id).steps) })
       }
     ])[0]
   })
@@ -557,7 +615,7 @@ export function purge(d: Database): number {
   }
   for (const t of ['task_steps', 'task_meta', 'task_files']) del(`DELETE FROM ${t} WHERE task_id NOT IN (SELECT id FROM tasks)`)
   del("UPDATE task_files SET ref_id=0 WHERE kind='doc' AND ref_id<>0 AND ref_id NOT IN (SELECT id FROM documents)")
-  del("DELETE FROM settings WHERE substr(key,1,4)='wft:' AND CAST(substr(key,5) AS INTEGER) NOT IN (SELECT id FROM tasks)")
+  del("DELETE FROM settings WHERE substr(key,1,4) IN ('wft:','rep:') AND CAST(substr(key,5) AS INTEGER) NOT IN (SELECT id FROM tasks)")
   return n
 }
 

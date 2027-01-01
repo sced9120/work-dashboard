@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import type { PageId } from '../App'
 import { requestStop, setProgress, useLearnJob } from '../lib/learnJob'
+import { stopYear, useYearJob } from '../lib/yearJob'
 
 interface Props {
   page: PageId
@@ -16,10 +17,34 @@ interface Props {
  */
 export default function LearnBanner({ page, onGo }: Props): JSX.Element | null {
   const job = useLearnJob()
+  const year = useYearJob()
 
   // 메인에서 올려 주는 잔 진행 메시지를 받아 둔다
   useEffect(() => window.api.ai.onProgress((msg) => setProgress({ message: msg })), [])
 
+  // 전임자 공문을 읽는 중 (3.9.15~) — 그 화면에는 진행 표시가 따로 있다
+  if (!job.running && year.phase === '읽는 중' && page !== '학습') {
+    return (
+      <div className="learn-bar">
+        <span className="learn-spin" />
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div className="learn-bar-title">
+            전임자 공문 읽기 <b>{year.done}</b>
+            <span className="muted"> / {year.total}</span>
+          </div>
+          <div className="learn-track">
+            <span className="learn-fill" style={{ width: `${year.total ? Math.round((year.done / year.total) * 100) : 0}%` }} />
+          </div>
+        </div>
+        <button className="btn btn-sm" onClick={() => onGo('학습')}>
+          보러 가기
+        </button>
+        <button className="btn btn-sm btn-danger" onClick={stopYear} disabled={year.stopping}>
+          멈추기
+        </button>
+      </div>
+    )
+  }
   if (!job.running) return null
 
   const pct = job.total ? Math.round((job.done / job.total) * 100) : 0

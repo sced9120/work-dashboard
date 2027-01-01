@@ -76,6 +76,8 @@ function roundedPath(pts: { x: number; y: number }[], radius = 10): string {
 
 /** 상자에서 나오고 들어갈 때 곧게 뻗는 길이 */
 const STUB = 22
+/** 되돌아가는 길을 상자에서 떼어 놓는 거리 */
+const BACK = 72
 
 /**
  * 두 상자를 잇는 길을 낸다.
@@ -98,7 +100,16 @@ export function routeEdge(a: WfNode, b: WfNode, all: WfNode[]): { d: string; mid
     const blocked = others.filter((n) =>
       hits({ x: Math.min(x1, x2), y: sy }, { x: Math.max(x1, x2), y: ey }, box(n))
     )
-    if (!blocked.length) {
+    if (blocked.length && sign < 0) {
+      // 위로 되돌아가는 길(되풀이 · 반려)은 옆구리로 나가 옆구리로 들어온다 — 내려가는 화살표와 겹치지 않고 글자 자리도 생긴다
+      const all = [a, b, ...blocked]
+      const left = Math.min(...all.map((n) => n.x)) - BACK
+      const side = left >= 10
+      const x = side ? left : Math.max(...all.map((n) => n.x + n.w)) + BACK
+      const ay = a.y + nodeHeight(a) / 2
+      const by = b.y + nodeHeight(b) / 2
+      pts.push({ x: side ? a.x : a.x + a.w, y: ay }, { x, y: ay }, { x, y: by }, { x: side ? b.x : b.x + b.w, y: by })
+    } else if (!blocked.length) {
       pts.push(...(x1 === x2 ? [{ x: x1, y: y1 }, { x: x2, y: y2 }] : straight))
     } else {
       // 걸리는 상자들을 통째로 비켜 갈 x 를 고른다

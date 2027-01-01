@@ -9,6 +9,18 @@ export function requestUpload(): void {
   window.dispatchEvent(new Event('wd:upload'))
 }
 
+/** 전임자 공문으로 한 해 흐름 만들기를 열어 달라는 부탁 (3.9.15~) */
+let yearPending = false
+export function requestYearImport(): void {
+  yearPending = true
+  window.dispatchEvent(new Event('wd:upload'))
+}
+export function takeYearImport(): boolean {
+  const p = yearPending
+  yearPending = false
+  return p
+}
+
 export function takeUpload(): boolean {
   const p = pending
   pending = false

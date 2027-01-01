@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { PageId } from '../App'
-import { requestUpload } from '../lib/learnNav'
+import { requestUpload, requestYearImport } from '../lib/learnNav'
 
 /** 업무가 하나도 없을 때 — 업무 · 한 해 흐름 · 참고 자료가 함께 쓴다 */
 export default function WorkEmpty({ onGo, children }: { onGo: (p: PageId) => void; children?: ReactNode }): JSX.Element {
@@ -16,6 +16,15 @@ export default function WorkEmpty({ onGo, children }: { onGo: (p: PageId) => voi
           }}
         >
           공문 · 기안문 올리기
+        </button>
+        <button
+          className="btn btn-sm"
+          onClick={() => {
+            requestYearImport()
+            onGo('학습')
+          }}
+        >
+          전임자 공문으로 1년 흐름 만들기
         </button>
         {children}
       </div>

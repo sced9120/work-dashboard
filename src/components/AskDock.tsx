@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { PageId } from '../App'
 import { queueChat, queueSearch } from '../lib/chatBridge'
-import { docsOf, initChats, liveText, newChat, openChat, planSummary, runPlan, sendChat, setHide, stopChat, updateMsg, useChats } from '../lib/chatStore'
+import { UNSEEN_SOURCES, docsOf, initChats, liveText, newChat, openChat, planSummary, runPlan, sendChat, sentTexts, setHide, stopChat, updateMsg, useChats } from '../lib/chatStore'
 import { PHOTO_NOTE } from '../../shared/privacy'
 import PrivacyBox from './PrivacyBox'
 import { useToast } from '../lib/toast'
@@ -248,7 +248,7 @@ export default function AskDock({ page, onGo, jobTitle }: Props): JSX.Element | 
           {!live && (
             <div className="ask-side-foot">
               {rec?.messages.some((m) => m.attachments?.some((f) => f.kind !== 'text')) && <div className="note note-warn small">{PHOTO_NOTE}</div>}
-              <PrivacyBox chatId={chatId} note="가명으로 바꿔 보냅니다." texts={() => [...(rec?.messages ?? []).filter((m) => m.role === 'user').map((m) => m.content).slice(-20), q]} on={!chats.bare[chatId]} onToggle={(on) => setHide(chatId, on)} />
+              <PrivacyBox chatId={chatId} note="가명으로 바꿔 보냅니다." texts={() => sentTexts(rec, chats.memory, q)} unseen={rec?.mode === 'free' ? undefined : UNSEEN_SOURCES} on={!chats.bare[chatId]} onToggle={(on) => setHide(chatId, on)} />
             </div>
           )}
           {live && (

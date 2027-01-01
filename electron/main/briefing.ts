@@ -14,6 +14,7 @@
 import type { Task, Workflow } from '../../shared/types'
 import { schoolYearLabel } from '../../shared/types'
 import * as db from './db'
+import { cycleText } from '../../shared/repeat'
 import { monthOrder, monthOf, weekOf } from '../../shared/schedule'
 import type { TaskStep } from '../../shared/work'
 
@@ -153,9 +154,10 @@ export function buildBriefing(input: BriefingInput): string {
   out.push(heading(2, '한 해가 이렇게 돌아갑니다'))
   const months = new Map<number, Task[]>()
   for (const t of tasks) {
-    const m = monthOf(t.task_date_display)
-    if (!months.has(m)) months.set(m, [])
-    months.get(m)!.push(t)
+    for (const m of t.repeat?.months ?? [monthOf(t.task_date_display)]) {
+      if (!months.has(m)) months.set(m, [])
+      months.get(m)!.push(t)
+    }
   }
   const ordered = [...months.keys()].sort((a, b) => monthOrder(a) - monthOrder(b))
   if (!ordered.length) {
@@ -165,7 +167,7 @@ export function buildBriefing(input: BriefingInput): string {
       const label = m === 99 ? '수시 · 시기 미정' : `${m}월`
       out.push(`\n[${label}]`)
       for (const t of byTime(months.get(m)!)) {
-        out.push(`  · ${t.task_date_display} ${t.title}`)
+        out.push(`  · ${t.repeat ? cycleText(t.repeat) : t.task_date_display} ${t.title}`)
       }
     }
   }

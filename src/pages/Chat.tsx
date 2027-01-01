@@ -14,7 +14,9 @@ import { PHOTO_NOTE } from '../../shared/privacy'
 import PrivacyBox from '../components/PrivacyBox'
 import { openBundle } from '../lib/originals'
 import type { ChatDoc, Msg, Rec } from '../lib/chatStore'
-import { docsOf,
+import { UNSEEN_SOURCES,
+  docsOf,
+  sentTexts,
   altInfo,
   editQuestion,
   folderChat,
@@ -1185,7 +1187,8 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
                 disabled={busy}
                 on={!chats.bare[id]}
                 onToggle={(on) => setHide(id, on)}
-                texts={() => [...(rec?.messages ?? []).filter((m) => m.role === 'user' && !m.error).flatMap((m) => [m.content, ...(m.attachments ?? []).map((f) => f.text ?? '')]).slice(-20), input, ...files.map((f) => f.text ?? '')]}
+                texts={() => sentTexts(rec, chats.memory, input, files)}
+                unseen={rec?.mode === 'free' ? undefined : UNSEEN_SOURCES}
               />
             )}
             <div className="chat-composer">

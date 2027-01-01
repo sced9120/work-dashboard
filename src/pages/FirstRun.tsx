@@ -8,6 +8,8 @@ import type { PageId } from '../App'
 import { LEVEL_KEY, MY_HELP_KEY, SCHOOL_LEVELS, guessLevel, parseMine } from '../../shared/helpdocs'
 import type { SetupStepId } from '../../shared/setup'
 import { DEFAULT_JOB, SETUP_STEPS, doneSteps, stepAfter } from '../../shared/setup'
+import type { SubProvider } from '../../shared/subscription'
+import { subOn } from '../../shared/subscription'
 import type { LocalSettings, Provider } from '../../shared/types'
 import { OrbitMark } from '../components/Brand'
 import HelpPicker from '../components/HelpPicker'
@@ -15,6 +17,7 @@ import Icon from '../components/Icon'
 import MyNameSelect from '../components/MyNameSelect'
 import NeisSettings from '../components/NeisSettings'
 import Showcase from '../components/Showcase'
+import SubGuide from '../components/SubGuide'
 import { PROVIDERS } from '../lib/providers'
 import { pickRosterText } from '../lib/rosterFile'
 import { closeSetup, confirmStep, homeroomShown, loadSetup, saveSetup, setHomeroom, setupFacts, useSetupView } from '../lib/setup'
@@ -75,7 +78,7 @@ export default function FirstRun({ first, onProfile, onGo }: Props): JSX.Element
         <div className="fr-inner fr-choose">
           <OrbitMark size={52} />
           <h1>업무데스크 오르빗</h1>
-          <p className="fr-lead">일정 · 기한 · 시간표 · 학교 문서를 한곳에 모아 두는 선생님의 책상입니다. 어떻게 시작할까요?</p>
+          <p className="fr-lead">일정과 기한 알림, 학교 문서와 세특 작성, 1년 업무 흐름까지 한곳에서 처리하는 선생님의 업무 프로그램입니다. 어떻게 시작할까요?</p>
           <div className="fr-pick">
             <button type="button" className="fr-big" onClick={() => setScreen({ at: 'look' })} disabled={busy}>
               <Icon name="compass" size={30} />
@@ -507,6 +510,7 @@ function StepAi({ next, skip, back }: StepProps): JSX.Element {
   const [show, setShow] = useState(false)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [guide, setGuide] = useState<SubProvider | null>(null)
 
   useEffect(() => {
     void (async () => {
@@ -578,6 +582,27 @@ function StepAi({ next, skip, back }: StepProps): JSX.Element {
             </button>
           </div>
         </div>
+        {provider !== 'exaone' && (
+          <div className="field">
+            <label id="fr-sub">이미 구독을 쓰고 있다면</label>
+            <div className="row">
+              <button type="button" className="btn" aria-describedby="fr-sub" onClick={() => setGuide(provider)}>
+                구독으로 연결하는 방법 보기
+              </button>
+            </div>
+            <div className="hint">{info.label} 구독이 있으면 API 키 없이 쓸 수 있습니다. 설치부터 로그인까지 한 단계씩 안내합니다.</div>
+          </div>
+        )}
+        {guide && (
+          <SubGuide
+            provider={guide}
+            onSaved={(patch) => {
+              setLocal((l) => (l ? { ...l, ...patch } : l))
+              setOther(subOn(patch, guide))
+            }}
+            onClose={() => setGuide(null)}
+          />
+        )}
         <div className="field">
           <label htmlFor="fr-key">API 키</label>
           <div className="row">

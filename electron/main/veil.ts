@@ -123,9 +123,9 @@ export async function scout(veil: Veil, texts: string[], signal?: AbortSignal): 
 }
 
 /** 보내기 전 확인 — 무엇이 어떻게 가려지는지 */
-export async function peek(texts: string[], chatId = ''): Promise<VeilPeek> {
+export async function peek(texts: string[], chatId = '', more: string[] = []): Promise<VeilPeek> {
   // 보낼 때와 같은 가명이 보이게 대화의 가명표를 쓴다
-  const v = chatId ? chatVeil(chatId) : openVeil()
+  const v = chatId ? chatVeil(chatId) : openVeil({ more })
   const list = texts.map((t) => String(t ?? '').slice(0, 200000))
   const { partial } = await scout(v, list)
   const text = list.map((t) => v.mask(t)).filter((t) => t.trim()).join('\n\n----------\n\n')

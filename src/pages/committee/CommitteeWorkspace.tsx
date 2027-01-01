@@ -294,7 +294,7 @@ export default function CommitteeWorkspace({ c }: { c: CommitteeState }): JSX.El
         }
         say(`눈으로 보기 ${round}/2 — 쪽 그림을 보냅니다.`)
         const shots = (await pdfToImages(pdf, 8, 1100)).map(toPicture)
-        const res = await window.api.studio.visual({ spec, pages: shots, model: model ?? undefined })
+        const res = await window.api.studio.visual({ spec, pages: shots, names: extraNames(st.names), model: model ?? undefined })
         if (!res.ok) {
           toast(res.error ?? '보지 못했습니다.', 'err')
           return
@@ -562,7 +562,7 @@ export default function CommitteeWorkspace({ c }: { c: CommitteeState }): JSX.El
             </div>
           )}
         </div>
-        <PrivacyBox note="제목 · 내용을 미리 봅니다. 근거 자료의 글도 보낼 때 같은 방법으로 가립니다." disabled={!!busy} texts={() => [st.title, st.content]} />
+        <PrivacyBox note="제목 · 내용을 미리 봅니다. 근거 자료의 글도 보낼 때 같은 방법으로 가립니다." disabled={!!busy} texts={() => [st.title, st.content]} names={() => extraNames(st.names)} />
       </div>
 
       {/* ④ 설계도 */}

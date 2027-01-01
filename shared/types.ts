@@ -1,6 +1,7 @@
 /** 메인 프로세스와 렌더러가 함께 쓰는 타입 정의 */
 
 import type { DocForm } from './docforms'
+import type { Repeat } from './repeat'
 import type { StepInput } from './work'
 
 export interface Task {
@@ -32,15 +33,21 @@ export interface Task {
    * 무엇이 어느 해 것인지 알아야 한다. 공문을 학습시킬 때 정해 둔다.
    */
   school_year: number
+  /** 되풀이 업무면 언제 되풀이되는지와, 이번에 마친 달 (3.9.15~). 표의 칸이 아니라 settings 에서 읽어 붙인 것 */
+  repeat?: Repeat & { doneMonths: number[] }
 }
 
 /** 학년도는 넣지 않아도 된다. 없으면 0(미지정)으로 들어간다. */
-export type TaskInput = Omit<Task, 'id' | 'school_year'> & {
+export type TaskInput = Omit<Task, 'id' | 'school_year' | 'repeat'> & {
   school_year?: number
   /** 새로 넣을 때만 — 단계를 함께 넣는다. 없으면 절차 글을 줄마다 나눈다 (3.9.6~) */
   steps?: StepInput[]
   /** 새로 넣을 때만 — 업무 묶음 이름. 없으면 제목을 보고 정한다 */
   bundle?: string
+  /** 새로 넣을 때만 — 되풀이 업무. 달마다의 단계는 메인이 만든다 (3.9.15~) */
+  repeat?: Repeat
+  /** 새로 넣을 때만 — 어느 공문에서 왔는지. 같은 폴더를 다시 넣어도 겹치지 않게 (shared/yearplan.ts) */
+  import_keys?: string[]
 }
 
 export interface Notice {

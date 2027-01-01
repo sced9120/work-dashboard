@@ -419,7 +419,7 @@ export function NoticesWidget({ adding, onAdding }: { adding: boolean; onAdding:
           </div>
           <div className="field">
             <label>내용</label>
-            <textarea value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} placeholder="다음 담당자가 알아두면 좋을 내용을 적어두세요." />
+            <textarea value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} placeholder="자주 볼 메모나 챙길 내용을 적어 두세요." />
           </div>
           <div className="field">
             <label>관련 링크 (선택)</label>

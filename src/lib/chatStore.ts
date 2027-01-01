@@ -354,6 +354,23 @@ export function liveText(rec: Rec | undefined, text: string): string {
 /* ---------- 보내기 ---------- */
 
 /** 보낼 대화 — 오류 · 빈 답은 빼고 */
+/** [가려진 것 보기] 에 보일 글 — 이 대화에서 보내는 것 모두(이력 · 올린 글 · 지침 · 늘 기억할 것). 보관 자료는 보낼 때 고르므로 빠진다 */
+export function sentTexts(rec: Rec | undefined, memory: string, draft: string, files: { name: string; text?: string }[] = []): string[] {
+  const part = (f: { name: string; text?: string }): string[] => [f.name, f.text ?? '']
+  const turns = rec ? sendable(rec.messages) : []
+  return [
+    draft,
+    ...files.flatMap(part),
+    ...turns.slice(-16).flatMap((t) => [t.content, ...(t.attachments ?? []).flatMap(part)]),
+    ...turns.slice(0, -16).flatMap((t) => (t.attachments ?? []).flatMap(part)),
+    rec?.mode === 'free' ? rec.instruction : '',
+    memory
+  ].filter((t) => t.trim())
+}
+
+/** 미리 보지 못하는 것을 알리는 말 */
+export const UNSEEN_SOURCES = '보관한 공문 · 업무 · 출결 같은 자료는 보낼 때 질문에 맞춰 고르므로 여기에 보이지 않습니다. 그 글도 보낼 때 같은 방법으로 가립니다.'
+
 function sendable(messages: Msg[]): ChatSendTurn[] {
   return messages
     .filter((m) => !m.error && (m.role === 'user' || m.content.trim() || docsOf(m).length || m.flow))

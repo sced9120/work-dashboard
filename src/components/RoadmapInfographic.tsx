@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import type { Task } from '../../shared/types'
+import { cycleText, monthTitle } from '../../shared/repeat'
 import { monthOf } from '../lib/util'
 import { groupByTopic, weekLabel, weekNum, type TopicPins, type TopicRenames } from '../lib/topics'
 
@@ -10,6 +11,8 @@ interface Props {
   pins: TopicPins
   /** 묶음을 누르면 묶음 자료로 넘긴다 */
   onPickTopic: (topic: string) => void
+  /** 되풀이 업무를 누르면 그 업무로 */
+  onPickTask: (id: number) => void
 }
 
 /** 학사 연도 순서: 3월부터 이듬해 2월까지 */
@@ -46,7 +49,8 @@ export default function RoadmapInfographic({
   tasks,
   renames,
   pins,
-  onPickTopic
+  onPickTopic,
+  onPickTask
 }: Props): JSX.Element {
   /** 업무 id → 묶음 이름 */
   const topicOf = useMemo(() => {
@@ -65,6 +69,8 @@ export default function RoadmapInfographic({
     const bucket = new Map<number, Map<number, Map<string, { n: number; done: number }>>>()
 
     for (const t of tasks) {
+      // 되풀이 업무는 하는 달마다 따로 보인다
+      if (t.repeat) continue
       const m = monthOf(t.task_date_display)
       if (m === 99) {
         etc.push(t)
@@ -99,28 +105,34 @@ export default function RoadmapInfographic({
     return { map, etc }
   }, [tasks, topicOf])
 
+  /** 달 → 그 달에 하는 되풀이 업무 */
+  const again = useMemo(() => {
+    const map = new Map<number, { task: Task; done: boolean }[]>()
+    for (const task of tasks) {
+      for (const m of task.repeat?.months ?? []) {
+        map.set(m, [...(map.get(m) ?? []), { task, done: task.is_completed === 1 || task.repeat!.doneMonths.includes(m) }])
+      }
+    }
+    return map
+  }, [tasks])
+
   const total = tasks.length
   const done = tasks.filter((t) => t.is_completed === 1).length
   const pct = total ? Math.round((done / total) * 100) : 0
   const topicCount = new Set(topicOf.values()).size
 
-  const sem1 = tasks.filter((t) => {
-    const m = monthOf(t.task_date_display)
-    return m !== 99 && semesterOf(m) === 1
-  }).length
-  const sem2 = tasks.filter((t) => {
-    const m = monthOf(t.task_date_display)
-    return m !== 99 && semesterOf(m) === 2
-  }).length
+  const inSem = (t: Task, sem: 1 | 2): boolean => (t.repeat?.months ?? [monthOf(t.task_date_display)]).some((m) => m !== 99 && semesterOf(m) === sem)
+  const sem1 = tasks.filter((t) => inSem(t, 1)).length
+  const sem2 = tasks.filter((t) => inSem(t, 2)).length
 
   const busiest = useMemo(() => {
     let top = { month: 0, n: 0 }
-    for (const [m, rows] of byMonth.map) {
-      const n = rows.reduce((s, r) => s + r.total, 0)
+    for (const m of MONTHS) {
+      const n = (byMonth.map.get(m) ?? []).reduce((s, r) => s + r.total, 0) + (again.get(m)?.length ?? 0)
       if (n > top.n) top = { month: m, n }
     }
     return top
-  }, [byMonth])
+  }, [byMonth, again])
 
   const thisMonth = new Date().getMonth() + 1
 
@@ -178,10 +190,11 @@ export default function RoadmapInfographic({
       <div className="info-timeline">
         {MONTHS.map((m) => {
           const rows = byMonth.map.get(m) ?? []
-          const monthTotal = rows.reduce((s, r) => s + r.total, 0)
+          const loops = again.get(m) ?? []
+          const monthTotal = rows.reduce((s, r) => s + r.total, 0) + loops.length
           const monthDone = rows.reduce(
             (s, r) => s + r.topics.reduce((a, t) => a + t.done, 0),
-            0
+            loops.filter((x) => x.done).length
           )
           const sem = semesterOf(m)
           const isNow = m === thisMonth
@@ -216,6 +229,25 @@ export default function RoadmapInfographic({
                     </div>
 
                     <div className="info-weeks">
+                      {loops.length > 0 && (
+                        <div className="info-week">
+                          <div className="info-week-tag">되풀이</div>
+                          <div className="info-topics">
+                            {loops.map(({ task, done }) => (
+                              <button
+                                key={task.id}
+                                className={`info-topic info-loop ${done ? 'done' : ''}`}
+                                onClick={() => onPickTask(task.id)}
+                                title={`${monthTitle(task.repeat!, m)} — 업무 열기`}
+                              >
+                                <span className="info-loop-when">{cycleText(task.repeat!)}</span>
+                                <span className="info-topic-name">{task.title}</span>
+                                {done && <span className="muted">마침</span>}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                       {rows.map((r) => (
                         <div className="info-week" key={r.week}>
                           <div className="info-week-tag">{weekLabel(r.week)}</div>

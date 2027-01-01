@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { PDFDocument } from 'pdf-lib'
 import type { SubProvider, SubStatus } from '../../shared/subscription'
-import { SUB_CLAUDE_MODELS, SUB_FILE_PROVIDER, SUB_FILE_TYPES, SUB_GEMINI_MODELS, SUB_INFO, agyPagesOpened, parseAgyModels, safeModelArg } from '../../shared/subscription'
+import { SUB_CLAUDE_MODELS, SUB_FILE_PROVIDER, SUB_FILE_TYPES, SUB_GEMINI_MODELS, SUB_INFO, agyPagesOpened, parseAgyModels, safeModelArg, savedPathDirs } from '../../shared/subscription'
 
 /**
  * 구독 로그인 — 이 PC 의 공식 프로그램(codex · claude · agy)을 불러 AI 를 쓴다.
@@ -36,9 +36,32 @@ function extraDirs(): string[] {
   return out
 }
 
+/** 오르빗을 켠 뒤에 설치한 프로그램의 자리 — 윈도우에 저장된 PATH 를 다시 읽은 것 */
+let freshDirs: string[] = []
+
+/** 설치 프로그램이 바꾼 PATH 는 이미 켜진 오르빗에 오지 않는다. 다시 켜지 않아도 찾게 윈도우 설정에서 읽는다 */
+async function readPathAgain(): Promise<void> {
+  // 시험에서는 이 PC 에 진짜로 깔린 프로그램을 찾지 않는다
+  if (!IS_WIN || process.env.ORBIT_NO_SAVED_PATH) return
+  const ask = (key: string): Promise<string> =>
+    new Promise((done) => execFile('reg', ['query', key, '/v', 'Path'], { windowsHide: true, timeout: 5000, encoding: 'buffer' }, (_e, out) => done(consoleText(out))))
+  const got = await Promise.all([ask('HKCU\\Environment'), ask('HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment')])
+  freshDirs = got.flatMap((t) => savedPathDirs(t, process.env)).filter((d) => path.isAbsolute(d))
+}
+
+/** 명령 창의 글 — 한국어 윈도우는 UTF-8 이 아니라 cp949 로 준다(폴더 이름이 한글일 때) */
+function consoleText(out: Buffer | null): string {
+  if (!out?.length) return ''
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(out)
+  } catch {
+    return new TextDecoder('euc-kr').decode(out)
+  }
+}
+
 /** 이름으로 실행 파일 찾기 — PATH 와 흔한 설치 위치. 없으면 '' */
 export function findBin(name: string): string {
-  const dirs = [...(process.env.PATH ?? '').split(path.delimiter).filter(Boolean), ...extraDirs()]
+  const dirs = [...(process.env.PATH ?? '').split(path.delimiter).filter(Boolean), ...extraDirs(), ...freshDirs]
   const exts = IS_WIN ? ['.exe', '.cmd', '.bat'] : ['']
   for (const d of dirs) {
     for (const e of exts) {
@@ -127,7 +150,11 @@ function runShort(bin: string, args: string[], ms = 15000): Promise<RunOut> {
 const BINS: Record<SubProvider, string> = { openai: 'codex', claude: 'claude', gemini: 'agy' }
 
 export async function subStatus(p: SubProvider): Promise<SubStatus> {
-  const bin = findBin(BINS[p])
+  let bin = findBin(BINS[p])
+  if (!bin) {
+    await readPathAgain()
+    bin = findBin(BINS[p])
+  }
   const info = SUB_INFO[p]
   if (!bin) return { provider: p, installed: false, path: '', loggedIn: null, detail: `${info.cli} 가 이 PC 에 없습니다. 먼저 설치해 주세요.` }
 

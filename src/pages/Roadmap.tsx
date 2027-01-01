@@ -118,7 +118,7 @@ export default function Roadmap({ onGo }: Props): JSX.Element {
     return () => window.removeEventListener('wd:back', on)
   }, [back])
 
-  const months = useMemo(() => [...new Set(tasks.map((t) => monthOf(t.task_date_display)))].sort((a, b) => schoolOrder(a) - schoolOrder(b)), [tasks])
+  const months = useMemo(() => [...new Set(tasks.flatMap((t) => t.repeat?.months ?? [monthOf(t.task_date_display)]))].sort((a, b) => schoolOrder(a) - schoolOrder(b)), [tasks])
   const years = useMemo(() => [...new Set(tasks.map((t) => t.school_year || 0))].sort((a, b) => b - a), [tasks])
 
   const visible = useMemo(() => {
@@ -126,7 +126,7 @@ export default function Roadmap({ onGo }: Props): JSX.Element {
     return tasks.filter((t) => {
       if (freshOnly) return fresh.includes(t.id)
       if (!showDone && t.is_completed === 1) return false
-      if (month !== 'all' && monthOf(t.task_date_display) !== month) return false
+      if (month !== 'all' && !(t.repeat?.months ?? [monthOf(t.task_date_display)]).includes(month)) return false
       if (year !== 'all' && (t.school_year || 0) !== year) return false
       return !q || `${t.title} ${pins[String(t.id)] ?? ''} ${t.draft_full} ${t.key_points} ${t.workflow}`.toLowerCase().includes(q)
     })

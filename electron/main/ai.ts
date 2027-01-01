@@ -1,3 +1,4 @@
+import { isCustom } from '../../shared/docforms'
 import type { DocForm } from '../../shared/docforms'
 import type {
   AiFeature,
@@ -13,7 +14,7 @@ import type {
   TaskDraft,
   Template
 } from '../../shared/types'
-import { findIdNumbers, findNameCandidates, maskText, scrubPersonal } from './anonymize'
+import { findIdNumbers, findNameCandidates, forceMask, maskText, scrubPersonal } from './anonymize'
 import { VEIL_NOTE, chatVeil, openVeil, scout, type Veil } from './veil'
 import type { WorkStep } from '../../shared/steps'
 import { actionGuide, docGuide } from '../../shared/agent'
@@ -870,6 +871,8 @@ export interface SourceItem {
   room?: number
   /** 개인정보가 없는 자료(급식 · 시간표). 이름 · 연락처를 가리지 않고 그대로 싣는다 */
   open?: boolean
+  /** 누구나 보는 교육청 도움자료. 이름을 찾는 데 쓰지 않는다 — 여기서 잘못 짚은 말이 우리 학교 자료까지 가리게 된다 (3.9.15~) */
+  guide?: boolean
 }
 
 /**
@@ -1071,7 +1074,12 @@ export async function generateDocDraft(
   step({ id: 'mask', label: '보낼 글에서 실명을 가명으로 바꾸는 중', state: 'run' })
   // 화면에서 정한 가명(학생A …)은 그대로 쓰고, 번호 · 주소 · 화면이 못 찾은 이름은 공통 가명처리가 더 찾는다
   const veil = openVeil({ base: aliases })
-  await scout(veil, [...Object.values(values), ...examples.map((t) => t.content)])
+  // 선생님이 직접 만든 서식은 이름 · 지침에도 사람 이름이 있을 수 있다. 앱에 든 서식은 그대로 둔다
+  const own = isCustom(form)
+  await scout(veil, [...Object.values(values), ...(own ? [form.name, form.guide, ...form.outline, ...form.fields.map((f) => f.label)] : []), ...examples.map((t) => t.content)])
+  const shownForm: DocForm = own
+    ? { ...form, name: veil.mask(form.name), guide: veil.mask(form.guide), outline: form.outline.map((o) => veil.mask(o)), fields: form.fields.map((f) => ({ ...f, label: veil.mask(f.label) })) }
+    : form
   const maskedValues: Record<string, string> = {}
   for (const [k, v] of Object.entries(values)) maskedValues[k] = veil.mask(v)
 
@@ -1083,7 +1091,7 @@ export async function generateDocDraft(
   }))
 
   // 마지막 방어선: 지시문을 다 짠 뒤에도 실명이 남아 있으면 낱말 속이라도 마저 가린다 (멈추지 않는다)
-  const prompt = docDraftPrompt(schoolName, jobTitle, form, maskedValues, maskedExamples, schoolInfo)
+  const prompt = docDraftPrompt(schoolName, jobTitle, shownForm, maskedValues, maskedExamples, schoolInfo)
   const forcedList = [...veil.forced]
   if (veil.leaks.size) return { ok: false, text: '', sentToAi: '', error: veil.leakText() }
   step({
@@ -1295,8 +1303,10 @@ export async function composeFromForm(
   await scout(veil, [content, args.guide ?? ''])
   const masked = veil.mask(content)
   const guide = veil.mask((args.guide ?? '').trim())
-  const strict = (t: string): string => veil.apply(t)
   const known = new Set(veil.pairs().map((a) => a.real))
+  // 명단의 이름은 지난해 양식의 칸에 홀로 있어도 안다. 이번 글에 나오지 않는 사람이니 되돌리지 않고 지운다
+  const old = veil.leftIn(whole).filter((n) => !known.has(n)).map((n) => ({ real: n, alias: '○○○' }))
+  const strict = (t: string): string => veil.apply(old.length ? forceMask(t, old).text : t)
   const found = [...findNameCandidates(whole), ...findIdNumbers(whole)].filter((n) => !known.has(n))
   const leftover = found.map((n) => ({ real: n, alias: '○○○' }))
   const hide = (t: string): string => scrubPersonal(maskText(strict(t), leftover)).text
@@ -2255,7 +2265,8 @@ export async function chatStream(
   let partial = false
   if (veil) {
     step({ id: 'mask', label: '이름 · 연락처를 가명으로 바꾸는 중', state: 'run' })
-    const found = free ? [] : extra.sources.filter((s) => !s.open).map((s) => cutSource(s, s.room ?? 5000, asking))
+    // 출결 비고처럼 학교 자료에도 사람 이름이 적힌다 — 모두 본다 (공개 자료는 뒤로)
+    const found = free ? [] : extra.sources.filter((s) => !s.guide).sort((a, b) => Number(!!a.open) - Number(!!b.open)).map((s) => cutSource(s, s.room ?? 5000, asking))
     partial = (await scout(veil, [...[...rawTurns].reverse().map((t) => t.text), instruction, memory, ...found], signal)).partial
   }
   const turns = rawTurns.map((t) => ({ ...t, text: cover(t.text) }))

@@ -1,4 +1,5 @@
 import { app } from 'electron'
+import { GUIDE, OLD_GUIDE, isOldGuide } from '../../shared/guide'
 import { pickSources, type Hay } from '../../shared/kosearch'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -30,6 +31,7 @@ import { schoolYearOf } from '../../shared/types'
 import type { HwpForm, HwpKind } from '../../shared/hwpform'
 import type { DatedStep, StepCount, StepInput, StepPatch, TaskFile, TaskStep, WorkMeta } from '../../shared/work'
 import { stepForAi } from '../../shared/work'
+import type { SeenBefore } from '../../shared/yearplan'
 import type { TopicPins, TopicRenames } from '../../shared/topics'
 import { logError } from './errlog'
 import * as work from './work'
@@ -194,29 +196,22 @@ function seedIfEmpty(target: Database): boolean {
   const count = res.length ? Number(res[0].values[0][0]) : 0
   if (count > 0) return false
 
-  const guide = `이 프로그램은 담당 업무를 다음 담당자에게 넘겨주기 위한 도구입니다.
-
-1. 문서로 업무 만들기
-   받은 공문이나 내가 쓴 기안문을 올리면 단계와 날짜가 있는 업무로 정리해 줍니다.
-   길라잡이·매뉴얼을 올리면 AI가 업무 목록으로 뽑아 줍니다.
-   PDF가 가장 정확하게 읽힙니다. 한글 파일(hwp, hwpx)과 엑셀도 지원합니다.
-
-2. 검토는 사람이
-   AI가 정리한 내용은 등록 전에 화면에서 직접 확인하고 고칠 수 있습니다.
-   빠진 업무가 있을 수 있으니 큰 틀을 잡는 용도로 보시면 됩니다.
-
-3. 인수인계
-   [자료 · 인수인계]에서 인수인계 파일을 내보내 다음 담당자에게 전달하세요.
-   받는 분은 같은 화면에서 그 파일을 불러오면 바로 이어서 쓸 수 있습니다.
-   API 키는 파일에 담기지 않으니 안심하고 보내셔도 됩니다.`
-
   target.run('INSERT INTO notices (title, content, date, link) VALUES (?, ?, ?, ?)', [
-    '[필독] 이 프로그램 사용 안내',
-    guide,
+    GUIDE.title,
+    // 줄바꿈을 LF 로 — 소스 파일의 줄바꿈에 따라 글이 달라지지 않게
+    GUIDE.content.replace(/\r\n/g, '\n'),
     today(),
     ''
   ])
   return true
+}
+
+/** 고치지 않은 옛 안내만 새 안내로 (3.9.15~). 제목이나 본문을 손댄 공지는 그대로 둔다 */
+function renewGuide(target: Database): boolean {
+  const res = target.exec('SELECT id, title, content FROM notices WHERE title = ?', [OLD_GUIDE.title])
+  const ids = (res[0]?.values ?? []).filter((v) => isOldGuide(String(v[1]), String(v[2]))).map((v) => Number(v[0]))
+  for (const id of ids) target.run('UPDATE notices SET title = ?, content = ? WHERE id = ?', [GUIDE.title, GUIDE.content.replace(/\r\n/g, '\n'), id])
+  return ids.length > 0
 }
 
 function today(): string {
@@ -297,7 +292,7 @@ export async function openDb(): Promise<void> {
   db = isNew ? new SQL.Database() : new SQL.Database(fs.readFileSync(file))
 
   const migrated = migrate(db)
-  const seeded = seedIfEmpty(db)
+  const seeded = seedIfEmpty(db) || renewGuide(db)
   const moved = openWork(db, isNew ? '' : file)
 
   // 바뀐 것이 없으면 다시 쓰지 않는다. 공문 원문이 쌓이면 이 한 번이
@@ -405,7 +400,8 @@ function changed(sql: string, params: unknown[] = []): number {
 /* ---------- 업무 ---------- */
 
 export function listTasks(): Task[] {
-  return rows<Task>('SELECT * FROM tasks ORDER BY id DESC')
+  const again = work.repeats(need())
+  return rows<Task>('SELECT * FROM tasks ORDER BY id DESC').map((t) => (again.has(t.id) ? { ...t, repeat: { ...again.get(t.id)!, title: t.title || again.get(t.id)!.title } } : t))
 }
 
 /** 단계 · 묶음을 고친다 — 모두 되거나 하나도 안 되고, 되면 저장한다 */
@@ -419,6 +415,8 @@ export const addTask = (t: TaskInput): number => addTasks([t])[0]
 export const addTasks = (list: TaskInput[]): number[] => edit((d) => work.addTasks(d, list))
 export const updateTask = (id: number, patch: Partial<TaskInput>): void => edit((d) => work.updateTask(d, id, patch))
 export const deleteTask = (id: number): void => edit((d) => work.deleteTask(d, id))
+export const seenBefore = (): SeenBefore => work.seenBefore(need())
+export const setRepeatSteps = (id: number, steps: string[]): void => edit((d) => work.setRepeatSteps(d, id, steps))
 export const copyTask = (id: number, year: number): number => edit((d) => work.copyTask(d, id, year))
 
 /* ---------- 업무의 단계 · 자료 · 묶음 (work.ts) ---------- */

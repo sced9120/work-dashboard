@@ -80,7 +80,7 @@ const DEFS: Record<BoardId, Def> = {
   dday: { icon: 'dday', title: 'D-Day', desc: '시험 · 방학식 · 수능처럼 기다리는 날까지 남은 날', group: '오늘', size: [3, 2], lim: { minW: 2, minH: 2, maxW: 6, maxH: 6 }, sizes: [[3, 2], [3, 3], [4, 4]], fresh: true },
   meal: { icon: 'meal', title: '오늘 급식', desc: '조식 · 중식 · 석식 (나이스)', group: '오늘', size: [3, 2], lim: { minW: 2, minH: 2, maxW: 8, maxH: 5 }, sizes: [[3, 2], [4, 3], [8, 3]] },
   deadlines: { icon: 'hourglass', title: '다가오는 기한', desc: '업무 단계의 마감과 절차 기한 · D-day', group: '오늘', size: [4, 3], lim: { minW: 3, minH: 2, maxW: 8, maxH: 6 }, sizes: [[4, 3], [4, 4]], page: '기한' },
-  notices: { icon: 'pin', title: '메모 · 공지', desc: '다음 담당자에게 남길 메모', group: '오늘', size: [4, 4], lim: { minW: 3, minH: 3, maxW: 8, maxH: 8 }, sizes: [[4, 4], [4, 6], [8, 4]] },
+  notices: { icon: 'pin', title: '메모 · 공지', desc: '자주 볼 메모와 안내', group: '오늘', size: [4, 4], lim: { minW: 3, minH: 3, maxW: 8, maxH: 8 }, sizes: [[4, 4], [4, 6], [8, 4]] },
   mytt: { icon: 'clock', title: '내 시간표', desc: '다음 수업과 한 주 시간표 그림', group: '시간표', size: [4, 5], lim: { minW: 3, minH: 3, maxW: 8, maxH: 8 }, sizes: [[4, 5], [8, 5]], page: '시간표' },
   classtt: { icon: 'class', title: '우리 반 시간표', desc: '담임 학급 시간표', group: '시간표', size: [4, 4], lim: { minW: 3, minH: 3, maxW: 8, maxH: 7 }, sizes: [[4, 4], [8, 4]], page: '시간표' },
   calendar: { icon: 'calendar', title: '달력', desc: '한 달 · 한 주 보기, 일정 넣기', group: '일정', size: [4, 6], lim: { minW: 4, minH: 4, maxW: 8, maxH: 9 }, sizes: [[4, 6], [8, 6]], page: '달력' },
