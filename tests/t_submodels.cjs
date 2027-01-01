@@ -1,5 +1,6 @@
 // 구독에서 쓸 수 있는 모델 — agy 목록 읽기 · 구독용과 API 용 선택을 섞지 않기 (빌드 없이)
 const { loadShared } = require('./tsload.cjs')
+const picker = require('fs').readFileSync(require('path').join(__dirname, '../src/components/ModelPicker.tsx'), 'utf8')
 const S = loadShared('subscription')
 const T = loadShared('types')
 
@@ -29,6 +30,10 @@ console.log('\n3. 연결에 맞추기')
 const fit = (l, provider, model, sub, api) => S.fitChoice(l, { provider, model, ...(sub ? { sub } : {}) }, api).model
 ok(fit(base, 'claude', 'sonnet') === 'claude-opus-5-6' && fit(base, 'claude', 'fable', true) === 'claude-opus-5-6', '구독을 끄면 별칭은 API 모델로')
 ok(fit(base, 'gemini', 'gemini-5-xenon', true) === 'gemini-3.6-flash' && fit(base, 'gemini', 'gemini-4-neon-high') === 'gemini-3.6-flash', '구독에서 고른 Gemini 이름도 새지 않음')
+ok(['minimal', 'max', 'xhigh', 'HIGH'].every((e) => fit(base, 'gemini', `gemini-4-neon-${e}`) === 'gemini-3.6-flash') && fit(base, 'claude', 'Sonnet') === 'claude-opus-5-6', '생각 정도는 목록 읽기와 같은 것을 거름(대소문자도)')
+ok(fit(on, 'openai', 'gpt-auto') === 'gpt-6.2-sol' && fit(on, 'openai', 'gpt-auto', true) === 'gpt-6.2-sol' && fit(base, 'openai', 'gpt-auto') === 'gpt-auto', 'GPT 자동은 API 로 쓸 때만')
+ok(S.savedChoice({ ...on, sub_feature_models: { chat: { provider: 'openai', model: 'gpt-auto' } } }, 'chat').model === 'gpt-6.2-sol', '구독에 저장돼 있던 GPT 자동도')
+ok(!/\(p === 'openai' \|\| p === 'gemini'\) && \(/.test(picker) && /&& !viaSub\(p\) && \(/.test(picker), '고르개도 구독이면 자동을 숨김')
 ok(fit(base, 'gemini', 'gemini-4-neon') === 'gemini-4-neon' && fit(base, 'exaone', 'k-exaone') === 'k-exaone', 'API 에서 고른 이름은 그대로')
 ok(fit(on, 'gemini', 'gemini-3.8-flash') === 'gemini-4-neon' && fit(on, 'claude', 'claude-sonnet-5-6') === 'sonnet', 'API 이름을 들고 있던 화면은 구독용으로')
 ok(fit(on, 'claude', 'sonnet', true, true) === 'claude-opus-5-6', '구독 중에도 API 로 가는 기능에는 별칭이 안 감')

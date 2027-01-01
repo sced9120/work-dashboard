@@ -194,7 +194,7 @@ export default function ModelPicker({
           {availableProviders.map((p) => {
             return (
               <optgroup key={p} label={viaSub(p) ? `${PROVIDER_LABEL[p]} · 구독` : PROVIDER_LABEL[p]}>
-                {feature === 'chat' && (p === 'openai' || (p === 'gemini' && !viaSub(p))) && (
+                {feature === 'chat' && (p === 'openai' || p === 'gemini') && !viaSub(p) && (
                   <option value={`${p}${OPT_SEP}${AUTO_MODELS[p]}`} title={AUTO_TIP}>
                     {AUTO_LABEL[p]}
                   </option>

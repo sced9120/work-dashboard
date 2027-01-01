@@ -193,6 +193,6 @@ Electron 의 Node 로 돌리려면 `ELECTRON_RUN_AS_NODE=1 node_modules/electron
 | `t_catalog.cjs` | https 만 · 테마 토큰만 · 의견 설문지 · OCR 지침/모델(Gemini · OpenAI) · 실제 `remote/catalog.json` |
 | `t_modellist.cjs` | parseModelList(OpenAI 대화 모델만 · Gemini generateContent 만 · Claude 폐기 제외 · EXAONE) · 새것 먼저 정렬 · diffModels · 요청 머리글 · gpt-6.1/gemini-4 temperature 분류 · 기본 목록 |
 | `run_modellist.cjs` | ai:listModels(OpenAI · Gemini · Claude 여러 쪽 · EXAONE 실패 안내) · 인증 머리글 · 네트워크 오류 · 키 없음 · Vertex/Express 안내 · 새 모델은 temperature 안 보냄 |
-| `run_subagy.cjs` | 가짜 agy 를 PATH 앞에 둠 · 모델 거절(JSON · stderr · 긴 질문)이면 모델 없이 한 번만 다시 · 아는 모델은 그대로 · 미로그인 · 한도 · 답이 나간 뒤 · 멈춤은 다시 하지 않음 · 안내 문구 |
+| `run_subagy.cjs` | 가짜 agy 를 PATH 앞에 둠 · 모델 거절(JSON · stderr · 긴 질문)이면 모델 없이 한 번만 다시 · 아는 모델은 그대로 · 미로그인 · 한도 · 답이 나간 뒤 · 멈춤은 다시 하지 않음 · 안내 문구 · 도구 묶기(전용 에이전트 · 막기 규칙, 못 쓰면 부르지 않음) · 검색 과정 줄 · 새 마디에 빈칸만 |
 | `t_submodels.cjs` | parseAgyModels(생각 정도 떼기 · Carbon · 오케스트레이터 · Claude 제외 · 새 모델) · 구독용 기본 모델 · 연결에 맞추기(별칭 · 들고 있던 이름) · 화면별 선택 따로 저장 |
 | `run_submodels.cjs` | 3.9.13 설정 올리기(Gemini · EXAONE 포함) · sub:models(실패하면 내장 목록 · 들고 있기 · 함께 물어도 한 번) · API 용 모델과 키 그대로 · 넘기기 끔 · 구독을 끈 뒤 API 로 새지 않음 |

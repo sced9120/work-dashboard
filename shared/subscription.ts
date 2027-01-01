@@ -8,7 +8,7 @@
  */
 
 import type { AiFeature, LocalSettings, ModelChoice, Provider } from './types'
-import { DEFAULT_MODELS } from './types'
+import { DEFAULT_MODELS, isAutoModel } from './types'
 
 export type SubProvider = 'openai' | 'claude' | 'gemini'
 
@@ -74,6 +74,9 @@ export const SUB_GEMINI_MODELS = ['gemini-4-neon', 'gemini-helium', 'gemini-4-hy
 /** Claude Code 의 공식 별칭 — 그 등급의 최신 모델로 알아서 이어진다 */
 export const SUB_CLAUDE_MODELS = ['opus', 'sonnet', 'haiku', 'fable'] as const
 
+/** agy 모델 이름 끝의 생각 정도 */
+const AGY_EFFORT = /-(minimal|low|medium|high|xhigh|max)$/i
+
 /**
  * `agy models` 가 적은 글 → 기본 이름들(적힌 차례 · 중복 없음). 한 줄이 "gemini-4-neon-high<탭>Gemini Neon (High)" 모양이다.
  * 생각 정도(-high …)는 떼고 Gemini 만 남긴다. Carbon 은 목록에 나와도 Pro 구독에서는 쓸 수 없어 뺀다.
@@ -83,7 +86,7 @@ export function parseAgyModels(text: string): string[] {
   for (const line of String(text ?? '').replace(/\u001b\[[0-9;]*m/g, '').split(/\r?\n/)) {
     const id = line.trim().split(/\s+/)[0].toLowerCase()
     if (!/^gemini-[a-z0-9][a-z0-9.-]{0,60}$/.test(id) || /orchestrator|carbon/.test(id)) continue
-    const base = id.replace(/-(minimal|low|medium|high|xhigh|max)$/, '')
+    const base = id.replace(AGY_EFFORT, '')
     if (!out.includes(base)) out.push(base)
   }
   return out
@@ -95,8 +98,8 @@ const claudeAlias = (m: string): string => /(opus|sonnet|haiku|fable)/i.exec(m)?
 
 /** 구독 프로그램만 아는 이름인가 — API · Vertex 로 보내면 안 된다 */
 function subOnlyName(p: Provider, m: string): boolean {
-  if (p === 'claude') return (SUB_CLAUDE_MODELS as readonly string[]).includes(m)
-  return p === 'gemini' && /-(low|medium|high|xhigh)$/.test(m)
+  if (p === 'claude') return (SUB_CLAUDE_MODELS as readonly string[]).includes(m.toLowerCase())
+  return p === 'gemini' && AGY_EFFORT.test(m)
 }
 
 /** 서비스의 기본 모델. 구독을 켠 서비스는 구독용 기본 모델. api 면 구독을 켰어도 API 용(사진 · PDF 를 읽는 기능) */
@@ -118,6 +121,8 @@ export function defaultModelOf(l: Models, p: Provider, api = false): string {
 export function fitChoice(l: Models, c: ModelChoice, api = false): ModelChoice {
   const { provider: p, model } = c
   if (api || !subOn(l, p)) return { provider: p, model: c.sub || subOnlyName(p, model) ? defaultModelOf(l, p, api) : model }
+  // 자동 모델은 API 로 쓸 때만 있다
+  if (isAutoModel(model)) return { provider: p, model: defaultModelOf(l, p), sub: true }
   if (c.sub || p === 'openai') return { provider: p, model, sub: true }
   return { provider: p, model: (p === 'claude' && claudeAlias(model)) || defaultModelOf(l, p), sub: true }
 }
@@ -125,7 +130,7 @@ export function fitChoice(l: Models, c: ModelChoice, api = false): ModelChoice {
 /** 이 기능에 저장해 둔 선택 — 구독에서 고른 것이 있고 그 구독을 쓰고 있으면 그것, 아니면 API 용 선택. 없으면 null */
 export function savedChoice(l: Models, feature: AiFeature, api = false): ModelChoice | null {
   const s = l.sub_feature_models?.[feature]
-  if (!api && s?.model && subOn(l, s.provider)) return { provider: s.provider, model: s.model, sub: true }
+  if (!api && s?.model && subOn(l, s.provider)) return fitChoice(l, { ...s, sub: true })
   const f = l.feature_models?.[feature]
   return f?.model ? fitChoice(l, f, api) : null
 }

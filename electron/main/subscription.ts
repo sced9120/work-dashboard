@@ -281,7 +281,7 @@ function tidyError(p: SubProvider, raw: string): string {
   const info = SUB_INFO[p]
   if (/not (logged|signed)|log ?in|sign ?in|unauthor|401|credential|auth/i.test(s) && !/model/i.test(s)) return `${info.cli} 에 로그인되어 있지 않습니다. 설정 → AI 연결에서 [로그인] 을 눌러 주세요.`
   if (/rate.?limit|quota|usage limit|429|exhaust|too many/i.test(s)) return `${info.cli} 구독 사용량 한도에 걸렸습니다. 한도가 풀린 뒤 다시 하거나 다른 서비스를 골라 주세요.`
-  if (/model/i.test(s) && /(not found|unknown|invalid|unsupported|not supported|does not exist|not available)/i.test(s)) return `${info.cli} 가 이 모델을 모릅니다. 설정 → AI 연결에서 "아래 [기본 모델] 이름을 그대로 넘기기" 를 끄고 [저장] 을 눌러 주세요. (${s.slice(0, 160)})`
+  if (/model/i.test(s) && /(not found|not recognized|unknown|invalid|unsupported|not supported|does not exist|not available)/i.test(s)) return `${info.cli} 가 이 모델을 모릅니다. 설정 → AI 연결에서 "아래 [기본 모델] 이름을 그대로 넘기기" 를 끄고 [저장] 을 눌러 주세요. (${s.slice(0, 160)})`
   return `${info.cli} 오류: ${s.slice(0, 400) || '알 수 없는 오류'}`
 }
 
@@ -290,6 +290,28 @@ class ModelRefused extends Error {}
 
 /** agy 1.6: 'invalid model selection (--model "…"): model … is not recognized as a known model …' */
 const AGY_MODEL_REFUSED = /invalid model selection|model\b.{0,120}\bis not recognized/i
+
+/** agy 가 어떤 도구에도 내주지 않을 것 — 사용자의 agy 설정에서 허용해 두었어도 막기가 이긴다 */
+const AGY_DENY = ['command(*)', 'read_file(*)', 'write_file(*)', 'mcp(*)', 'execute_url(*)', 'read_url(*)']
+const AGY_AGENT = 'orbit-writer'
+
+/**
+ * agy 를 글만 쓰게 묶는다. 빈 임시 폴더에 이번 실행에만 쓰는 두 파일을 적고, 그것을 가리키는 인수를 돌려준다(사용자의 ~/.gemini 는 건드리지 않는다).
+ *  - 에이전트: 쓸 수 있는 도구를 적은 것만으로 줄인다(검색을 켜면 search_web, 끄면 없음). 이미지 만들기 · 하위 에이전트 · 브라우저는 막기 규칙이 없어 이렇게 뺀다
+ *  - 설정: 명령 · 파일 · 주소 열기 · MCP 막기
+ * 파일을 못 쓰면 던진다 — 묶지 않은 채로 돌리지 않는다. agy 도 둘 중 하나를 못 찾으면 시작하지 않고 끝난다.
+ */
+function agyLock(cwd: string, web: boolean): string[] {
+  const dir = path.join(cwd, '.agents', 'agents')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(
+    path.join(dir, `${AGY_AGENT}.md`),
+    `---\nname: ${AGY_AGENT}\ndescription: Writes the final answer only.\ntools: [${web ? 'search_web' : ''}]\nexcludeDefaultComponents: true\nsubagent: false\nmainAgent: true\n---\nYou write the final answer to the request.\n`
+  )
+  fs.writeFileSync(path.join(cwd, 'settings.json'), JSON.stringify({ permissions: { deny: AGY_DENY }, toolPermission: 'request-review', agentMode: '' }))
+  // 경로에 빈칸이 있어도 되게 작업 폴더 기준 이름으로 넘긴다
+  return ['--agent', AGY_AGENT, '--settings', 'settings.json', '--sandbox', '--no-server', '--disable-slash-commands']
+}
 
 /** 한 줄씩 JSON 으로 읽는 도우미 */
 function lineReader(onLine: (line: string) => void): { push: (chunk: string) => void; end: () => void } {
@@ -349,6 +371,12 @@ async function runOnce(r: SubRun, until: number): Promise<{ text: string; stoppe
     args.push('-') // 질문은 표준입력으로
   } else {
     args = ['--print=', '--input-format', 'stream-json', '--output-format', 'stream-json']
+    try {
+      args.push(...agyLock(cwd, !!r.web))
+    } catch (e) {
+      fs.rm(cwd, { recursive: true, force: true }, () => undefined)
+      throw new Error(`${info.cli} 를 안전하게 묶는 설정을 만들지 못해 실행하지 않았습니다: ${e instanceof Error ? e.message : String(e)}`)
+    }
     if (model) args.push('--model', model)
   }
 
@@ -365,6 +393,7 @@ async function runOnce(r: SubRun, until: number): Promise<{ text: string; stoppe
     let shown = '' // 화면에 보이는 답
     let final = '' // 끝났을 때 확정된 답
     let errText = ''
+    let bareError = false // 까닭 없이 상태만 온 오류 — 까닭은 stderr 에 있을 수 있다
     let stderr = ''
     let stopped = false
     let settled = false
@@ -428,17 +457,21 @@ async function runOnce(r: SubRun, until: number): Promise<{ text: string; stoppe
           if (m) errText = m
         }
       } else if (j.event === 'step_update') {
-        const s = j.step_update as { step_index?: number; step_type?: string; text_delta?: string } | undefined
+        const s = j.step_update as { step_index?: number; step_type?: string; text_delta?: string; state?: string; tool_name?: string; tool_info?: { parameters?: { query?: string } } } | undefined
+        if (r.web && s?.step_type === 'tool' && s.tool_name === 'search_web') r.web(s.tool_info?.parameters?.query ?? '', s.state !== 'ACTIVE')
         if (s?.step_type === 'agent_response' && typeof s.step_index === 'number' && s.text_delta) {
           // 도구를 쓰기 전 중얼거림이 섞이지 않게, 가장 새 응답 마디만 화면에 보인다
           agyStep.set(s.step_index, (agyStep.get(s.step_index) ?? '') + s.text_delta)
-          agyCur = Math.max(agyCur, s.step_index)
+          // 새 마디에 아직 빈칸만 왔으면 앞 마디의 글을 그대로 둔다
+          if (s.step_index > agyCur && agyStep.get(s.step_index)?.trim()) agyCur = s.step_index
           show((agyStep.get(agyCur) ?? '').trimStart())
         }
       } else if (j.event === 'result') {
         const res = j.result as { status?: string; response?: string; error?: string } | undefined
-        if (res?.status && res.status !== 'SUCCESS') errText = res.error || res.status
-        else final = res?.response ?? ''
+        if (res?.status && res.status !== 'SUCCESS') {
+          errText = res.error || res.status
+          bareError = !res.error
+        } else final = res?.response ?? ''
         // 질문 하나에 답이 끝났으니 입력을 닫아 프로그램이 끝나게 한다
         child.stdin?.end()
       }
@@ -452,9 +485,10 @@ async function runOnce(r: SubRun, until: number): Promise<{ text: string; stoppe
     child.on('close', (code) => {
       lines.end()
       settle(() => {
-        const text = (final || shown).trim()
+        const text = final.trim() || shown.trim()
+        if (bareError && stderr.trim()) errText = stderr
         if (stopped) return resolve({ text, stopped: true })
-        if (r.provider === 'gemini' && model && !text && code !== 0 && AGY_MODEL_REFUSED.test(errText || stderr)) return reject(new ModelRefused(tidyError(r.provider, errText || stderr)))
+        if (r.provider === 'gemini' && model && !text && AGY_MODEL_REFUSED.test(errText || stderr)) return reject(new ModelRefused(tidyError(r.provider, errText || stderr)))
         if (errText) return reject(new Error(tidyError(r.provider, errText)))
         if (!text) return reject(new Error(code === 0 ? `${info.cli} 가 빈 답을 보냈습니다.` : tidyError(r.provider, stderr || `종료 코드 ${code}`)))
         resolve({ text, stopped: false })

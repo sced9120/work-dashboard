@@ -2064,7 +2064,6 @@ export async function streamChat(
   let whyOff = ''
   if (!opts?.web) whyOff = '선생님이 입력 칸 아래 [인터넷 검색] 을 꺼 두었습니다. 켜면 찾아볼 수 있습니다'
   else if (choice.provider === 'exaone') whyOff = 'K-EXAONE 은 인터넷 검색을 하지 못합니다. 다른 AI 를 고르면 됩니다'
-  else if (viaSub && choice.provider === 'gemini') whyOff = 'Gemini 구독 로그인으로는 인터넷 검색을 하지 못합니다. API 키로 연결하면 됩니다'
   else if ((webOffUntil.get(offKey) ?? 0) > Date.now()) whyOff = WEB_REFUSED_WHY
   if (opts?.web && whyOff) step({ id: 'web', label: '인터넷 검색 없이 답함', state: 'warn', detail: whyOff })
   const got = newWebCollect()
