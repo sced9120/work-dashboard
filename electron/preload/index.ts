@@ -1,5 +1,6 @@
 import type { DocBundle, FilePreview } from '../../shared/bundle'
 import type { SubProvider, SubStatus } from '../../shared/subscription'
+import type { CopiesInfo } from '../../shared/copies'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type {
   AliasPair,
@@ -445,7 +446,24 @@ const api = {
     status: (p: SubProvider): Promise<SubStatus | null> => ipcRenderer.invoke('sub:status', p),
     /** 그 구독으로 고를 수 있는 모델 (Codex 는 빈 목록) */
     models: (p: SubProvider): Promise<string[]> => ipcRenderer.invoke('sub:models', p),
-    login: (p: SubProvider): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('sub:login', p)
+    login: (p: SubProvider): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('sub:login', p),
+    /** PDF → 쪽 그림 부탁 (ChatGPT · Claude 구독으로 PDF 를 보낼 때 — 3.9.16~) */
+    onRaster: (cb: (req: { id: string; data: Uint8Array; max: number }) => void): (() => void) => {
+      const handler = (_e: unknown, req: { id: string; data: Uint8Array; max: number }): void => cb(req)
+      ipcRenderer.on('sub:raster', handler)
+      return () => ipcRenderer.removeListener('sub:raster', handler)
+    },
+    rasterDone: (id: string, r: { images: Uint8Array[]; pages: number } | { error: string }): Promise<void> => ipcRenderer.invoke('sub:rasterDone', id, r)
+  },
+  /** 구독 프로그램 사본 (3.9.16~) — 크기 · 비우기(누를 때만) · 넘었다는 알림 */
+  copies: {
+    info: (): Promise<CopiesInfo> => ipcRenderer.invoke('copies:info'),
+    clean: (): Promise<{ ok: boolean; error?: string; freed: number; info: CopiesInfo }> => ipcRenderer.invoke('copies:clean'),
+    onOver: (cb: (info: CopiesInfo) => void): (() => void) => {
+      const handler = (_e: unknown, info: CopiesInfo): void => cb(info)
+      ipcRenderer.on('copies:over', handler)
+      return () => ipcRenderer.removeListener('copies:over', handler)
+    }
   },
   local: {
     load: (): Promise<LocalSettings> => ipcRenderer.invoke('local:load'),

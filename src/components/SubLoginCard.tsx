@@ -64,7 +64,7 @@ export default function SubLoginCard({ local, onChange }: Props): JSX.Element {
       <label>구독 로그인 (API 키 없이)</label>
       <div className="hint" style={{ marginBottom: 8 }}>
         ChatGPT · Claude · Google AI 구독이 있으면 API 키 없이 그 구독으로 쓸 수 있습니다. 각 회사의 <b>공식 프로그램</b>이 이 컴퓨터에 설치되어 있고 로그인되어 있어야 합니다.
-        로그인 정보는 그 프로그램이 따로 보관하며, 이 프로그램은 질문과 답만 주고받습니다. 글로 묻는 기능은 셋 다 됩니다. 사진 · 스캔 PDF 를 읽는 기능은 <b>Gemini 구독</b>만 되고, ChatGPT · Claude 구독으로는 아직 안 됩니다. 문서 스캔 · 폴더째 정리는 넣어 둔 API 키가 있으면 키를 먼저 씁니다.
+        로그인 정보는 그 프로그램이 따로 보관하며, 이 프로그램은 질문과 답만 주고받습니다. 글로 묻는 기능도, 사진 · 스캔 PDF 를 읽는 기능도 셋 다 됩니다(3.9.16~). ChatGPT · Claude 구독은 PDF 를 쪽마다 그림으로 바꿔 보냅니다. 문서 스캔 · 폴더째 정리는 넣어 둔 API 키가 있으면 키를 먼저 씁니다.
         <br />
         {SUB_FILE_NOTE}
       </div>

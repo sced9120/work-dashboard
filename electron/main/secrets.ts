@@ -76,6 +76,8 @@ interface StoredShape {
   feature_models?: Record<string, { provider?: string; model?: string }>
   sub_login?: Record<string, unknown>
   sub_use_model?: boolean
+  ai_intro_hidden?: boolean
+  copies_limit_mb?: number
   sub_models?: Record<string, unknown>
   sub_feature_models?: Record<string, { provider?: string; model?: string }>
   custom_models?: Record<string, unknown>
@@ -247,6 +249,8 @@ function readLocalSettings(): LocalSettings {
     feature_models: coerceFeatureModels(raw.feature_models),
     sub_login: coerceSubLogin(raw.sub_login),
     sub_use_model: raw.sub_use_model === true,
+    ai_intro_hidden: raw.ai_intro_hidden === true,
+    copies_limit_mb: copiesLimit(raw.copies_limit_mb),
     sub_models: coerceSubModels(raw.sub_models),
     sub_feature_models: coerceFeatureModels(raw.sub_feature_models),
     custom_models: coerceModelList(raw.custom_models),
@@ -284,6 +288,11 @@ export function localForRenderer(s: LocalSettings): LocalSettings {
   return { ...rest, vertex_sa_set: !!(vertex_sa ?? '').trim(), vertex_express_key_set: !!(vertex_express_key ?? '').trim() }
 }
 
+/** 구독 프로그램 사본 알림 기준(MB) — 0 은 끄기. 정해 둔 값만, 없으면 1GB (3.9.16~) */
+function copiesLimit(v: unknown): number {
+  return typeof v === 'number' && [0, 500, 1024, 2048].includes(v) ? v : 1024
+}
+
 export function saveLocalSettings(next: LocalSettings): void {
   const useEnc = encryptionAvailable()
   // undefined 는 "건드리지 않음" — 화면에서 온 저장은 이 둘을 싣지 않으므로 저장돼 있던 값을 지킨다. 빈 문자열이면 지운다.
@@ -307,6 +316,8 @@ export function saveLocalSettings(next: LocalSettings): void {
     feature_models: next.feature_models ?? {},
     sub_login: coerceSubLogin(next.sub_login),
     sub_use_model: next.sub_use_model === true,
+    ai_intro_hidden: next.ai_intro_hidden === true,
+    copies_limit_mb: copiesLimit(next.copies_limit_mb),
     sub_models: coerceSubModels(next.sub_models),
     sub_feature_models: coerceFeatureModels(next.sub_feature_models),
     custom_models: next.custom_models ?? {},

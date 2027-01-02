@@ -7,7 +7,7 @@ import type {
 } from '../../shared/types'
 import { AUTO_MODELS, addModel, isAutoModel, modelsFor } from '../../shared/types'
 import { geminiApiReady, geminiReady } from '../../shared/gemini'
-import { SUB_FILE_PROVIDER, defaultModelOf, filesViaSub, keyReady, savedChoice, subOn, withChoice } from '../../shared/subscription'
+import { defaultModelOf, filesViaSub, keyReady, savedChoice, subOn, subTakesFiles, withChoice } from '../../shared/subscription'
 import { LOCAL_SAVED, useGeminiSubModels, subListOf } from '../lib/subModels'
 
 interface Props {
@@ -28,12 +28,12 @@ const PROVIDER_LABEL: Record<Provider, string> = {
 }
 
 const anyApiKey = (s: LocalSettings): boolean => geminiApiReady(s) || !!s.openai_key?.trim() || !!s.claude_key?.trim()
-/** 폴더째 정리는 키가 하나라도 있으면 구독을 켰어도 API 키와 API 모델만 본다. 키가 없을 때만 Gemini 구독으로 */
+/** 폴더째 정리는 키가 하나라도 있으면 구독을 켰어도 API 키와 API 모델만 본다. 키가 없을 때만 켜 둔 구독으로 (3.9.16~ 셋 다) */
 const apiOnly = (s: LocalSettings | null, feature: AiFeature): boolean => feature === 'batch' && !(s && filesViaSub(s, anyApiKey(s)))
 
 /** 서비스에 키가 있는지 */
 function hasKey(s: LocalSettings, p: Provider, feature: AiFeature): boolean {
-  if (feature === 'batch' && !apiOnly(s, feature)) return p === SUB_FILE_PROVIDER
+  if (feature === 'batch' && !apiOnly(s, feature)) return subTakesFiles(p) && subOn(s, p)
   if (apiOnly(s, feature)) return p === 'openai' ? !!s.openai_key?.trim() : p === 'claude' ? !!s.claude_key?.trim() : p === 'gemini' && geminiApiReady(s)
   if (p === 'openai') return keyReady(s, 'openai')
   if (p === 'claude') return keyReady(s, 'claude')

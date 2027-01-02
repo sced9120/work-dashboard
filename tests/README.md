@@ -47,6 +47,9 @@ node -r ./tests/hook.cjs ./tests/run_exaone.cjs    # K-EXAONE (LG) 연결
 node -r ./tests/hook.cjs ./tests/run_modellist.cjs # [최신 목록 불러오기] — ai:listModels
 node -r ./tests/hook.cjs ./tests/run_subagy.cjs    # Gemini 구독(agy) — 모델 이름을 거절하면 모델 없이 한 번만 다시 (가짜 agy)
 node -r ./tests/hook.cjs ./tests/run_subfiles.cjs  # 사진 · 스캔 PDF 를 Gemini 구독(agy)으로 — 업무 도우미 · 문서 작업실 · 문서 스캔 · 폴더째 정리 (가짜 agy)
+node -r ./tests/hook.cjs ./tests/run_subfiles2.cjs # 사진 · 스캔 PDF 를 ChatGPT(codex) · Claude 구독으로 — PDF 는 쪽 그림 · 기록 남기지 않기 (가짜 codex · claude, 3.9.16~)
+node -r ./tests/hook.cjs ./tests/run_copies.cjs    # 구독 프로그램 사본 — 오르빗이 만든 agy 대화만 적고 · 재고 · 알리고 · 누르면 그것만 비움 (가짜 agy · 임시 HOME, 3.9.16~)
+node tests/t_subfiles3.cjs                         # 어느 구독으로 읽을지 · 모델 고르개 값 · AI 설정 안내 표 (빌드 없이, 3.9.16~)
 node ./tests/t_veil.cjs                              # 개인정보 가명처리 — 되돌리기 · 조사 · 충돌 · 토막 · 시간표
 node -r ./tests/hook.cjs ./tests/run_veil.cjs      # 글을 보내는 모든 길에서 가명으로 나가고 답 · 파일은 원래 값인지 (가짜 AI · 가짜 agy)
 node -r ./tests/hook.cjs ./tests/run_pii.cjs       # 이름 보조 탐지 — 인터넷 없이 · 안 되면 1단계로 · 놓침 견주기 (지어낸 글 40개)

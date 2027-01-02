@@ -277,7 +277,7 @@ function locked(x) {
   b = await batch('b3', async () => { await started(); await call('batch:cancel', 'b3') })
   ok(asks().length === 1 && b.last[0].status === 'error' && !b.last[1] && !left().length, '멈추기 · 임시 복사본 지움')
 
-  console.log('\n6. 키가 있으면 지금처럼 키로 · 다른 구독은 그대로 안내')
+  console.log('\n6. 키가 있으면 지금처럼 키로')
   ok(!fetched.length, `여기까지 API 로 나간 것 없음 (${fetched.length})`)
   await call('local:save', { ...sub, gemini_key: 'TEST-FAKE-KEY' })
   mode('normal')
@@ -288,11 +288,7 @@ function locked(x) {
   await call('local:save', { ...sub, openai_key: 'TEST-OA' })
   await call('ocr:run', { tab: 'k3', ids: [await pick(P.png)], note: '', model: '' })
   ok(!asks().length && fetched.length > 0 && fetched.every((u) => u.startsWith('https://api.openai.com/')), 'OpenAI 키만 있어도 키로')
-  await call('local:save', { ...sub, sub_login: { claude: true }, provider: 'claude' })
-  a = await call('ocr:run', { tab: 'k4', ids: [await pick(P.png)], note: '', model: '' })
-  ok(!a.ok && /키가 없습니다/.test(a.error), `Claude 구독만으로는 안 됨: ${a.error}`)
-  v = await call('studio:visual', { spec: '제목: 계획', pages: [{ mime: 'image/png', data: png.toString('base64') }], model: { provider: 'claude', model: 'sonnet', sub: true } })
-  ok(!v.ok && /Claude 구독 로그인으로는 그림을/.test(v.error), 'Claude 구독의 그림은 지금처럼 안내')
+  // 3.9.16~ ChatGPT · Claude 구독도 사진 · PDF 를 받는다 — tests/run_subfiles2.cjs (가짜 codex · claude)
 
   console.log(fails ? `\n실패 ${fails}` : '\n모두 통과')
   process.exit(fails ? 1 : 0)

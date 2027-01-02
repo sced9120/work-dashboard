@@ -2,7 +2,7 @@ import Icon from '../components/Icon'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { ChatAttachment, ChatMeta, ChatMode } from '../../shared/chat'
 import { geminiReady } from '../../shared/gemini'
-import { SUB_FILE_NOTE, SUB_FILE_PROVIDER, filesGoSub, keyReady, subOn } from '../../shared/subscription'
+import { SUB_SERVICE, filesGoSub, isSubProvider, keyReady, subFileNote, subOn } from '../../shared/subscription'
 import { CHAT_MODES, chatGroup } from '../../shared/chat'
 import type { HwpForm } from '../../shared/hwpform'
 import { extractTables } from '../../shared/mdtable'
@@ -1178,7 +1178,7 @@ export default function Chat({ jobTitle, onGo }: Props): JSX.Element {
             {photos && (
               <div className="note note-warn small" role="note" style={{ marginBottom: 8 }}>
                 {PHOTO_NOTE}
-                {subNote && <> 사진 · PDF 는 Gemini 구독 로그인으로 보냅니다. {SUB_FILE_NOTE}</>}
+                {subNote && model && isSubProvider(model.provider) && <> 사진 · PDF 는 {SUB_SERVICE[model.provider].name} 구독 로그인으로 보냅니다. {subFileNote(model)}</>}
               </div>
             )}
             {hasKey && (

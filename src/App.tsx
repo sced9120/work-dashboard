@@ -59,6 +59,9 @@ const Memos = lazy(() => import('./pages/Memos'))
 const Seteuk = lazy(() => import('./pages/Seteuk'))
 const Ocr = lazy(() => import('./pages/Ocr'))
 import ScrollTop from './components/ScrollTop'
+import { listenRaster } from './lib/pdfRaster'
+import CopiesNotice from './components/CopiesNotice'
+import { requestSettingsSection } from './lib/settingsNav'
 const Convert = lazy(() => import('./pages/Convert'))
 const PdfEdit = lazy(() => import('./pages/PdfEdit'))
 const Messenger = lazy(() => import('./pages/Messenger'))
@@ -137,6 +140,8 @@ function Shell(): JSX.Element {
   useEffect(() => warmPages(), [])
   // 학교 서버의 학사일정이 바뀌면 달력 · 오늘 할 일을 다시 그린다
   useEffect(() => window.api.neis.onSchool(eventsChanged), [])
+  // ChatGPT · Claude 구독으로 PDF 를 보낼 때 쪽 그림을 그려 준다
+  useEffect(() => listenRaster(), [])
   // 스캔 문서 → 엑셀 화면 밖에서 읽기가 끝나면 알린다
   useEffect(() => {
     setOcrNotifier((message, ok) => toast(message, ok ? 'ok' : 'err'))
@@ -555,6 +560,14 @@ function Shell(): JSX.Element {
         onHub={setLearnHub}
         running={learning}
         onRun={setLearning}
+      />
+
+      {/* 구독 프로그램 사본이 정해 둔 크기를 넘으면 (3.9.16~) */}
+      <CopiesNotice
+        onGo={() => {
+          requestSettingsSection('ai')
+          setPage('설정')
+        }}
       />
 
       {/* 새 버전이 나오면 무엇이 달라졌는지 먼저 보여 준다 */}

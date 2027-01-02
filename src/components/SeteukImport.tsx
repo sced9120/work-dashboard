@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import BusyButton from './BusyButton'
 import { answersToTables } from '../../shared/mdtable'
 import { geminiApiReady as geminiReady } from '../../shared/gemini'
-import { SUB_FILE_NOTE, filesViaSub } from '../../shared/subscription'
+import type { SubProvider } from '../../shared/subscription'
+import { SUB_FILE_NOTES, SUB_INFO, SUB_SERVICE, fileSubProvider } from '../../shared/subscription'
 import { fmtBytes } from '../../shared/ocr'
 import type { OcrAnswer, OcrFile } from '../../shared/ocr'
 import { SETEUK_OCR_NOTE, formToSheet, matchNoteFields, matchNotes, sheetFromPaste, studentLabel } from '../../shared/seteuk'
@@ -61,7 +62,10 @@ export default function SeteukImport({ students, actId = '', columns = [], onApp
   const [rows, setRows] = useState(0)
   const [error, setError] = useState('')
   const [hasKey, setHasKey] = useState<boolean | null>(null)
-  const [bySub, setBySub] = useState(false)
+  const [subP, setSubP] = useState<SubProvider | null>(null)
+  const bySub = subP !== null
+  const subName = subP ? SUB_SERVICE[subP].name : ''
+  const subRoute = subP ? `${subName} 구독 로그인(${SUB_INFO[subP].cli})` : ''
   const [sheets, setSheets] = useState<SeteukSheet[] | null>(null)
   const [paste, setPaste] = useState('')
   const [points, setPoints] = useState(false)
@@ -72,8 +76,9 @@ export default function SeteukImport({ students, actId = '', columns = [], onApp
     void (async () => {
       const s = await window.api.local.load()
       const api = geminiReady(s) || !!s.openai_key?.trim()
-      setBySub(filesViaSub(s, api))
-      setHasKey(api || filesViaSub(s, api))
+      const sp = api ? null : fileSubProvider(s)
+      setSubP(sp)
+      setHasKey(api || sp !== null)
     })()
     const off = window.api.ocr.onProgress((p) => {
       if (p.tab === TAB) setRows(p.rows)
@@ -324,9 +329,9 @@ export default function SeteukImport({ students, actId = '', columns = [], onApp
           ) : (
             <>
               <div className="note note-danger small">
-                <b>보내는 것:</b> 고른 파일 <b>원본 그대로</b>(학생 이름 · 학번 · 글씨 모두)를 내 {bySub ? 'Gemini 구독 로그인(Antigravity)으' : 'Gemini(없으면 OpenAI) 키'}로 보냅니다. 사진 속
+                <b>보내는 것:</b> 고른 파일 <b>원본 그대로</b>(학생 이름 · 학번 · 글씨 모두)를 내 {bySub ? `${subRoute}으` : 'Gemini(없으면 OpenAI) 키'}로 보냅니다. 사진 속
                 글자라 미리 가릴 수 없습니다. 학교 · 교육청의 생성형 AI 지침을 먼저 확인하{bySub ? '세요. ' : '고, 학생 자료는 결제를 켠 키를 쓰세요. '}
-                {bySub && `${SUB_FILE_NOTE} `}
+                {subP && `${SUB_FILE_NOTES[subP]} `}
                 초안을 받을 때와 달리 이름이 그대로 갑니다.
               </div>
               <label className="stk-agree small">

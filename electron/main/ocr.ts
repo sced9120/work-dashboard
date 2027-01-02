@@ -54,7 +54,8 @@ import { geminiModeOf } from '../../shared/gemini'
 import { geminiCredential, geminiFetch, geminiMissingText, vertexErrorText } from './vertex'
 import { readSse } from './sse'
 import { loadLocalSettings } from './secrets'
-import { SUB_FILE_PROVIDER, SUB_FILE_TYPES, filesViaSub, subHalts } from '../../shared/subscription'
+import { SUB_FILE_TYPES, fileSubProvider, subHalts, subOfModelName } from '../../shared/subscription'
+import type { SubProvider } from '../../shared/subscription'
 import { runSub, type SubTurn } from './subscription'
 
 const API = 'https://generativelanguage.googleapis.com'
@@ -111,8 +112,10 @@ interface Session {
   turns: Turn[]
   /** OpenAI 대화 */
   messages: OaMsg[]
-  /** 구독(agy) 대화 — 있으면 키 대신 구독으로 읽는다 */
+  /** 구독 대화 — 있으면 키 대신 구독으로 읽는다 */
   sub?: SubTurn[]
+  /** 구독으로 읽을 때 어느 구독인가 (3.9.16~ Gemini · ChatGPT · Claude) */
+  subProvider?: SubProvider
   /** 파일 저장소에 올린 것(Gemini: files/… · OpenAI: file-…) — 끝나면 지운다 */
   uploaded: string[]
   /** 마지막으로 받은 답 */
@@ -396,10 +399,10 @@ function generate(s: Session, onProgress: (p: OcrProgress) => void, signal: Abor
   return s.provider === 'openai' ? generateOpenai(s, onProgress, signal) : generateGemini(s, onProgress, signal)
 }
 
-/** 구독(agy)으로 한 번 묻는다 */
+/** 구독으로 한 번 묻는다 */
 async function generateSub(s: Session, onProgress: (p: OcrProgress) => void, signal: AbortSignal): Promise<OcrAnswer> {
   const report = reporter(onProgress)
-  const r = await runSub({ provider: SUB_FILE_PROVIDER, model: s.model, system: s.system, turns: s.sub ?? [], json: false, signal, onText: (t) => report(t) })
+  const r = await runSub({ provider: s.subProvider ?? 'gemini', model: s.model, system: s.system, turns: s.sub ?? [], json: false, signal, onText: (t) => report(t) })
   if (r.stopped) throw new Error('멈췄습니다.')
   // 글자를 빠짐없이 옮기는 일이라, 열지 않은 쪽이 있으면 다시 읽는다
   if (r.unread) throw new Error(r.unread)
@@ -480,8 +483,9 @@ export async function runOcr(req: OcrRequest, onProgress: (p: OcrProgress) => vo
   const geminiKey = geminiCredential(settings)
   const openaiKey = (settings.openai_key ?? '').trim()
   const asked = String(req.model ?? '')
-  // 키가 하나도 없을 때만 Gemini 구독으로 — 전에 고른 OpenAI 모델이 남아 있어도 Gemini 로 읽는다
-  const viaSub = filesViaSub(settings, !!(geminiKey || openaiKey))
+  // 키가 하나도 없을 때만 구독으로 — 켜 둔 구독 가운데 기본 서비스 → Gemini · ChatGPT · Claude 차례
+  const subP = geminiKey || openaiKey ? null : fileSubProvider(settings, subOfModelName(asked))
+  const viaSub = subP !== null
   const provider: OcrProvider = viaSub ? 'gemini' : (ocrProviderOf(asked) ?? (geminiKey || !openaiKey ? 'gemini' : 'openai'))
   const key = provider === 'openai' ? openaiKey : geminiKey
   if (!key && !viaSub) {
@@ -523,7 +527,7 @@ export async function runOcr(req: OcrRequest, onProgress: (p: OcrProgress) => vo
   // 만든이가 지침 · 기본 모델을 바꿔 두었으면 그것을 (catalog.json 의 "ocr" — 받으러 가지 않고 이 PC 에 둔 것)
   const remote = peekCatalog().ocr
   const model = viaSub
-    ? settings.sub_use_model && isGeminiModel(asked)
+    ? settings.sub_use_model && !asked.startsWith('sub:') && subP === subOfModelName(asked)
       ? asked
       : ''
     : provider === 'openai'
@@ -534,7 +538,7 @@ export async function runOcr(req: OcrRequest, onProgress: (p: OcrProgress) => vo
         ? asked
         : remote?.model || OCR_DEFAULT_MODEL
   const system = `${OCR_RULES}\n\n${remote?.prompt || OCR_AGENT_PROMPT}${provider === 'openai' ? `\n\n${OCR_OPENAI_RULES}` : ''}`
-  const s: Session = { provider, key, model, system, turns: [], messages: [], uploaded: [], last: '', ...(viaSub ? { sub: [] } : {}) }
+  const s: Session = { provider, key, model, system, turns: [], messages: [], uploaded: [], last: '', ...(viaSub ? { sub: [], subProvider: subP } : {}) }
   sessions.set(tab, s)
   try {
     if (viaSub) {
