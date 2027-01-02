@@ -118,6 +118,10 @@ export interface LocalSettings {
   sub_login?: Partial<Record<'openai' | 'claude' | 'gemini', boolean>>
   /** 구독 로그인에서 설정의 모델 이름을 프로그램에 그대로 넘길지(켜면) — 끄면 프로그램이 알아서 고른다(기본) */
   sub_use_model?: boolean
+  /** AI 설정 첫 안내 창을 [다시 띄우지 않기] 로 닫음 (3.9.16~) */
+  ai_intro_hidden?: boolean
+  /** 구독 프로그램이 이 PC 에 남긴 사본이 이만큼(MB) 넘으면 알린다. 0 은 끄기, 기본 1024 (3.9.16~) */
+  copies_limit_mb?: number
   /** 구독 로그인으로 쓸 때의 기본 모델 · 화면별 선택 (3.9.14~) — API · Vertex 가 쓰는 아래 *_model · feature_models 와 섞이지 않게 따로 둔다 */
   sub_models?: Partial<Record<'openai' | 'claude' | 'gemini', string>>
   sub_feature_models?: FeatureModels

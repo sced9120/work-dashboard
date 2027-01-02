@@ -31,7 +31,8 @@ import {
 import { useToast } from '../lib/toast'
 import { requestSettingsSection } from '../lib/settingsNav'
 import { useGeminiSubModels } from '../lib/subModels'
-import { SUB_FILE_NOTE, filesViaSub } from '../../shared/subscription'
+import type { SubProvider } from '../../shared/subscription'
+import { SUB_CLAUDE_MODELS, SUB_FILE_NOTES, SUB_FILE_PROVIDERS, SUB_INFO, SUB_SERVICE, fileSubProvider, subOfModelName, subOn } from '../../shared/subscription'
 
 interface Props {
   onGo: (p: PageId) => void
@@ -45,12 +46,16 @@ export interface OcrModels {
   groups: { provider: OcrProvider; label: string; models: string[]; recommended: string }[]
   /** 아무것도 고르지 않았을 때 쓸 모델 */
   fallback: string
-  /** 키가 없어 Gemini 구독 로그인(agy)으로 읽는가 */
+  /** 키가 없어 구독 로그인으로 읽는가 */
   viaSub: boolean
+  /** 따로 고르지 않았을 때 읽을 구독 */
+  sub: SubProvider | null
 }
 
 /** 구독에서 모델을 넘기지 않을 때 고르개에 보일 말 */
 const SUB_DEFAULT = '구독 프로그램이 고르는 모델'
+/** 구독에서 모델을 넘기지 않을 때의 값 — 어느 구독인지만 알린다 */
+const subPick = (p: SubProvider): string => `sub:${p}`
 
 const WHO: Record<OcrProvider, { name: string; company: string }> = {
   gemini: { name: 'Gemini', company: 'Google' },
@@ -83,8 +88,10 @@ function TabView({ tab, hasKey, models, onGo }: { tab: OcrTab; hasKey: boolean |
   }, [tab.model, models])
   const who = WHO[ocrProviderOf(model) ?? 'gemini']
   const bySub = models.viaSub
+  const subP = bySub ? (subOfModelName(model) ?? models.sub ?? 'gemini') : null
   /** 보내는 길 — 키인지 구독인지 늘 보이게 */
-  const route = bySub ? 'Gemini 구독 로그인(Antigravity)으로' : `${who.name} 키로`
+  const route = subP ? `${SUB_SERVICE[subP].name} 구독 로그인(${SUB_INFO[subP].cli})으로` : `${who.name} 키로`
+  const company = subP ? SUB_SERVICE[subP].company : who.company
 
   useEffect(() => {
     if (!tab.busy) return
@@ -224,10 +231,10 @@ function TabView({ tab, hasKey, models, onGo }: { tab: OcrTab; hasKey: boolean |
               style={{ width: 'auto', minWidth: 220 }}
             >
               {models.groups.map((g) => (
-                <optgroup key={g.provider} label={g.label}>
+                <optgroup key={g.label} label={g.label}>
                   {g.models.map((m) => (
                     <option key={m} value={m}>
-                      {m}
+                      {m.startsWith('sub:') ? SUB_DEFAULT : m}
                       {m === g.recommended ? ' (권장)' : ''}
                     </option>
                   ))}
@@ -236,7 +243,7 @@ function TabView({ tab, hasKey, models, onGo }: { tab: OcrTab; hasKey: boolean |
             </select>
             <div className="hint">
               {bySub
-                ? 'API 키가 없어 Gemini 구독 로그인으로 읽습니다. 4쪽씩 한 묶음, 하나씩 차례로 읽어 키로 읽을 때보다 느립니다. HEIC 사진은 보내지 못합니다. 키를 넣으면 키로 읽습니다.'
+                ? `API 키가 없어 ${SUB_SERVICE[subP ?? 'gemini'].name} 구독 로그인으로 읽습니다. 4쪽씩 한 묶음, 하나씩 차례로 읽어 키로 읽을 때보다 느립니다.${subP && subP !== 'gemini' ? ' PDF 는 쪽마다 그림으로 바꿔 보냅니다.' : ''} HEIC 사진은 보내지 못합니다. 키를 넣으면 키로 읽습니다.`
                 : who.name === 'OpenAI'
                 ? '사진은 높은 해상도(detail high)로, PDF 는 파일 그대로 보내고, 생각은 짧게 합니다. HEIC 사진은 OpenAI 가 읽지 못합니다.'
                 : '그림을 높은 해상도로 보고(High-Res), 생각은 짧게, 검색 · 도구는 쓰지 않습니다.'}{' '}
@@ -252,11 +259,11 @@ function TabView({ tab, hasKey, models, onGo }: { tab: OcrTab; hasKey: boolean |
 
       <div className="card ocr-send">
         <div className="note note-danger small" style={{ marginBottom: 10 }}>
-          <b>보내는 것:</b> 고른 파일 <b>원본 그대로</b>(학생 이름 · 학번 · 글씨 모두)를 내 {route} {who.company} 에 보냅니다. 사진 속 글자라
+          <b>보내는 것:</b> 고른 파일 <b>원본 그대로</b>(학생 이름 · 학번 · 글씨 모두)를 내 {route} {company} 에 보냅니다. 사진 속 글자라
           미리 가릴 수 없습니다.
           <br />
           {bySub ? (
-            <>구독 계정의 활동 기록 · 학습 설정에 따라 Google 이 내용을 보관하거나 쓸 수 있습니다. {SUB_FILE_NOTE} </>
+            <>구독 계정의 활동 기록 · 학습 설정에 따라 {company} 가 내용을 보관하거나 쓸 수 있습니다. {SUB_FILE_NOTES[subP ?? 'gemini']} </>
           ) : who.name === 'OpenAI' ? (
             <>OpenAI 는 API 로 보낸 내용을 기본으로 학습에 쓰지 않는다고 밝히지만, 남용 감시를 위해 일정 기간 보관할 수 있습니다. </>
           ) : (
@@ -382,8 +389,8 @@ export default function Ocr({ onGo }: Props): JSX.Element {
   const ask = useConfirm()
   const { tabs, active } = useOcrTabs()
   const remote = useCatalog().catalog.ocr
-  const [keys, setKeys] = useState<{ gemini: boolean; openai: boolean; sub: boolean; useModel: boolean } | null>(null)
-  const subModels = useGeminiSubModels(!!keys?.sub && keys.useModel)
+  const [keys, setKeys] = useState<{ gemini: boolean; openai: boolean; sub: boolean; subs: SubProvider[]; first: SubProvider | null; useModel: boolean } | null>(null)
+  const subModels = useGeminiSubModels(!!keys?.subs.includes('gemini') && keys.useModel)
   const [lists, setLists] = useState<{ gemini: string[]; openai: string[] }>({ gemini: [], openai: [] })
   const tab = tabs.find((t) => t.id === active) ?? tabs[0]
   const hasKey = keys ? keys.gemini || keys.openai || keys.sub : null
@@ -411,11 +418,13 @@ export default function Ocr({ onGo }: Props): JSX.Element {
     const oRec = remote.openaiModel || OCR_OPENAI_MODEL
     if (keys?.gemini) groups.push({ provider: 'gemini', label: 'Google Gemini', models: [...new Set([gRec, ...lists.gemini])], recommended: gRec })
     if (keys?.openai) groups.push({ provider: 'openai', label: 'OpenAI', models: [...new Set([oRec, ...lists.openai])], recommended: oRec })
-    if (keys?.sub) {
-      const list = keys.useModel ? subModels : [SUB_DEFAULT]
-      groups.push({ provider: 'gemini', label: 'Google Gemini · 구독', models: list, recommended: list[0] })
+    // 키가 없으면 켜 둔 구독마다 (3.9.16~ Gemini · ChatGPT · Claude). 먼저 쓸 구독을 맨 위에
+    const subs = keys?.sub ? [...keys.subs].sort((a, b) => Number(b === keys.first) - Number(a === keys.first)) : []
+    for (const p of subs) {
+      const list = keys?.useModel && p === 'gemini' ? subModels : keys?.useModel && p === 'claude' ? [...SUB_CLAUDE_MODELS] : [subPick(p)]
+      groups.push({ provider: p === 'openai' ? 'openai' : 'gemini', label: `${SUB_SERVICE[p].name} · 구독`, models: list, recommended: list[0] })
     }
-    return { groups, fallback: groups[0]?.recommended ?? gRec, viaSub: !!keys?.sub }
+    return { groups, fallback: groups[0]?.recommended ?? gRec, viaSub: !!keys?.sub, sub: keys?.first ?? null }
   }, [keys, subModels, lists, remote.model, remote.openaiModel])
 
   useEffect(() => {
@@ -424,7 +433,8 @@ export default function Ocr({ onGo }: Props): JSX.Element {
     void (async () => {
       const s = await window.api.local.load()
       const api = { gemini: geminiReady(s), openai: !!s.openai_key?.trim() }
-      setKeys({ ...api, sub: filesViaSub(s, api.gemini || api.openai), useModel: !!s.sub_use_model })
+      const first = api.gemini || api.openai ? null : fileSubProvider(s)
+      setKeys({ ...api, sub: first !== null, subs: SUB_FILE_PROVIDERS.filter((p) => subOn(s, p)), first, useModel: !!s.sub_use_model })
       setLists({ gemini: modelsFor('gemini', s.custom_models, s.hidden_models), openai: modelsFor('openai', s.custom_models, s.hidden_models) })
     })()
     // 화면을 떠나도 읽던 것은 계속 읽는다 — 올려 둔 파일은 탭을 닫거나 프로그램을 끌 때 지운다

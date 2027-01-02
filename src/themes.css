@@ -11337,3 +11337,21 @@ button.link { padding-block: 3px; margin-block: -3px; }
   :root .cw-back:has(.sg) { padding: 6px; }
   .sg .cw-head, .sg .cw-foot { padding-block: 7px; }
 }
+
+/* ================= AI 설정 첫 안내 — 서비스별 기능 표 (v3.9.16) ================= */
+.ai-intro { width: min(960px, 100%); height: min(780px, 100%); }
+.ai-table-wrap { overflow-x: auto; margin: 0 0 8px; }
+.ai-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.ai-table th,
+.ai-table td { padding: 8px 10px; border: 1px solid var(--border); vertical-align: top; text-align: left; }
+.ai-table thead th { background: var(--surface-2); font-weight: 700; white-space: nowrap; }
+.ai-table tbody th { font-weight: 600; min-width: 140px; }
+.ai-table small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.ai-table td > span { font-weight: 700; }
+.ai-table td.ai-yes > span { color: var(--ok, #1a7f37); }
+.ai-table td.ai-part > span { color: var(--warn, #9a6700); }
+.ai-table td.ai-no > span { color: var(--danger, #cf222e); }
+.ai-diff td { min-width: 200px; }
+.ai-intro-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.ai-table .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.copies-notice { position: fixed; right: 20px; bottom: 20px; z-index: 250; display: flex; align-items: center; gap: 8px; max-width: min(640px, calc(100vw - 40px)); box-shadow: 0 12px 30px -10px color-mix(in srgb, #000 40%, transparent); }

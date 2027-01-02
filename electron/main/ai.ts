@@ -37,7 +37,7 @@ import { EXAONE_NO_LIST, VERTEX_NO_LIST, listRequestFor, parseModelList } from '
 import { geminiCredential, geminiFetch, geminiMissingText, vertexErrorText } from './vertex'
 import { runSub } from './subscription'
 import type { SubTurn } from './subscription'
-import { SUB_FILE_PROVIDER, SUB_FILE_TYPES, defaultModelOf, fitChoice, isSubProvider, savedChoice, subOn } from '../../shared/subscription'
+import { SUB_FILE_TYPES, SUB_INFO, defaultModelOf, fitChoice, isSubProvider, savedChoice, subOn, subPdfAsImages, subTakesFiles } from '../../shared/subscription'
 import { SETEUK_CHAT_KNOWLEDGE, wantsSeteukKnowledge } from '../../shared/seteukKnowledge'
 import { readSse } from './sse'
 import type { ChatSendTurn, ChatStreamReply, ChatStreamRequest } from '../../shared/chat'
@@ -1656,7 +1656,7 @@ export function richTurns(history: ChatSendTurn[], provider: Provider, query = '
       } else {
         room -= size
         files.push({ mime, data: fs.readFileSync(p).toString('base64'), ...(fresh.has(a) ? {} : { old: true }) })
-        notes.push(`[올린 ${mime === 'application/pdf' ? 'PDF' : '사진'}${named} — ${viaSub && provider !== SUB_FILE_PROVIDER ? '구독 로그인으로는 보내지 못함' : '파일을 함께 보냅니다'}]`)
+        notes.push(`[올린 ${mime === 'application/pdf' ? 'PDF' : '사진'}${named} — ${viaSub && !subTakesFiles(provider) ? '구독 로그인으로는 보내지 못함' : '파일을 함께 보냅니다'}]`)
       }
     }
     const content = String(t.content ?? '')
@@ -2152,13 +2152,20 @@ export async function streamChat(
   }
   try {
     if (key === SUB_KEY && isSubProvider(choice.provider)) {
-      const reads = choice.provider === SUB_FILE_PROVIDER
+      const reads = subTakesFiles(choice.provider)
       const sub: SubTurn[] = turns.map((t) => ({
         role: t.role,
         text: t.text,
         ...(t.files.length ? (reads ? { files: t.files.map((f) => ({ mime: f.mime, data: Buffer.from(f.data, 'base64'), ...(f.old ? { old: true } : {}) })) } : { dropped: t.files.length }) : {})
       }))
-      if (reads && turns.some((t) => t.files.length)) step({ id: 'subfiles', label: '사진 · PDF 는 이번 답에만 쓰는 임시 복사본으로 Antigravity 에 보냄', state: 'done', detail: '임시 복사본은 답을 받으면 지움 · Antigravity 프로그램은 자기 기록(.gemini 폴더)에 사본을 남김' })
+      if (reads && turns.some((t) => t.files.length)) {
+        const cli = SUB_INFO[choice.provider].cli
+        step(
+          choice.provider === 'gemini'
+            ? { id: 'subfiles', label: '사진 · PDF 는 이번 답에만 쓰는 임시 복사본으로 Antigravity 에 보냄', state: 'done', detail: '임시 복사본은 답을 받으면 지움 · Antigravity 프로그램은 자기 기록(.gemini 폴더)에 사본을 남김' }
+            : { id: 'subfiles', label: `사진 · PDF 는 그림으로 바꿔 ${cli} 에 보냄`, state: 'done', detail: `PDF 는 쪽마다 그림 한 장 · 한 번에 그림 20장까지 · ${cli} 는 기록을 남기지 않게 부름` }
+        )
+      }
       const r = await runSub({ provider: choice.provider, model: subModel(settings, choice.model), system: sysFor(!!web), turns: sub, json: false, signal, onText: seen, ...(web ? { web: (q: string, done: boolean) => (addQuery(got, q), web.onSearch(done)) } : {}) })
       if (r.unread) step({ id: 'unread', label: '올린 파일을 다 열어 보지 않고 답함', state: 'warn', detail: r.unread })
       return { ...wrap(r.text), finish: r.stopped ? 'stopped' : 'stop', stopped: r.stopped }
@@ -2251,7 +2258,7 @@ export async function chatStream(
   if (dropped) step({ id: 'history', label: `대화가 길어 앞의 ${dropped}마디는 빼고 보냄`, state: 'warn', detail: '올린 파일은 그대로 실음' })
   if (atts.length) {
     const bin = atts.filter((a) => a.kind !== 'text').length
-    step({ id: 'files', label: `올린 파일 ${atts.length}개를 실음`, state: 'done', detail: [atts.length - bin ? `글 ${atts.length - bin}개` : '', bin ? (bySub && choice.provider !== SUB_FILE_PROVIDER ? `사진 · PDF ${bin}개는 구독 로그인으로 보내지 못해 뺌` : `사진 · PDF ${bin}개는 파일 그대로`) : ''].filter(Boolean).join(' · ') })
+    step({ id: 'files', label: `올린 파일 ${atts.length}개를 실음`, state: 'done', detail: [atts.length - bin ? `글 ${atts.length - bin}개` : '', bin ? (bySub && !subTakesFiles(choice.provider) ? `사진 · PDF ${bin}개는 구독 로그인으로 보내지 못해 뺌` : bySub && subPdfAsImages(choice.provider) ? `사진 · PDF ${bin}개는 그림으로(PDF 는 쪽마다)` : `사진 · PDF ${bin}개는 파일 그대로`) : ''].filter(Boolean).join(' · ') })
   }
   if (longs.size) step({ id: 'long', label: '긴 파일은 필요한 대목만 골라 실음', state: 'warn', detail: [...longs.values()].join(' · ') })
   if (!rawTurns.length || rawTurns[rawTurns.length - 1].role !== 'user') return { ok: false, answer: '', sources: [], error: '보낼 질문이 없습니다.' }
@@ -2383,9 +2390,9 @@ export async function askStudio(
   if (!key) throw new Error(choice.provider === 'gemini' ? geminiMissingText(settings) : `${PROVIDER_LABEL[choice.provider]} API 키가 설정되지 않았습니다.`)
   if (key === SUB_KEY) {
     if (images.length) {
-      if (choice.provider !== SUB_FILE_PROVIDER) throw new Error(`${PROVIDER_LABEL[choice.provider]} 구독 로그인으로는 그림을 함께 보낼 수 없습니다. Gemini 구독을 고르거나, 설정 → AI 연결에서 API 키를 넣어 주세요.`)
+      if (!subTakesFiles(choice.provider)) throw new Error(`${PROVIDER_LABEL[choice.provider]} 구독 로그인으로는 그림을 함께 보낼 수 없습니다. 설정 → AI 연결에서 API 키를 넣어 주세요.`)
       const files = images.map((im) => ({ mime: im.mime, data: Buffer.from(im.data, 'base64') }))
-      const r = await runSub({ provider: SUB_FILE_PROVIDER, model: subModel(settings, choice.model), system, turns: [{ role: 'user', text: user, files }], json: false, ...(signal ? { signal } : {}) })
+      const r = await runSub({ provider: choice.provider, model: subModel(settings, choice.model), system, turns: [{ role: 'user', text: user, files }], json: false, ...(signal ? { signal } : {}) })
       return r.text
     }
     return chatModel(settings, 'scenario', override, system, [{ role: 'user', content: user }], false, signal)

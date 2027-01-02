@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { LocalSettings } from '../../shared/types'
 import type { SubProvider, SubStatus } from '../../shared/subscription'
-import { SUB_FILE_NOTE, SUB_INFO, keyReady, subOn } from '../../shared/subscription'
+import { SUB_FILE_NOTES, SUB_INFO, keyReady, subOn } from '../../shared/subscription'
 import type { GuideStep, SubSaved } from '../../shared/subguide'
 import { GEMINI_SCHOOL_NOTE, GEMINI_SCHOOL_URL, GUIDE_LABEL, GUIDE_READY, guidePatch, guideSteps, mergeSaved, startStep, stepBlock, troublesAt } from '../../shared/subguide'
 import { geminiReady } from '../../shared/gemini'
@@ -328,19 +328,18 @@ export default function SubGuide({ provider: p, onSaved, onClose }: Props): JSX.
                   <b>되는 일</b>
                   <ul className="sg-list">
                     <li>업무 도우미, 공문 정리, 학교 문서, 세특 초안처럼 글로 묻는 일</li>
-                    {p === 'gemini' && <li>사진 · 스캔 PDF 읽기 (문서 스캔, 폴더째 정리)</li>}
+                    <li>사진 · 스캔 PDF 읽기 (문서 스캔, 폴더째 정리){p !== 'gemini' && '. PDF 는 쪽마다 그림으로 바꿔 보냅니다'}</li>
                   </ul>
                 </div>
                 <div>
                   <b>안 되는 일</b>
                   <ul className="sg-list">
-                    {p !== 'gemini' && <li>사진 · 스캔 PDF 읽기. Gemini 구독이나 API 키가 필요합니다</li>}
                     <li>구독 한도를 넘겨 쓰는 일. 한도는 구독의 것을 그대로 따릅니다</li>
-                    {p === 'gemini' && <li>HEIC 사진 읽기. JPG 로 바꿔서 올려 주세요</li>}
+                    <li>HEIC 사진 읽기. JPG 로 바꿔서 올려 주세요</li>
                   </ul>
                 </div>
               </div>
-              {p === 'gemini' && <div className="note note-warn">{SUB_FILE_NOTE}</div>}
+              <div className={`note ${p === 'gemini' ? 'note-warn' : 'note-info'}`}>{SUB_FILE_NOTES[p]}</div>
             </>
           )}
 

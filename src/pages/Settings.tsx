@@ -20,6 +20,8 @@ import NeisSettings from '../components/NeisSettings'
 import ThemeSettings from '../components/ThemeSettings'
 import ShellSettings from '../components/ShellSettings'
 import SubLoginCard from '../components/SubLoginCard'
+import AiIntro from '../components/AiIntro'
+import CopiesCard from '../components/CopiesCard'
 import { defaultModelOf, subOn } from '../../shared/subscription'
 import { LOCAL_SAVED, subListOf, useGeminiSubModels } from '../lib/subModels'
 import MenuSettings from '../components/MenuSettings'
@@ -106,6 +108,9 @@ export default function Settings({ onProfileChanged }: Props): JSX.Element {
   // 의견 설문지 주소가 아직 없으면(받는 중 · 빠짐) 그 묶음 대신 첫 묶음을 보여 준다
   const current = shown.find((x) => x.id === section) ?? shown[0]
   const active = current.id
+  /** AI 설정 첫 안내 — first: 처음 저절로 뜬 것 */
+  const [intro, setIntro] = useState<{ first: boolean } | null>(null)
+  const introTried = useRef(false)
   const layoutRef = useRef<HTMLDivElement>(null)
 
   const go = (id: SettingsSection): void => {
@@ -139,6 +144,23 @@ export default function Settings({ onProfileChanged }: Props): JSX.Element {
       setEncrypted(await window.api.local.encrypted())
     })()
   }, [])
+
+  // AI 연결을 처음 열면 안내 창 — [다시 띄우지 않기] 로 닫았으면 띄우지 않는다. 이 화면을 연 동안 한 번만
+  useEffect(() => {
+    if (active !== 'ai' || introTried.current) return
+    introTried.current = true
+    void window.api.local.load().then((l) => {
+      if (!l.ai_intro_hidden) setIntro({ first: true })
+    })
+  }, [active])
+  const closeIntro = async (hide: boolean): Promise<void> => {
+    setIntro(null)
+    if (!hide) return
+    // 다른 칸(아직 저장하지 않은 것 포함)은 건드리지 않게 방금 읽은 것 위에 이 칸만 얹는다
+    const latest = await window.api.local.load()
+    await window.api.local.save({ ...latest, ai_intro_hidden: true })
+    setLocal((l) => ({ ...l, ai_intro_hidden: true }))
+  }
 
   const saveProfile = async (): Promise<void> => {
     if (!job.trim()) {
@@ -340,6 +362,7 @@ export default function Settings({ onProfileChanged }: Props): JSX.Element {
 
   return (
     <>
+      {intro && <AiIntro first={intro.first} onClose={(h) => void closeIntro(h)} />}
       <div className="page-head">
         <h1>설정</h1>
         <p>옆 메뉴에서 묶음을 고르면 그 설정만 보여 줍니다.</p>
@@ -483,6 +506,13 @@ export default function Settings({ onProfileChanged }: Props): JSX.Element {
               <div className="card">
                 <div className="card-title">AI 연결</div>
 
+                <div className="note ai-intro-bar">
+                  <span style={{ flex: 1 }}>구독 로그인과 API 키, 무엇이 다른가요? 서비스마다 되는 기능도 표로 볼 수 있습니다.</span>
+                  <button type="button" className="btn btn-sm" onClick={() => setIntro({ first: false })}>
+                    차이 다시 보기
+                  </button>
+                </div>
+
                 <div className="note" style={{ marginBottom: 10 }}>
                   키를 넣으면 한 반을 한 번에 받고, [자동 고쳐쓰기]·[근거 확인]을 쓸 수 있습니다. 키 없이도 [요청 글 복사]로 끝까지 할 수 있습니다.
                 </div>
@@ -498,6 +528,8 @@ export default function Settings({ onProfileChanged }: Props): JSX.Element {
                 </div>
 
                 <SubLoginCard local={local} onChange={setLocal} />
+
+                <CopiesCard />
 
                 <div className="field">
                   <label>사용할 서비스</label>

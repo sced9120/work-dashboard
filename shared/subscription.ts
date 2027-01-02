@@ -42,13 +42,35 @@ export const SUB_INFO: Record<SubProvider, { plan: string; cli: string; bin: str
   }
 }
 
-/** 구독으로 사진 · PDF 까지 보낼 수 있는 서비스 — 실제로 전달되는 것을 확인한 프로그램만 (agy) */
+/**
+ * 구독으로 사진 · PDF 까지 보낼 수 있는 서비스 (3.9.16~ 셋 다).
+ *  - Gemini(agy): 이번 실행의 폴더에 복사해 둔 파일을 read_file 로 연다(PDF 그대로)
+ *  - ChatGPT(codex): 그림은 codex 의 그림 첨부(--image)로. PDF 는 받지 못해 오르빗이 쪽마다 그림으로 바꿔 보낸다
+ *  - Claude(claude): 그림은 질문에 바로 싣는다(stream-json 입력). PDF 는 쪽마다 그림으로 바꿔 싣는다
+ */
+export const SUB_FILE_PROVIDERS: readonly SubProvider[] = ['gemini', 'openai', 'claude']
+/** 예전 이름 — 따로 고른 것이 없을 때 먼저 쓰는 구독 */
 export const SUB_FILE_PROVIDER: SubProvider = 'gemini'
+/** 이 구독으로 사진 · PDF 를 보낼 수 있는가 */
+export const subTakesFiles = (p: string): p is SubProvider => isSubProvider(p) && SUB_FILE_PROVIDERS.includes(p)
+/** PDF 를 쪽 그림으로 바꿔 보내는 구독 (agy 만 PDF 를 그대로 연다) */
+export const subPdfAsImages = (p: string): boolean => p === 'openai' || p === 'claude'
 /** 구독으로 보낼 수 있는 파일 형식 → 임시 복사본의 확장자 */
 export const SUB_FILE_TYPES: Record<string, string> = { 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }
-/** 사진 · 스캔을 읽는 화면의 안내 — 공식 프로그램이 이 PC 에 남기는 것 */
+/** 쪽 그림으로 한 번에 보내는 그림 수의 상한 — 넘는 쪽은 보내지 않고 알린다 */
+export const SUB_MAX_IMAGES = 20
+
+/** 사진 · 스캔을 읽는 화면의 안내 — 공식 프로그램이 이 PC 에 남기는 것 (Gemini) */
 export const SUB_FILE_NOTE =
-  'Antigravity 프로그램은 주고받은 대화와 보낸 사진 · PDF 의 사본을 이 PC 의 사용자 폴더 안 .gemini/antigravity-cli 에 따로 남깁니다. 오르빗이 만든 임시 복사본은 바로 지우지만, 그쪽에 남은 것은 오르빗이 지우지 못합니다.'
+  'Antigravity 프로그램은 주고받은 대화와 보낸 사진 · PDF 의 사본을 이 PC 의 사용자 폴더 안 .gemini/antigravity-cli 에 따로 남깁니다. 오르빗이 만든 임시 복사본은 바로 지우고, 그쪽에 쌓인 사본은 [설정 → AI 연결 → 구독 프로그램 사본] 에서 비울 수 있습니다.'
+/** 서비스마다 PC 에 남는 것 */
+export const SUB_FILE_NOTES: Record<SubProvider, string> = {
+  gemini: SUB_FILE_NOTE,
+  openai: 'Codex 는 대화 기록을 남기지 않게(--ephemeral) 부릅니다. 보낸 사진 · PDF 쪽 그림은 이번 답에만 쓰고 바로 지웁니다.',
+  claude: 'Claude Code 는 대화 기록을 남기지 않게(--no-session-persistence) 부릅니다. 사진 · PDF 쪽 그림은 질문에 바로 실어 보내고 파일로 남기지 않습니다.'
+}
+/** 이 모델로 보낼 때의 안내 (구독이 아니면 빈 글) */
+export const subFileNote = (c: ModelChoice | null | undefined): string => (c?.sub === true && isSubProvider(c.provider) ? SUB_FILE_NOTES[c.provider] : '')
 
 /** 구독 로그인으로 쓰기로 한 서비스 (이 PC 의 설정) */
 export type SubLogin = Partial<Record<SubProvider, boolean>>
@@ -66,13 +88,40 @@ export function subOn(l: SubSettings | null | undefined, p: string): boolean {
   return isSubProvider(p) && l?.sub_login?.[p] === true
 }
 
-/** 사진 · 스캔을 읽는 기능(문서 스캔 · 폴더째 정리)을 구독으로 할 것인가 — 쓸 수 있는 API 키가 하나도 없을 때만. 키가 있으면 지금처럼 키를 쓴다 */
-export function filesViaSub(l: SubSettings | null | undefined, anyKey: boolean): boolean {
-  return !anyKey && subOn(l, SUB_FILE_PROVIDER)
+/**
+ * 사진 · 스캔을 읽는 기능(문서 스캔 · 폴더째 정리)을 어느 구독으로 할까 — 쓸 수 있는 API 키가 하나도 없을 때만.
+ * want(화면에서 고른 것) → 기본 서비스 → Gemini · ChatGPT · Claude 차례로, 켜 둔 구독 가운데 처음 것. 없으면 null
+ */
+export function fileSubProvider(l: (SubSettings & { provider?: string }) | null | undefined, want?: string | null): SubProvider | null {
+  for (const p of [want ?? '', l?.provider ?? '', ...SUB_FILE_PROVIDERS]) if (subTakesFiles(p) && subOn(l, p)) return p
+  return null
 }
 
-/** 이 모델로 보내면 사진 · PDF 가 구독 프로그램에 남는가 — 보내기 전에 SUB_FILE_NOTE 를 보일 때 */
-export const filesGoSub = (c: ModelChoice | null | undefined): boolean => c?.sub === true && c.provider === SUB_FILE_PROVIDER
+/** 구독 이름 · 회사 — 화면 글에 쓴다 */
+export const SUB_SERVICE: Record<SubProvider, { name: string; company: string }> = {
+  gemini: { name: 'Gemini', company: 'Google' },
+  openai: { name: 'ChatGPT', company: 'OpenAI' },
+  claude: { name: 'Claude', company: 'Anthropic' }
+}
+
+/** 모델 고르개의 값이 어느 구독 것인가 — "sub:gemini" 같은 표시(프로그램이 고르는 모델) 또는 모델 이름. 모르면 null */
+export function subOfModelName(m: string | null | undefined): SubProvider | null {
+  const v = String(m ?? '').trim()
+  const t = /^sub:(gemini|openai|claude)$/.exec(v)
+  if (t) return t[1] as SubProvider
+  if (/^gemini-/i.test(v)) return 'gemini'
+  if (/^(gpt-|chatgpt-|o\d|codex)/i.test(v)) return 'openai'
+  if (/^(claude-|opus|sonnet|haiku|fable)/i.test(v)) return 'claude'
+  return null
+}
+
+/** 사진 · 스캔을 읽는 기능을 구독으로 할 것인가 — 키가 있으면 지금처럼 키를 쓴다 */
+export function filesViaSub(l: (SubSettings & { provider?: string }) | null | undefined, anyKey: boolean): boolean {
+  return !anyKey && fileSubProvider(l) !== null
+}
+
+/** 이 모델로 보내면 사진 · PDF 가 구독 프로그램으로 가는가 — 보내기 전에 안내를 보일 때 */
+export const filesGoSub = (c: ModelChoice | null | undefined): boolean => c?.sub === true && subTakesFiles(c.provider)
 
 /**
  * agy 의 read_file 한 번에 실제로 열리는 PDF 쪽 [처음, 끝] (1.6.7 에서 재어 봄).

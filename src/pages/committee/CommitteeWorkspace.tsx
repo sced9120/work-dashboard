@@ -16,7 +16,7 @@ import { useConfirm } from '../../lib/confirm'
 import { drawPdfPage, openPdf } from '../../lib/pdfRender'
 import { requestSettingsSection } from '../../lib/settingsNav'
 import { todayStr } from '../../lib/util'
-import { SUB_FILE_NOTE, filesGoSub } from '../../../shared/subscription'
+import { SUB_SERVICE, filesGoSub, isSubProvider, subFileNote } from '../../../shared/subscription'
 import ModelPicker from '../../components/ModelPicker'
 import PrivacyBox from '../../components/PrivacyBox'
 import StandardPicker, { appendStandards } from '../../components/StandardPicker'
@@ -538,7 +538,7 @@ export default function CommitteeWorkspace({ c }: { c: CommitteeState }): JSX.El
           )}
           {!form && st.sendImages && filesGoSub(model) && sources.some((s) => s.kind === 'image' || s.kind === 'scan') && (
             <div className="note note-warn small" style={{ marginTop: 8 }}>
-              Gemini 구독 로그인으로 보냅니다. {SUB_FILE_NOTE}
+              {model && isSubProvider(model.provider) ? SUB_SERVICE[model.provider].name : ''} 구독 로그인으로 보냅니다. {subFileNote(model)}
             </div>
           )}
           {!form && examples.length > 0 && (
@@ -689,7 +689,7 @@ export default function CommitteeWorkspace({ c }: { c: CommitteeState }): JSX.El
           </div>
           {st.planKind === 'studio' && filesGoSub(model) && (
             <div className="note note-warn small" style={{ marginTop: 8 }}>
-              [AI가 눈으로 보고 고치기]는 쪽 그림을 Gemini 구독 로그인으로 보냅니다. {SUB_FILE_NOTE}
+              [AI가 눈으로 보고 고치기]는 쪽 그림을 {model && isSubProvider(model.provider) ? SUB_SERVICE[model.provider].name : ''} 구독 로그인으로 보냅니다. {subFileNote(model)}
             </div>
           )}
           <section className="studio-preview ws-preview" aria-label="쪽 미리보기">

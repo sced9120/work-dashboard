@@ -2,7 +2,8 @@ import Icon from './Icon'
 import { useEffect, useMemo, useState } from 'react'
 import type { BatchStudent } from '../../shared/batch'
 import { geminiApiReady as geminiReady } from '../../shared/gemini'
-import { SUB_FILE_NOTE, filesViaSub } from '../../shared/subscription'
+import type { SubProvider } from '../../shared/subscription'
+import { SUB_FILE_NOTES, SUB_INFO, SUB_SERVICE, fileSubProvider } from '../../shared/subscription'
 import { BATCH_DEFAULT_ITEMS, batchTable, lengthOk, seteukLength } from '../../shared/batch'
 import type { BatchOptions, BatchRow } from '../../shared/batch'
 import { planBatchSend, planNewActFromBatch } from '../../shared/batchSend'
@@ -336,7 +337,10 @@ export default function FolderBatch({ onSettings, onGo }: { onSettings: () => vo
   const [model, setModel] = useState<ModelChoice | null>(null)
   const [hasKey, setHasKey] = useState<boolean | null>(null)
   /** 키가 없어 Gemini 구독 로그인으로 읽는가 */
-  const [bySub, setBySub] = useState(false)
+  const [subP, setSubP] = useState<SubProvider | null>(null)
+  const bySub = subP !== null
+  const subName = subP ? SUB_SERVICE[subP].name : ''
+  const subRoute = subP ? `${subName} 구독 로그인(${SUB_INFO[subP].cli})` : ''
   const [drag, setDrag] = useState(0)
   const [seconds, setSeconds] = useState(0)
   const [itemsText, setItemsText] = useState(b.options.items.join(', '))
@@ -346,8 +350,9 @@ export default function FolderBatch({ onSettings, onGo }: { onSettings: () => vo
     setBatchMounted(true)
     void window.api.local.load().then((s) => {
       const api = !!(geminiReady(s) || s.openai_key?.trim() || s.claude_key?.trim())
-      setBySub(filesViaSub(s, api))
-      setHasKey(api || filesViaSub(s, api))
+      const sp = api ? null : fileSubProvider(s)
+      setSubP(sp)
+      setHasKey(api || sp !== null)
     })
     return () => setBatchMounted(false)
   }, [])
@@ -601,14 +606,14 @@ export default function FolderBatch({ onSettings, onGo }: { onSettings: () => vo
             <input type="text" value={o.note} onChange={(e) => setOptions({ note: e.target.value })} disabled={b.busy} placeholder="예: 수식은 글로 풀어서 / 탐구 유형(심화 · 진로 · 주변)도 적어 주세요" />
           </div>
           {hasKey && <ModelPicker feature="batch" label="쓸 모델" onReady={setModel} onChange={setModel} />}
-          {bySub && <p className="hint">API 키가 없어 <b>Gemini 구독 로그인</b>으로 읽습니다. 한 명씩 차례로 읽어 키로 읽을 때보다 느리고, 구독 한도에 걸리면 읽은 데까지 남기고 멈춥니다. 키를 넣으면 키로 읽습니다.</p>}
+          {bySub && <p className="hint">API 키가 없어 <b>{subName} 구독 로그인</b>으로 읽습니다.{subP !== 'gemini' && ' PDF 는 쪽마다 그림으로 바꿔 보냅니다.'} 한 명씩 차례로 읽어 키로 읽을 때보다 느리고, 구독 한도에 걸리면 읽은 데까지 남기고 멈춥니다. 키를 넣으면 키로 읽습니다.</p>}
         </div>
       </div>
 
       <div className="card ocr-send">
         <div className="note note-danger small" style={{ marginBottom: 10 }}>
-          <b>보내는 것:</b> 고른 학생들의 파일 <b>내용</b>(글 · PDF · 사진)을 학생마다 한 번씩 {bySub ? '내 Gemini 구독 로그인(Antigravity)으로 Google 에' : '내 API 키로 고른 AI 서비스에'} 보냅니다. 파일 이름(학생 이름)은 보내지 않습니다.
-          한글 · 워드 · 글 파일에서 읽은 이름 · 연락처는 가명으로 바꿔 보내고 결과에서 되돌립니다. <b>PDF · 사진 속 이름은 가릴 수 없어 그대로 갑니다.</b> 학교 · 교육청의 생성형 AI 지침을 먼저 확인하세요. 결과는 이 프로그램에 저장하지 않습니다.{bySub && ` ${SUB_FILE_NOTE}`}
+          <b>보내는 것:</b> 고른 학생들의 파일 <b>내용</b>(글 · PDF · 사진)을 학생마다 한 번씩 {subP ? `내 ${subRoute}으로 ${SUB_SERVICE[subP].company} 에` : '내 API 키로 고른 AI 서비스에'} 보냅니다. 파일 이름(학생 이름)은 보내지 않습니다.
+          한글 · 워드 · 글 파일에서 읽은 이름 · 연락처는 가명으로 바꿔 보내고 결과에서 되돌립니다. <b>PDF · 사진 속 이름은 가릴 수 없어 그대로 갑니다.</b> 학교 · 교육청의 생성형 AI 지침을 먼저 확인하세요. 결과는 이 프로그램에 저장하지 않습니다.{subP && ` ${SUB_FILE_NOTES[subP]}`}
         </div>
         <label className="ocr-agree">
           <input type="checkbox" checked={b.agree} onChange={(e) => setAgree(e.target.checked)} disabled={b.busy} />위 내용을 확인했고, 이 결과물들을 AI 로 보내도 됩니다

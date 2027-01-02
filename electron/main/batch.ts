@@ -20,7 +20,8 @@ import { inflateSync, unzipSync } from 'fflate'
 import type { BatchFolder, BatchOptions, BatchProgress, BatchRequest, BatchResult, BatchRow, RawEntry } from '../../shared/batch'
 import { BATCH_MAX_DEPTH, BATCH_MAX_FILES, batchKindOf, batchSystem, batchTable, groupStudents, lengthOk, parseBatchAnswer, seteukFixText, seteukLength, toCsv } from '../../shared/batch'
 import { geminiModeOf, isModernGemini } from '../../shared/gemini'
-import { SUB_FILE_PROVIDER, SUB_FILE_TYPES, defaultModelOf, filesViaSub, fitChoice, savedChoice, subHalts } from '../../shared/subscription'
+import { SUB_FILE_TYPES, defaultModelOf, fileSubProvider, fitChoice, savedChoice, subHalts } from '../../shared/subscription'
+import type { SubProvider } from '../../shared/subscription'
 import type { LocalSettings, ModelChoice, Provider } from '../../shared/types'
 import { DEFAULT_MODELS, isAutoModel } from '../../shared/types'
 import { VEIL_NOTE, openVeil, scout } from './veil'
@@ -343,8 +344,8 @@ async function askClaude(key: string, model: string, system: string, pieces: Pie
   return { text, usage: { input: d.usage?.input_tokens ?? 0, output: d.usage?.output_tokens ?? 0 } }
 }
 
-/** 구독(agy)으로 — 사진 · PDF 는 첨부 번호로 가리킨다 */
-async function askSub(model: string, system: string, pieces: Piece[], json: boolean, signal: AbortSignal): Promise<Answer> {
+/** 구독으로 — 사진 · PDF 는 첨부 번호로 가리킨다 (3.9.16~ Gemini · ChatGPT · Claude) */
+async function askSub(provider: SubProvider, model: string, system: string, pieces: Piece[], json: boolean, signal: AbortSignal): Promise<Answer> {
   const files: SubFile[] = []
   const text = pieces
     .map((p) => {
@@ -353,13 +354,13 @@ async function askSub(model: string, system: string, pieces: Piece[], json: bool
       return `→ 첨부 ${files.length}`
     })
     .join('\n')
-  const r = await runSub({ provider: SUB_FILE_PROVIDER, model, system, turns: [{ role: 'user', text, files }], json, signal, timeoutMs: SUB_TIMEOUT })
+  const r = await runSub({ provider, model, system, turns: [{ role: 'user', text, files }], json, signal, timeoutMs: SUB_TIMEOUT })
   if (r.stopped) throw new Error('멈췄습니다.')
   return { text: r.text, usage: { input: 0, output: 0 }, ...(r.unread ? { unread: r.unread } : {}) }
 }
 
 function ask(c: ModelChoice, key: string, system: string, pieces: Piece[], json: boolean, signal: AbortSignal): Promise<Answer> {
-  if (key === SUB_KEY) return askSub(c.model, system, pieces, json, signal)
+  if (key === SUB_KEY) return askSub(c.provider as SubProvider, c.model, system, pieces, json, signal)
   if (c.provider === 'openai') return askOpenai(key, c.model, system, pieces, json, signal)
   if (c.provider === 'claude') return askClaude(key, c.model, system, pieces, signal)
   return askGemini(c.model, system, pieces, json, signal)
@@ -386,10 +387,13 @@ function resolve(s: LocalSettings, want: ModelChoice | null): { choice: ModelCho
     if (key && c.model) return { choice: c, key }
   }
   // 쓸 키가 하나도 없을 때만 구독으로. 모델은 [그대로 넘기기] 를 켰을 때만 넘긴다
-  if (filesViaSub(s, false)) {
-    const c = want?.provider === SUB_FILE_PROVIDER && want.model ? fitChoice(s, want) : savedChoice(s, 'batch')
-    const model = c?.provider === SUB_FILE_PROVIDER ? c.model : defaultModelOf(s, SUB_FILE_PROVIDER)
-    return { choice: { provider: SUB_FILE_PROVIDER, model: s.sub_use_model ? model : '', sub: true }, key: SUB_KEY }
+  // 고른 구독 → 저장한 구독 → 기본 서비스 → 켜 둔 구독 차례 (3.9.16~ 셋 다 사진 · PDF 를 받는다)
+  const saved0 = savedChoice(s, 'batch')
+  const p = fileSubProvider(s, want?.provider ?? saved0?.provider)
+  if (p) {
+    const c = want?.provider === p && want.model ? fitChoice(s, want) : saved0
+    const model = c?.provider === p ? c.model : defaultModelOf(s, p)
+    return { choice: { provider: p, model: s.sub_use_model ? model : '', sub: true }, key: SUB_KEY }
   }
   return null
 }

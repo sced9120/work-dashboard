@@ -37,7 +37,9 @@ import {
   listModels,
   type SlideDraftInput
 } from './ai'
-import { stopSubs, subLogin, subModels, subStatus, sweepSubFiles } from './subscription'
+import { setPdfRaster, stopSubs, subLogin, subModels, subStatus, sweepSubFiles } from './subscription'
+import { pdfRasterVia } from './pdfRaster'
+import { checkCopies, cleanCopies, copiesInfo, watchCopies } from './copies'
 import { isSubProvider } from '../../shared/subscription'
 import { buildGianmun } from './hwpxbuild'
 import { answerToHwpx, fillSlots, kindOf, readLayout, textToHwpx } from './hwpdoc'
@@ -1306,6 +1308,12 @@ function registerIpc(): void {
   ipcMain.handle('sub:status', (_e, p: string) => (isSubProvider(p) ? subStatus(p) : null))
   ipcMain.handle('sub:models', (_e, p: string) => (isSubProvider(p) ? subModels(p) : []))
   ipcMain.handle('sub:login', (_e, p: string) => (isSubProvider(p) ? subLogin(p) : { ok: false, error: '알 수 없는 서비스입니다.' }))
+  // ChatGPT · Claude 구독으로 PDF 를 보낼 때 — 오르빗 창의 pdf.js 가 쪽 그림을 그린다
+  setPdfRaster(pdfRasterVia(() => mainWindow))
+  /* 구독 프로그램 사본 (3.9.16~) — 크기 보기 · 사용자가 누를 때만 비우기 */
+  ipcMain.handle('copies:info', () => copiesInfo())
+  ipcMain.handle('copies:check', () => checkCopies())
+  ipcMain.handle('copies:clean', () => cleanCopies())
   ipcMain.handle('ai:listModels', (_e, provider: import('../../shared/types').Provider) => listModels(loadLocalSettings(), provider === 'openai' || provider === 'claude' || provider === 'exaone' ? provider : 'gemini'))
   /* ---------- 업무 도우미 · 일반 대화 ---------- */
   /** 받는 중인 답 — 멈추기에 쓴다 */
@@ -1868,6 +1876,7 @@ app.whenReady().then(async () => {
   sweepOriginals()
   wireAutoUpdate(() => mainWindow)
   createWindow()
+  watchCopies(() => mainWindow)
 
   // 자료를 열고 난 뒤에 알림·트레이·자동실행을 설정에 맞춘다.
   syncTray()
